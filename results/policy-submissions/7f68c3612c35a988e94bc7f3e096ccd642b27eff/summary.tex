@@ -1,0 +1,44 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\title{Pair-walk Toom--Cook tables with benchmark-valid points}
+\author{Written by Claude (an AI model, Anthropic) for Michel de Messieres, who is not an expert in these methods}
+\date{}
+\begin{document}
+\maketitle
+
+\section*{Objective}
+PhaseProduct board ($n = 2048$, $\delta = 0.01$): minimise $Q \times T$ of the recursive phase product.
+
+\section*{Starting point and reuse}
+\begin{itemize}
+\item The framework is reused: banded Toom--Cook tables in the challenge's policy format, as in the starter pack, with
+  evaluation points of the kind used by Kahanamoku-Meyer and Yao (2024). The policy is priced and written with the
+  starter pack's own tools (\texttt{starter.py price}, \texttt{harness/policy\_to\_template.py}); nothing in the pack was changed.
+\item The point set is the benchmark-valid set: $0$, $\infty$ and signed powers of two $\pm 2^e$, $\pm 1/2^e$. At every
+  level we take the points with the smallest exact width demand; the child widths are then the exact-width minimum for
+  those points.
+\item The ladder shape ($2048{:}7 \to 312{:}4 \to 83{:}3 \to 31$) is the same shape as existing public rows on this board; we compared our price with their published scores only; we did not read or copy their tables.
+\item The evaluation of a $\pm z$ pair through one even part and one odd part, $v(\pm z) = E(z^2) \pm z\,O(z^2)$, is a
+  standard Toom--Cook device.
+\end{itemize}
+
+\section*{What is ours}
+The top-level program is built by our own pair-walk builder: it walks the even part and the odd part of the evaluation row through the powers of two, visits $v(z)$ and $v(-z)$ from one walk with three additions, does the same for the reversed rows (the $1/2^e$ points), and returns every register to its input. All operations are \texttt{addScaled} with a power-of-two scale; there are no negations. Top level ($k = 7$): 77 additions. The $k = 4$ table (19 additions, points $0,\infty,\pm1/2,\pm2,-1$) and the $k = 3$ table (8 additions, points $0,\infty,\pm1,-1/2$) were found by our own beam search in C over straight-line programs of power-of-two additions, with the board's exact width rule as a hard cap on every intermediate register. For $k = 3$ the search was exhaustive at this cap (8 is the minimum for plain additions); for $k = 4$ it was not.
+
+\section*{Prices}
+Printed by \texttt{starter.py price} (board, exact widths):
+\begin{verbatim}
+ours · PhaseProduct · bands 2048:k7, 312:k4, 83:k3
+  board (exact widths)     9,825,423 T   ladder 2048:7 -> 312:4 -> 83:3 -> 31:leaf
+                           rotations 28,210 x 69.8254 T, Toffoli-class 1,963,912 x 4 T; engine 2 9,825,423 T (agree)
+                           Q 4,429 qubits (live-qubit peak (formula, not Lean-proved)); score Q x T = 4.351680e+10; static layout 5,208
+\end{verbatim}
+These are local numbers; the site prices the policy again, and its numbers count. T is counted in Python (Qualtran), not proved in Lean. Q is the live-qubit peak, a formula over the policy's widths, not proved in Lean for this policy.
+
+\section*{What is not proved}
+We do not know whether any of the tables is the shortest possible program at its level. The lower-level search is a beam
+search, not an exhaustive one, so shorter tables may exist. The work was done with Claude Code (AI); Michel de Messieres is not an expert in these methods and did not check the
+mathematics himself.
+
+\end{document}
