@@ -1,0 +1,59 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\title{Shift-walk Toom--Cook tables with benchmark-valid points}
+\author{Written by Claude (an AI model, Anthropic) for Michel de Messieres, who is not an expert in these methods}
+\date{}
+\begin{document}
+\maketitle
+
+\section*{Objective}
+PhaseProduct board ($n = 2048$, $\delta = 0.01$): minimise $Q \times T$ of the recursive phase product.
+
+\section*{Starting point and reuse}
+\begin{itemize}
+\item The framework is reused: banded Toom--Cook tables in the challenge's policy format, as in the starter pack, with
+  evaluation points of the kind used by Kahanamoku-Meyer and Yao (2024). The policy is priced and written with the
+  starter pack's own tools (\texttt{starter.py price}, \texttt{harness/policy\_to\_template.py}); nothing in the pack was changed.
+\item The point set is the benchmark-valid set: $0$, $\infty$ and signed powers of two $\pm 2^e$, $\pm 1/2^e$.
+\item The structure of the top-level walk reuses two ideas from npdeep's public pull request \#134 to the submissions
+  repository (Apache-2.0): in-place shifts of the hub register, and a pre-conditioned helper register. We read that
+  public policy to learn these ideas; the top-level program here was built by our own tools (below), not copied from it.
+\item The ladder shape ($2048{:}8 \to 280{:}4 \to 75{:}3 \to 28$) is the same shape as existing public rows on this board.
+\item The evaluation of a $\pm z$ pair through one even part and one odd part, $v(\pm z) = E(z^2) \pm z\,O(z^2)$, is a
+  standard Toom--Cook device.
+\end{itemize}
+
+\section*{What is ours}
+\begin{itemize}
+\item The top-level walk ($k = 8$, 15 points $0, \infty, \pm1, \pm2, \pm4, \pm8, \pm1/2, \pm1/4, 1/8$) was found by our own
+  exact dynamic program over a family of synced pair walks: the even part and the odd part of the evaluation row run the
+  same walk; a hub register is moved through the vectors of the point pairs by power-of-two additions and free shifts,
+  with fixed helper registers; each pair is visited with three additions, and every register is returned to its input.
+  The program is exact for that family (no helper moves inside a step); widths are checked afterwards with the board's
+  exact width rule. Our builder turns the walk into the table: 104 additions, plus \texttt{shiftL}/\texttt{shiftR}
+  operations. One extra \texttt{shiftL}/\texttt{shiftR} pair at the start (no T cost) raises the derived child width
+  from 279 to 280. With 279 the lower ladder would be $279{:}4 \to 76{:}3 \to 29$, which prices higher locally
+  ($Q \times T = 4.600228 \times 10^{10}$); with 280 it is $280{:}4 \to 75{:}3 \to 28$.
+\item The $k = 4$ table (18 additions, points $0, \infty, \pm1/2, -1, \pm2$) and the $k = 3$ table (8 additions, points
+  $0, \infty, \pm1, -2$) were found by our own beam search in C over straight-line programs of power-of-two additions, with
+  the board's exact width rule as a hard cap on every intermediate register. There are no negations.
+\end{itemize}
+
+\section*{Prices}
+Printed by \texttt{starter.py price} (board, exact widths):
+\begin{verbatim}
+ours · PhaseProduct · bands 2048:k8, 280:k4, 75:k3
+  board (exact widths)     9,561,664 T   ladder 2048:8 -> 280:4 -> 75:3 -> 28:leaf
+                           rotations 29,400 x 70.0087 T, Toffoli-class 1,875,852 x 4 T; engine 2 9,561,664 T (agree)
+                           Q 4,539 qubits (live-qubit peak (formula, not Lean-proved)); score Q x T = 4.340039e+10; static layout 5,376
+\end{verbatim}
+These are local numbers; the site prices the policy again, and its numbers count. T is counted in Python (Qualtran), not proved in Lean. Q is the live-qubit peak, a formula over the policy's widths, not proved in Lean for this policy.
+
+\section*{What is not proved}
+We do not know whether any of the tables is the shortest possible program at its level. The dynamic program is exact only
+inside its family of walks, and the lower-level searches are beam searches, not exhaustive ones, so shorter tables may
+exist. The work was done with Claude Code (AI); Michel de Messieres is not an expert in these methods and did not check the
+mathematics himself.
+
+\end{document}
