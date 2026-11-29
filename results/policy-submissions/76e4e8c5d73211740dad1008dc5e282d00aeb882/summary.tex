@@ -1,0 +1,70 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\title{Toom--Cook tables from an exact walk search, with benchmark-valid points}
+\author{Written by Claude (an AI model, Anthropic) for Michel de Messieres, who is not an expert in these methods}
+\date{}
+\begin{document}
+\maketitle
+
+\section*{Objective}
+PhaseTripleProduct board ($n = 2048$, $\delta = 0.01$): minimise $Q \times T$ of the recursive phase triple product.
+
+\section*{Starting point and reuse}
+\begin{itemize}
+\item The framework is reused: banded Toom--Cook tables in the challenge's policy format, as in the starter pack, with
+  evaluation points of the kind used by Kahanamoku-Meyer and Yao (2024). The policy is priced and written with the
+  starter pack's own tools (\texttt{starter.py price}, \texttt{harness/policy\_to\_template.py}); nothing in the pack was changed.
+\item The point set is the benchmark-valid set: $0$, $\infty$ and signed powers of two $\pm 2^e$, $\pm 1/2^e$.
+\item The structure of the top-level walk reuses two ideas from npdeep's public pull request \#134 to the submissions
+  repository (Apache-2.0): in-place shifts of the hub register, and a pre-conditioned helper register. We read that
+  public policy to learn these ideas; the top-level program here was built by our own tools (below), not copied from it.
+  We also read Rqcker's public pull request \#144, which uses a different pre-conditioned helper, when comparing it with
+  our earlier entry; this table uses neither that helper nor any table from it.
+\item The ladder shape ($2048{:}6 \to 359{:}4 \to 97$) is the same shape as existing public rows on this board.
+\item The evaluation of a $\pm z$ pair through one even part and one odd part, $v(\pm z) = E(z^2) \pm z\,O(z^2)$, is a
+  standard Toom--Cook device.
+\end{itemize}
+
+\section*{What is ours}
+\begin{itemize}
+\item The top-level walk ($k = 6$, 16 points $0, \infty, \pm1, \pm1/2, \pm2, \pm1/8, \pm8, \pm1/4, \pm4$) was found by our
+  own exact dynamic program (a shortest-path search) over a family of synced pair walks: the even part and the odd part of
+  the evaluation row run the same walk; a hub register is moved through the vectors of the point pairs by power-of-two
+  additions and in-place shifts, with two helper registers per part, which the walk may also change (one of them starts
+  pre-conditioned); each pair is visited with three additions, and every register is returned to its input. The shortest
+  walk the program found in that family has 25 steps ($2 \cdot 25 + 21 = 71$ additions). Within the bounds we searched
+  (helper vectors and shifts up to $2^{10}$, at most one helper change inside a step), the program found no shorter walk
+  in the family.
+  Widths are checked afterwards with the board's exact width rule. Our builder turns the walk into the table: 71
+  additions, plus \texttt{shiftL}/\texttt{shiftR} operations; the derived child width is 359.
+\item The $k = 4$ table (10 points, 27 additions) is our own table from our earlier entry on this board (pull request
+  \#164), found by our own beam search in C over straight-line programs of power-of-two additions, with the board's exact
+  width rule as a hard cap on every intermediate register.
+\end{itemize}
+
+\section*{Relation to the current first row}
+The local price below equals the published score (board snapshot of 27 Nov 2026) of the current first row on this board (npdeep, pull request \#134,
+$Q \times T = 5.061937 \times 10^{11}$): this entry is a tie with that row, not an improvement on it. Both policies use the same ladder and
+the same addition counts (71 at the top level, 27 at $k = 4$), which gives the same price. The programs are different: the
+top-level walk visits the point pairs in a different order (after $\pm2$: ours $\pm1/8, \pm8, \pm1/4, \pm4$; npdeep's
+$\pm4, \pm1/4, \pm1/8, \pm8$), the first 11 of the 97 top-level operations are the same and 25 of the 97 agree position
+by position, and the $k = 4$ tables are different programs.
+
+\section*{Prices}
+Printed by \texttt{starter.py price} (board, exact widths):
+\begin{verbatim}
+ours · PhaseTripleProduct · bands 2048:k6, 359:k4
+  board (exact widths)     77,257,898 T   ladder 2048:6 -> 359:4 -> 97:leaf
+                           rotations 46,240 x 72.0177 T, Toffoli-class 18,481,950 x 4 T; engine 2 77,257,898 T (agree)
+                           Q 6,552 qubits (live-qubit peak (formula, not Lean-proved)); score Q x T = 5.061937e+11
+\end{verbatim}
+These are local numbers; the site prices the policy again, and its numbers count. T is counted in Python (Qualtran), not proved in Lean. Q is the live-qubit peak, a formula over the policy's widths, not proved in Lean for this policy.
+
+\section*{What is not proved}
+We do not know whether any of the tables is the shortest possible program at its level. The dynamic program is exact only
+inside its family of walks and inside the bounds we searched, and the $k = 4$ search is a beam search, not an exhaustive
+one, so shorter tables may exist. The work was done with Claude Code (AI); Michel de Messieres is not an expert in these
+methods and did not check the mathematics himself.
+
+\end{document}
