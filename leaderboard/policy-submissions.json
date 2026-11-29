@@ -889,6 +889,43 @@
      "target": "approximate"
     }
    }
+  },
+  {
+   "policy_id": "db8bddb0dbb9146dc79630ec5ca3760c6b4b067b",
+   "digest": "71248cb9d8d99824cba58db159c55e9442559ceb5ee7f7c75233cce93ba8f304",
+   "mode": "PhaseProduct",
+   "board": "pp",
+   "sha256": "648a32b3d7c8a1548bc2728ea751d301f70372115910f6825f9b17deb13ff122",
+   "path": "results/policy-submissions/db8bddb0dbb9146dc79630ec5ca3760c6b4b067b",
+   "source": {
+    "repository": "zapatacomputing/forshor-submissions",
+    "pr_number": 173,
+    "github_login": "npdeep",
+    "run_id": "46275241165",
+    "created_at": "2026-11-29T15:02:30Z"
+   },
+   "readout": "semiclassical",
+   "boards": [
+    "pp",
+    "full"
+   ],
+   "design": {
+    "data": {
+     "backend": "catalytic",
+     "max_error": "188050233047022327466493808e-30",
+     "target": "approximate"
+    },
+    "scratch": {
+     "backend": "catalytic",
+     "max_error": "815851583493203885613718281e-30",
+     "target": "approximate"
+    },
+    "work": {
+     "backend": "catalytic",
+     "max_error": "215944194942499009191240027e-30",
+     "target": "approximate"
+    }
+   }
   }
  ]
 }
