@@ -966,6 +966,26 @@
     "pp",
     "full"
    ]
+  },
+  {
+   "policy_id": "c08f4080a71814974706662d6b3c239c6d7cc924",
+   "digest": "d65d18a4b223332b8421267ebf203578593ef06bc2795842204d69054b0d23bf",
+   "mode": "PhaseProduct",
+   "board": "pp",
+   "sha256": "b83daa636d226481e24b33a10f1b9222f145c3b288916bb3cd47db01676288f0",
+   "path": "results/policy-submissions/c08f4080a71814974706662d6b3c239c6d7cc924",
+   "source": {
+    "repository": "zapatacomputing/forshor-submissions",
+    "pr_number": 176,
+    "github_login": "npdeep",
+    "run_id": "46282112217",
+    "created_at": "2026-11-29T16:17:00Z"
+   },
+   "readout": "semiclassical",
+   "boards": [
+    "pp",
+    "full"
+   ]
   }
  ]
 }
