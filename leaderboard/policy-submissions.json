@@ -1001,6 +1001,21 @@
     "run_id": "46297983972",
     "created_at": "2026-11-29T19:02:24Z"
    }
+  },
+  {
+   "policy_id": "06ed954dd84d9a20f6824d29fbe6f672bfabc61c",
+   "digest": "bbc3a31e6b26d065c1e8a55471538cc3c7a4f08c6d11b4e6e5858f135f9275bd",
+   "mode": "PhaseTripleProduct",
+   "board": "ptp",
+   "sha256": "2226595c64aaedd16bc997667d13a57b8255ff9e1f31d0b373e506a72dee317f",
+   "path": "results/policy-submissions/06ed954dd84d9a20f6824d29fbe6f672bfabc61c",
+   "source": {
+    "repository": "zapatacomputing/forshor-submissions",
+    "pr_number": 177,
+    "github_login": "ssenge",
+    "run_id": "46298716413",
+    "created_at": "2026-11-29T19:08:53Z"
+   }
   }
  ]
 }
