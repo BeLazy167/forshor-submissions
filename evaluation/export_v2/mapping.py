@@ -115,6 +115,11 @@ def ptp_lean_rule(engine_rule: str, row_id: str) -> str:
         "table of this policy negates, so ForShor's scratch method gives the same number."))
 
 
+def _full_primitive_block(result: Raw) -> Raw:
+    from .full_board_primitive import panel_block
+    return panel_block(result)
+
+
 def full_run_of(view: Raw, lean_peak: Any = False) -> Raw:
     f = view["full"]
     cc = f["cross_checks"]
@@ -129,6 +134,15 @@ def full_run_of(view: Raw, lean_peak: Any = False) -> Raw:
         # A measured readout priced together with a QFT design (`readout_qft_overlay`): present only on that panel,
         # beside the readout-only `readout` block it starts from, and never beside `qft`.
         **({"readoutQft": f["readoutQft"]} if "readoutQft" in f else {}),
+        # The expected price, present only on a panel priced with an expected-T method (`expected_t`).
+        **({"expected": f["expected"]} if "expected" in f else {}),
+        # The HRS-PP-hybrid comparator's price (`comparator_overlay.project`): present only when `price_views` was given
+        # a bound hybrid, so every other panel is byte-identical. Never beside `qft` or `readoutQft`; a measured hybrid
+        # sits beside the `readout` block it starts from (`ranked_price_of`).
+        **({"hybrid": f["hybrid"]} if "hybrid" in f else {}),
+        # catalyticB2 on the full board (`full_board_primitive.panel_block`), present only when `price_views` was
+        # given `full_primitive`; the ranked price when present (`ranked_price_of`).
+        **({"primitive": _full_primitive_block(f["primitive"])} if "primitive" in f else {}),
         "toffoli": f["toffoli"], "clifford": f["clifford"], "cnot": f["cnot"],
         "qubits": f["qubits_peak"], "qubitsLayout": f["qubits_layout"], "peakExtra": f["peak_extra"],
         "qubitsLabel": peak_label(lean_peak), "qubitsRule": peak_rule(lean_peak),
@@ -270,7 +284,47 @@ def ranked_price_of(full: Raw) -> Raw:
     re-derived from the same frozen coherent census; the synthesis rate `sto_currency.ts_per_rotation(delta, R)` is
     nonlinear in the rotation total, so they cannot be combined, and on the exponent register they contradict each
     other about one site. `pricing.price_views` never builds that view (a measured design prices `readoutQft`), so a
-    panel that carries it was not built by this pipeline and its ranked price is refused rather than guessed."""
+    panel that carries it was not built by this pipeline and its ranked price is refused rather than guessed.
+
+    THE HRS-PP-HYBRID COMPARATOR is ranked before all of these (the site's `checkPanel` order:
+    `hybrid ?? readoutQft ?? readout ?? qft`): `comparator_overlay.project` re-prices the whole run with the streamed
+    comparator in place of the scratch one -- census, one pool division, the 14-term timeline -- and returns T and
+    qubits, so it replaces both outright, as `readout` does. It holds its own design and is never beside `qft` or
+    `readoutQft`; a measured hybrid starts from the measured `readout` block beside it, and a coherent one has none.
+
+    AN EXPECTED PRICE (`fullRun.expected`, rotation fallback, phase-step fallback, adaptiveB3; `expected_t`) is
+    ranked before everything: it starts from the deterministic price the rest of this function would rank and adds its
+    terms, and it replaces T and qubits outright. It is checked against that base here, and `row_of` marks the row's T
+    `tKind: "expected"` exactly when it is ranked."""
+    if "expected" in full and "primitive" in full:
+        raise ValueError("a full-board primitive price and an expected price are never on one panel: no "
+                         "route of this pipeline composes catalyticB2 with an expected-T method")
+    if "expected" in full:
+        from . import expected_t
+        base = ranked_price_of({k: v for k, v in full.items() if k != "expected"})
+        return expected_t.check(full["expected"], base)
+    if "hybrid" in full and "primitive" in full:
+        raise ValueError("an HRS-PP-hybrid price and a full-board primitive price are never on one panel: the hybrid "
+                         "with catalyticB2 is priced by `full_board_primitive.project_hybrid` as one projection")
+    if "hybrid" in full:
+        hybrid = full["hybrid"]
+        if "qft" in full or "readoutQft" in full:
+            raise ValueError("an HRS-PP-hybrid price carries its own design and is never beside a `qft` or `readoutQft` "
+                             "projection")
+        if (hybrid.get("mode") == "hrs-pp-hybrid-measured") != ("readout" in full):
+            raise ValueError("a measured HRS-PP-hybrid price sits beside the readout block it starts from, a coherent "
+                             "one never does")
+        return hybrid
+    if "primitive" in full:
+        # The full-board catalyticB2 projection already composes the readout and the design (one census, one
+        # division of the pool, one gradient), so it replaces T and qubits outright. A ranked board takes deterministic
+        # T only: an expected count is refused here, whatever produced it.
+        result = full["primitive"]
+        if result.get("rankedTKind") != "deterministic" or result.get("tDeterministic") != result.get("T") \
+                or result.get("tExpectedAdaptive") is not None:
+            raise ValueError("R:exclusive: a full-board primitive price must be a deterministic T; "
+                             "an expected count is not ranked")
+        return result
     if "readoutQft" in full:
         if "readout" not in full or "qft" in full:
             raise ValueError("a composed readout + QFT design price must sit beside the readout-only `readout` block "
@@ -336,6 +390,8 @@ def row_of(panel: Raw, *, origin: str, name: str, created_at: str, pull_request_
     price = ranked_price_of(full) if full else standalone_price_of(panel)
     return {
         "rowId": panel["rowId"], "origin": origin, "name": name, "T": price["T"],
+        # The row's T is the expected T exactly when its panel ranks an expected price.
+        **({"tKind": "expected"} if full and "expected" in full else {}),
         "qubits": price["qubits"], "ladder": ladder_of(label), "ladderLabel": label,
         "createdAt": created_at, "pullRequestUrl": pull_request_url, "submissionId": submission_id,
         "trust": trust_of(panel["verification"]), "detail": detail,

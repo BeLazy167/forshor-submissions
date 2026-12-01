@@ -204,7 +204,7 @@ ADMISSION = [({}, "coherent", hc.EXACT), ({}, "measured", hc.EXACT), ({"data": R
              ({}, "coherent", hc.Cutoffs(85, 85, 85)), ({}, "measured", hc.Cutoffs(85, 85, 85)),
              ({"comparator": CAT_EXACT}, "measured", hc.Cutoffs(85, 85, 85)),
              ({"scratch": RS_EXACT}, "measured", hc.EXACT), ({"scratch": CAT_APPROX}, "measured", hc.Cutoffs(85, 85, 85)),
-             ({"exponent": RS_EXACT}, "measured", hc.EXACT), ({"exponent": RS_EXACT}, "coherent", hc.EXACT),
+             ({"exponent": RS_EXACT}, "measured", hc.EXACT), ({"exponent": RS_EXACT, "data": RS_EXACT}, "coherent", hc.EXACT),
              ({"data": CAT_APPROX}, "coherent", hc.EXACT), ({"comparator": RS_APPROX}, "measured", hc.EXACT),
              ({"comparator": CAT_APPROX}, "measured", hc.EXACT),
              ({"data": CAT_APPROX}, "measured", hc.Cutoffs(85, 85, 85)), ({"work": RS_APPROX}, "measured", hc.Cutoffs(85, 85, 85)),
@@ -269,6 +269,21 @@ def test_the_documented_rule_rs_divergence(m):
     with pytest.raises(co.ComparatorRefused) as e:
         co.check_design({"data": CAT_APPROX}, "measured", hc.port_binding(S.lp_of(S.sp2()), readout="measured", cutoffs=cut))
     assert e.value.cls == "R:cmp-approx-stacked"
+
+
+@pytest.mark.parametrize("choice", [RS_EXACT, CAT_APPROX])
+def test_the_documented_coherent_exponent_divergence(m, choice):
+    """The exponent QFT family beside the coherent readout: the frozen model predates it and refuses
+    the exponent family alone beside the coherent readout (R:semiclassical, its rule "designs beside the semiclassical
+    readout only"); the overlay follows Lean's relaxed rule (`Shor.OptIn.attestableOn`, `semiclassicalOnly`) and admits it
+    (A0 for rs/exact, A otherwise). The model is frozen, so the divergence is recorded here, not patched;
+    with any other family beside it both still refuse (the ADMISSION row above). Production change that would fail this:
+    admitting the exponent family beside the coherent readout in the model's place without the Lean rule, or refusing it."""
+    with pytest.raises(m.Refused) as e:
+        m.check_design({"exponent": Q(m, choice)}, "coherent", rcut(m, hc.EXACT), D, W)
+    assert e.value.cls == "R:semiclassical"
+    got = co.check_design({"exponent": choice}, "coherent", hc.port_binding(S.lp_of(S.sp2()), readout="coherent"))
+    assert got["verdict"] == ("A0" if choice == RS_EXACT else "A")
 
 
 @pytest.mark.parametrize("design,route", [({"data": CAT_APPROX}, None), ({"work": RS_APPROX}, None),

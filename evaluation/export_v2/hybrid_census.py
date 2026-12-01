@@ -25,6 +25,11 @@ WHAT IS CHECKED, IN ORDER (`bind_compiled_hybrid`)
    `approx_qft(t)` rows at the members' sites (wide x4, carry x2, accum x4, low x2); the a = -M member stays `scaled_qft`,
    exact. The block's `families.cmp*` restate them. When the intake passes its own
    binding (`selection=`, `intake_v2.compiled_comparator`) it must equal the one re-derived here.
+10. The hybrid's Step 3 (opt-in): `submitted_hybrid_step3` absent = the hybrid as built
+   (`borrowed_helper`); `"flag_carry"` = the flag-carry Step 3 (`Hybrid.SiteProvider.coreForFlag`): Step 3 calls
+   `cmpWide` twice (at `flagWordOf = dataCarry ++ [flag]`, d + 2) instead of four times, P3 once, `cmpCarry` twice;
+   the skeleton has one phase gradient and no CNOT (`census_coreSkeletonFlag`); the rows are `Hybrid.hybridRowsFlag`.
+   The block must restate it (`families.step3.form`), and a block without the key must not be flag-carry.
 
 The timeline (14 `CoreTerms`) and the static layout are not in the emitted block (`not_emitted`); they are computed here
 from the engine's own peak ports (`policy_peak`) and, when a block carries them, required equal.
@@ -49,6 +54,10 @@ COMPARATOR_KEY = "submitted_comparator"
 APPROX_CT_KEY = "submitted_hybrid_approx_ct"
 APPROX_CT_SCHEMA = "forshor.hybrid-approx-ct/v2"
 SCALED_ROUTE_KEY = "submitted_scaled_catalytic_route"
+STEP3_KEY = "submitted_hybrid_step3"
+#: The hybrid's Step 3 forms: the default prints no key; ForShor prints `flag_carry` only.
+STEP3_FORMS = ("borrowed_helper", "flag_carry")
+DEFAULT_STEP3 = "borrowed_helper"
 #: The a = -M routes under a catalytic comparator; A is the default and ForShor prints no key for it.
 SCALED_ROUTES = ("A", "B-Y", "B-ext", "B-pp")
 DEFAULT_SCALED_ROUTE = "A"
@@ -233,14 +242,17 @@ def _fam(slot: str) -> str:
     return "comparator" if slot.startswith("cmp") else SLOT_QFT_FAMILY[slot]
 
 
-def expected_sites(d, w, v=0, *, balanced: bool = True, cutoffs: Cutoffs = EXACT, pools=None) -> Tuple[Site, ...]:
+def expected_sites(d, w, v=0, *, balanced: bool = True, cutoffs: Cutoffs = EXACT, pools=None,
+                   step3: str = DEFAULT_STEP3) -> Tuple[Site, ...]:
     """The core's site list per round, in execution order with directions (the emitted block's `census.sites` order).
 
     lowWork = w - v, accum = dataCarry = d + 1, wide = d + 2; products on grown widths. Balanced: roots R1/R2/R5
     and the Step 4 products P4 are `balanced_*` calls carrying the pool capacities (pools - 1); P3 and every transform
     stay unbalanced (hazard H2). A cut work/data slot replaces qft1/qft2/qft5 by `approx_qft(width, t)` (truncated) or
     `leading_qft(width, t)` (leading-bit); a cut comparator member (wide, carry, accum, low; truncated only) becomes
-    `approx_qft(width, t)` at each of its sites; the a = -M member is never cut. Odd modulus only."""
+    `approx_qft(width, t)` at each of its sites; the a = -M member is never cut. Odd modulus only.
+    `step3 = "flag_carry"` (`hybridRowsFlag`): Step 3 is `cmpWide, cmpWide†, cmpCarry, P3, cmpCarry†`."""
+    need(step3 in STEP3_FORMS, "R:hybrid-step3", f"unknown Step 3 form {step3!r}")
     check_valuation(v)
     caps = None
     if balanced:
@@ -267,16 +279,20 @@ def expected_sites(d, w, v=0, *, balanced: bool = True, cutoffs: Cutoffs = EXACT
     return tuple([
         pp("load", 1, "cphase_product", d + 1, w + 1, F), ct("qft1", 1, w, T),
         ct("qft2", 2, d + 1, F), pp("subtract", 2, "phase_product", w + 1, d + 2, F), ct("qft2", 2, d + 1, T),
-        ct("cmpWide", 3, d + 2, F), ct("cmpWide", 3, d + 2, T), ct("cmpWide", 3, d + 2, F), ct("cmpWide", 3, d + 2, T),
+        *([ct("cmpWide", 3, d + 2, F), ct("cmpWide", 3, d + 2, T)] if step3 == "flag_carry" else
+          [ct("cmpWide", 3, d + 2, F), ct("cmpWide", 3, d + 2, T), ct("cmpWide", 3, d + 2, F), ct("cmpWide", 3, d + 2, T)]),
         ct("cmpCarry", 3, d + 1, F), pp("site3", 3, "phase_product", 2, d + 2, F, bal=False), ct("cmpCarry", 3, d + 1, T),
         *acc, *acc_adj,
         ct("qft5", 5, w, F), pp("unload", 5, "cphase_product", d + 2, w + 1, T),
     ])
 
 
-def core_ops(d, w) -> Dict[str, Any]:
+def core_ops(d, w, step3: str = DEFAULT_STEP3) -> Dict[str, Any]:
     """The primitive skeleton per round (`census_coreSkeleton`): 2w H (Steps 1/5), 5 X, 2 CNOT, 2 Toffoli, and two phase
-    gradients on the d + 2 wires of `wide`."""
+    gradients on the d + 2 wires of `wide`. Flag-carry (`census_coreSkeletonFlag`): no CNOT, one gradient on the
+    d + 2 wires of `flagWordOf`."""
+    if step3 == "flag_carry":
+        return {"H": 2 * w, "X": 5, "CNOT": 0, "Toffoli": 2, "phase_gradient": [{"n": d + 2, "calls": 1}]}
     return {"H": 2 * w, "X": 5, "CNOT": 2, "Toffoli": 2, "phase_gradient": [{"n": d + 2, "calls": 2}]}
 
 
@@ -613,6 +629,7 @@ class Bound:
     scaled_route: str = DEFAULT_SCALED_ROUTE     # `submitted_scaled_catalytic_route` (absent = A)
     selected: bool = False                       # True: design and route are the document's own; nothing may override them
     evidence: Dict[str, Any] = field(default_factory=dict)
+    step3: str = DEFAULT_STEP3                   # `submitted_hybrid_step3` (absent = borrowed_helper)
 
     @property
     def peak_extra(self) -> int:
@@ -635,20 +652,21 @@ def _benchmark_widths():
 
 
 def port_binding(lp, *, readout: str, cutoffs: Cutoffs = EXACT, balanced: bool = True, pools=None,
-                 d: Optional[int] = None, w: Optional[int] = None, xW: Optional[int] = None) -> Bound:
+                 d: Optional[int] = None, w: Optional[int] = None, xW: Optional[int] = None,
+                 step3: str = DEFAULT_STEP3) -> Bound:
     """The census the closed form gives for policy `lp` (an l2q `PhasePolicy` at the board's width rule): the same object
     `bind_compiled_hybrid` returns for a compiled block, built without a document (predictions, magnitude checks)."""
     need(readout in ("measured", "coherent"), "R:hybrid-readout", f"unknown readout {readout!r}")
     bd, bw, bx = _benchmark_widths()
     d, w, xW = d or bd, w or bw, xW or bx
     pools = tuple(pools) if pools is not None else pool_need(lp, d, w)
-    sites = expected_sites(d, w, 0, balanced=balanced, cutoffs=cutoffs, pools=pools)
+    sites = expected_sites(d, w, 0, balanced=balanced, cutoffs=cutoffs, pools=pools, step3=step3)
     rows = grouped(sites)
     provider = ("stacked" if cutoffs.any else "balanced") if balanced else "policy"
-    b = Bound(readout, provider, d, w, xW, xW, pools, cutoffs, sites, rows, core_ops(d, w), timeline(lp, rows),
+    b = Bound(readout, provider, d, w, xW, xW, pools, cutoffs, sites, rows, core_ops(d, w, step3), timeline(lp, rows),
               static_layout(lp, d, w, *pools, xW=None if readout == "measured" else xW),
               int(_fa().ppk.qft_peak(lp, xW, _impl())) if readout == "coherent" else None,
-              balanced_split_record(lp, rows) if balanced else [])
+              balanced_split_record(lp, rows) if balanced else [], step3=step3)
     b.evidence = {"source": "closed form (port of Hybrid.hybridRows)", "censusSha256": census_sha256(rows)}
     return b
 
@@ -721,6 +739,26 @@ def route_of(document) -> str:
     return route
 
 
+def step3_of(document) -> str:
+    """The hybrid's Step 3 (`submitted_hybrid_step3`): absent = borrowed_helper; ForShor prints flag_carry only."""
+    if STEP3_KEY not in document:
+        return DEFAULT_STEP3
+    form = document[STEP3_KEY]
+    need(form == "flag_carry", "R:hybrid-step3",
+         f"{STEP3_KEY} is {form!r}; ForShor prints 'flag_carry' only (the default prints no key)")
+    return form
+
+
+def _check_step3(block, step3: str) -> None:
+    """The block restates the Step 3 form (`families.step3`) iff it is flag-carry."""
+    fam = block["families"].get("step3")
+    if step3 == DEFAULT_STEP3:
+        need(fam is None, "R:hybrid-step3", "the block emits a Step 3 form that the document does not select")
+    else:
+        need(isinstance(fam, dict) and fam.get("form") == step3, "R:hybrid-step3",
+             f"the block's families.step3 is {fam!r}, expected form {step3!r}")
+
+
 def design_of(document) -> Optional[Dict[str, Any]]:
     """The design's QFT families `{family: choice}` from `submitted_full_run` (a design body on the reference topology), or
     None for the reference design. The values are checked by the overlay (`comparator_overlay.check_design`)."""
@@ -739,8 +777,12 @@ def design_of(document) -> Optional[Dict[str, Any]]:
 
 def selection_of(document, cutoffs: Cutoffs) -> Dict[str, Any]:
     """The comparator selection in the intake's shape (`intake_v2.compiled_comparator`), re-derived from the document."""
-    return {"comparator": COMPARATOR, "readout": document.get("submitted_readout"), "approx_ct": cutoffs.selection(),
-            "scaled_route": route_of(document), "design": design_of(document), "hybrid": document.get("hybrid")}
+    out = {"comparator": COMPARATOR, "readout": document.get("submitted_readout"), "approx_ct": cutoffs.selection(),
+           "scaled_route": route_of(document), "design": design_of(document), "hybrid": document.get("hybrid")}
+    step3 = step3_of(document)
+    if step3 != DEFAULT_STEP3:                   # absent: the selection is the one bound before the flag-carry option, key for key
+        out["step3"] = step3
+    return out
 
 
 def bind_compiled_hybrid(policy, document, *, verifier_pin, lean_source, selection=None) -> Bound:
@@ -787,6 +829,8 @@ def bind_compiled_hybrid(policy, document, *, verifier_pin, lean_source, selecti
         lp = board_lp(policy)
         cutoffs = _cutoffs_of(block, document)
         route, design = route_of(document), design_of(document)
+        step3 = step3_of(document)
+        _check_step3(block, step3)
         cmp_choice = (design or {}).get("comparator")
         need(route == DEFAULT_SCALED_ROUTE or (isinstance(cmp_choice, dict) and cmp_choice.get("backend") == "catalytic"),
              "R:cmp-route-without-catalytic",
@@ -828,14 +872,15 @@ def bind_compiled_hybrid(policy, document, *, verifier_pin, lean_source, selecti
              "R:hybrid-census", "the walked core is not the block's site list, position by position")
         sites = tuple(Site(s["slot"], s["family"], int(s["step"]), s["template"], int(s["xw"]), int(s["zw"]),
                            bool(s["adjoint"]), s.get("t"), wk[4]) for s, wk in zip(emitted, walked))
-        expect = expected_sites(d, w, 0, balanced=True, cutoffs=cutoffs, pools=(X, Z))
+        expect = expected_sites(d, w, 0, balanced=True, cutoffs=cutoffs, pools=(X, Z), step3=step3)
         need(sites == expect, "R:hybrid-census",
-             "the block's site list is not the closed form hybridRows(d, w, 0) of its provider, slot by slot"
+             f"the block's site list is not the closed form {'hybridRowsFlag' if step3 != DEFAULT_STEP3 else 'hybridRows'}"
+             "(d, w, 0) of its provider, slot by slot"
              + next((f" (first difference at {i}: {a} vs {b})" for i, (a, b) in enumerate(zip(sites, expect)) if a != b), ""))
         rows = grouped(sites)
         listed_rows = [{k: v for k, v in r.items() if k != "caps"} for r in rows]
         need(listed_rows == block["census"]["grouped"], "R:hybrid-census", "the grouped census is not the site list's")
-        ops = core_ops(d, w)
+        ops = core_ops(d, w, step3)
         need(block["census"]["ops"] == ops, "R:hybrid-census", f"the skeleton {block['census']['ops']} is not {ops}")
         rounds_mult = 1 if readout == "measured" else xW
         need(_int(census.h) == rounds_mult * ops["H"] + (0 if readout == "measured" else xW)
@@ -868,7 +913,7 @@ def bind_compiled_hybrid(policy, document, *, verifier_pin, lean_source, selecti
         raise HybridRefused(f"R:hybrid-ir: {error}") from error
     b = Bound(readout, block["provider"], d, w, xW, xW, (X, Z), cutoffs, sites, rows, ops, terms, static,
               int(fa.ppk.qft_peak(lp, xW, _impl())) if readout == "coherent" else None, split,
-              design=design, scaled_route=route, selected=True)
+              design=design, scaled_route=route, selected=True, step3=step3)
     b.evidence = {**evidence, "selection": {k: v for k, v in derived.items() if k != "hybrid"}, "irSha256": sha256_hex(block["ir"]), "censusSha256": census_sha256(rows),
                   "documentSha256": sha256_hex(document), "policyDigest": digest,
                   "sourceSha256": sha256(lean_source).hexdigest(), "verifierPin": verifier_pin}

@@ -1,7 +1,7 @@
 """Shared fixtures of the hybrid comparator tests: the recorded hybrid exports, standardPolicy2, the frozen reference model.
 
 Every export A-H is a `forshor_policy_submission --balanced --readout submitted` document printed by the COMMITTED
-emitter at ForShor `96a6058` (the comparator field with `R:cmp-unpriced` lifted, no temporary patch), on the shipped template policy
+emitter at ForShor `93d6562` (the comparator field with `R:cmp-unpriced` lifted, no temporary patch), on the shipped template policy
 (sources `<key>_*.Policy.lean`, recorded under `data/`):
 A coherent exact, B measured exact, C measured `{t1, t2, t5} truncated 85`, D coherent the same, E measured
 `{t1 truncated 85, t2 leading_bit 85}`, F measured comparator members wide/carry/accum/low truncated 85, G coherent the

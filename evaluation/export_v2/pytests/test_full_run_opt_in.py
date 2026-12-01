@@ -222,12 +222,18 @@ def test_the_measured_gate_is_called_from_the_measured_route_only():
     # route. It admits a full-run selection, and only the measured route may: the verifier emits a design on no other.
     import ast
     repo = EVAL.parent
-    callers = set()
-    for relative in ("evaluation/export_v2/request.py", "evaluation/intake_v2.py"):
-        tree = ast.parse((repo / relative).read_text(encoding="utf-8"))
-        for fn in ast.walk(tree):
-            if isinstance(fn, ast.FunctionDef) and any(isinstance(n, ast.Name) and n.id == "check_measured_full_run_export"
-                                                       for n in ast.walk(fn)):
-                callers.add(fn.name)
-    assert callers == {"build_measured_request", "rehearse_qualified_request", "_forshor_build", "policy_from_lean",
-                       "publish_verification"}, callers
+    def callers_of(name):
+        found = set()
+        for relative in ("evaluation/export_v2/request.py", "evaluation/intake_v2.py"):
+            tree = ast.parse((repo / relative).read_text(encoding="utf-8"))
+            for fn in ast.walk(tree):
+                if isinstance(fn, ast.FunctionDef) and any(isinstance(n, ast.Name) and n.id == name for n in ast.walk(fn)):
+                    found.add(fn.name)
+        return found
+    # `build_hybrid_request` calls it on the MEASURED hybrid only (the document without the hybrid's keys and its
+    # design). For the exponent family beside the coherent readout: the readout route's two callers reach it through `readout_route_gate`, which sets a coherent export's
+    # exponent design aside first; nothing else calls that.
+    callers = callers_of("check_measured_full_run_export")
+    assert callers == {"build_measured_request", "rehearse_qualified_request", "readout_route_gate",
+                       "publish_verification", "build_hybrid_request"}, callers
+    assert callers_of("readout_route_gate") == {"_forshor_build", "policy_from_lean"}

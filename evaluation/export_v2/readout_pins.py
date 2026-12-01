@@ -12,7 +12,8 @@ re-derived HERE at the current pin (the ordinary case), or when ALL of these hol
   2. it is offered as stored evidence -- a receipt the publisher did not just produce (`stored=True`); a verification
      made in this run names the current pair or is refused;
   3. its canonical sha256 is in `RECORDED_READOUT_EVIDENCE`: one of the measured evidence objects archived on
-     `submission-results` under that pair, so no other receipt can claim the earlier pair;
+     `submission-results` under that pair up to `RECORDED_SNAPSHOT` (a closed list, read offline), so no other receipt
+     can claim the earlier pair;
   4. with its pair replaced by the current one it equals the re-derived evidence, field for field: same compiled
      document, same policy, same source, same rule -- only the pin label differs.
 
@@ -36,10 +37,14 @@ RECORDED_READOUT_PAIRS: Dict[Tuple[str, str], str] = {
      "892db5df3fba435e93509499862f804dc95d65faaa21aace116775f735f70903"):
         "the operational pin before the comparator integration (ForShor 3a2b878); the measured receipts archived on submission-results",
 }
+#: The `submission-results` commit the ledger below was read from (every measured receipt archived up to and including
+#: it). A receipt archived under a recorded pair after this snapshot is refused (`RECORDED_ONLY`) until it is appended.
+RECORDED_SNAPSHOT = "86b6457a6274ba67531492d9780055baab93140c"
 #: sha256 of `canonical_json` of every measured readout evidence object archived under a recorded pair
-#: (`origin/submission-results` 9904f4a, `results/policy-submissions/<head>/verification.json`; 9 heads, 8 objects:
-#: 0082340d98c6 and 5fd97dc2a202 carry the same source and document). Append-only.
+#: (`origin/submission-results`, `results/policy-submissions/<head>/verification.json`). Append-only, one block per
+#: snapshot read.
 RECORDED_READOUT_EVIDENCE = frozenset({
+    # 9904f4a: 9 heads, 8 objects (0082340d98c6 and 5fd97dc2a202 carry the same source and document)
     "45d5d241b8e3d8f207fde310b34b3b2d6eb538056e6f605864cd506417096568",  # 0082340d98c6, 5fd97dc2a202
     "5fcea3e451e737ec9e8eda0bcd6dca1195fe6378f0c3471ef67700806da21910",  # 5ffcee408e77
     "758da98d81c35c7d37bf3213d50a6cfad97d1a5692edc9838a9f040607656719",  # b3438c236c9f
@@ -48,6 +53,19 @@ RECORDED_READOUT_EVIDENCE = frozenset({
     "b4bdc9fcf2536d806f14a63d0b1225d91d763088b37fe5a155aa50c9cd5a7be8",  # ae4764955c89
     "c83c056a9195fbb262ea687c4c1a8f067ec4118585e5f894852390e26e631a1f",  # 478d40b1e174
     "d75e19ad0adbdd0952186a2995e957b1c01ef4f88d5042462d4a801d209db8e8",  # fa406b341212
+    # 9904f4a..86b6457 (PRs #163-#181): 12 heads, 12 objects
+    "1f260c1506167088265915b3cff11c4c67dbdeb9fc1582d748d976dd67f674ac",  # c479c1f7db79
+    "e9b3e46bde5d34c317ecc9f55c784fbe93efe0a868cbe0a6d519307b0cda42dc",  # 5e80c115160c
+    "ec72a10cd8bb513d09739f42a0935fee42928e65eef5a53a3c706f83610eb95b",  # 150b4f2a2ad9
+    "9d3d3601f894b76a42aae0a029ce876b37aa0b3af7a4d99a5f7877f978414724",  # d19275a105b5
+    "ad760822e2041129cfe5830b93b6f7f1608ed5dfe820484e8ab33b0b94133a47",  # db8bddb0dbb9
+    "e9536dd9f8e84fbceef3b9d44bdc345d6ce48667735e9e15825f56b406773c67",  # 7ddd6d07de6e
+    "a4b80b4f65ad29fc73e2b83299a3a5db4ea3e5265910cecb618cefbc3bf12178",  # 3e7e0da94aa2
+    "8e068c3abae4092c59354f9faf024eb6a2196c770c5c4a6f2d548ca0476480c4",  # c08f4080a718
+    "2f773c949d47743fbfb8a1a9bf5ca2aa777449a40c8bbebe54661cb9cdf841ad",  # 7c66de5758a6
+    "600e1a2441582c0208c7b08d139baf5a153af35f145e5190e504a1e0844a96f9",  # f9addc6ff541
+    "47ff02100be515174f1180ec3621a7c6321c3edc3f8711d270c63e5db12d5af9",  # b008b4bbaad0
+    "1913b245fcbb4665c1a2dab79d5995cb7a4882e2a6224d5e7135d92da6dcf6c1",  # 0e578e269f75
 })
 #: The refusal for evidence that binds neither the current verifier nor a recorded one (the standing message).
 NOT_BOUND = "the qualified readout evidence does not bind this source and this verifier"

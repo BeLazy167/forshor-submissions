@@ -45,7 +45,7 @@ def model_pin() -> str:
 
 
 def test_operational_pin_is_the_released_verifier():
-    # FAILS IF: `evaluation/policy-trees.json` `forshor.ref` (82e2274... -> 80d7b6b... -> 3a2b878... -> 96a6058...) is reverted or
+    # FAILS IF: `evaluation/policy-trees.json` `forshor.ref` (82e2274... -> 80d7b6b... -> 3a2b878... -> 96a6058..., the integration; the comparator change's 93d6562 was never published) is reverted or
     # moved on again without this literal. This is the pin the policy verifier compiles a submission in.
     assert operational_pin() == OPERATIONAL_PIN
 
@@ -88,8 +88,8 @@ def test_the_readout_verifier_pin_is_the_operational_pin():
 
     assert readout_overlay.VERIFIER_PIN == operational_pin()
     assert readout_overlay.VERIFIER_PIN == OPERATIONAL_PIN
-    # The readout emitter must actually EXIST in the pinned checkout: 96a6058 (the comparator change: 3a2b878 + upstream PR #87 + the
-    # HRS-PP-hybrid draft) is a strict descendant of the readout seed 931bbf16, so `--readout submitted` is supported there. The predecessor 82e2274 precedes every readout
+    # The readout emitter must actually EXIST in the pinned checkout: 96a6058 (3a2b878 + upstream PR #87 + the
+    # HRS-PP-hybrid draft and the integrated workstreams) is a strict descendant of the readout seed 931bbf16, so `--readout submitted` is supported there. The predecessor 82e2274 precedes every readout
     # commit, which is why the operational move was a precondition for this route and not a hazard to it.
     assert readout_overlay.VERIFIER_PIN != MODEL_PIN, "the readout verifier is not the frozen pricing baseline"
 

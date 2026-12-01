@@ -53,13 +53,14 @@ import policy_source as ps
 POLICY_IMPORT = 'ForShor.ShorVerification.Framework.Policy'
 BOARDS = ('PolicySubmission', 'PTPPolicySubmission')
 
-#: The 11 rows (9 before the comparator selector added its gate and its intake refusal). `validate` appears twice because its two `qualify_full_run` settings are two branches of the gate,
+#: The 12 rows (9 before the comparator selector added its gate and its intake refusal, 11 before the exponent family beside the coherent readout added the intake's
+#: coherent-design recogniser `coherent_design_declared`). `validate` appears twice because its two `qualify_full_run` settings are two branches of the gate,
 #: and the second one decided verdicts for a release before anything observed it. See the module docstring: these
-#: 11 rows carry 10 distinct behaviours, and `duplicate_columns` is what keeps that statement honest.
+#: 12 rows carry 11 distinct behaviours, and `duplicate_columns` is what keeps that statement honest.
 ENTRY_POINTS = ('validate', 'validate_qfr', 'default_selectors', 'without_default_selectors',
                 'check_full_run_selector', 'selector_cause', 'refuse_unqualified_design',
                 'refuse_unqualified_primitive', 'check_legacy_full_run_source',
-                'check_comparator_selector', 'comparator_declared')
+                'check_comparator_selector', 'comparator_declared', 'coherent_design_declared')
 
 #: The rows that agree on every source by construction, so a row count is not a behaviour count.
 KNOWN_DUPLICATE_COLUMNS = [('check_full_run_selector', 'check_legacy_full_run_source')]
@@ -87,12 +88,17 @@ KNOWN_DUPLICATE_COLUMNS = [('check_full_run_selector', 'check_legacy_full_run_so
 #: 1361 sources of the 1541 that do not carry an `_HYBRID_LIFT_MOVED_BODIES` body NO row moved (re-checked by `pre_hybrid_lift_digest`);
 #: on those 180, exactly 3 verdicts moved (the shipped `.hrsPPHybrid` on the PhaseProduct board under the three headers
 #: that admit it) and the rest moved only their refusal text; the corpus gained the comparator bodies.
-#: And again when the catalytic phase-product step was merged beside them (`07f445c4...` before, now `PRE_CMA_DIGEST`):
-#: over the 1621 sources the corpus had then, NO verdict moved and only one message did, the full-run refusal's closing
-#: sentence, which now names catalytic phase-product steps (re-checked by `pre_cma_digest`, which maps that sentence
-#: back). The corpus gained two bodies: a catalytic step beside the readout, admitted, and a step naming another route,
-#: refused by name.
-SURFACE_DIGEST = '4c73cc520e42efe7318bdcd2f6ad26af14f71b592dc19eabd67c170df87d7be5'
+#: And again when the exponent family beside the coherent readout admitted the `exponent` QFT family alone beside the coherent readout (`07f445c4...` before, now
+#: `PRE_EXPONENT_DIGEST`): over the 1621 sources the corpus had then, NO row of the 11 earlier ones moved (re-checked by
+#: `pre_exponent_digest`, the current gate over exactly those sources); what moved is the corpus (four bodies with the coherent-readout exponent family: the
+#: exponent design beside the coherent readout, beside the semiclassical one, with another family, and with the hybrid)
+#: and one new row, the intake's `coherent_design_declared`.
+#: And again when the catalytic phase-product step was merged beside them (`6b761083...` before, now `PRE_CMA_DIGEST`):
+#: over the 1701 sources the corpus had then, NO verdict moved and only one message did, the full-run refusal's closing
+#: sentence, which now names catalytic phase-product steps (440 observations on 110 sources; re-checked by
+#: `pre_cma_digest`, which maps that sentence back). The corpus gained two bodies (1741 sources): a catalytic step
+#: beside the readout, admitted, and a step naming another route, refused by name.
+SURFACE_DIGEST = 'd739124104e0301137d0c8650372d3c9b140016b05eb8e53c2ac5c337457eab4'
 
 HEADERS = {
     'policy': f'import {POLICY_IMPORT}\n',
@@ -200,6 +206,14 @@ BODIES = (
         'def submittedHybridApproxCT : Shor.HybridApproxCT :=\n  { wide := some 85 }'),
        ('comparator/lifted-hybrid-ct-name', 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n'
         'def submittedHybridApproxCT : Shor.HybridApproxCT := { wide := some cut }')]
+    # The `exponent` QFT family alone beside the coherent readout (no `submittedDesign`), admitted, for the reference
+    # multiplier and the hybrid; and its neighbours, refused: beside the semiclassical readout (the readout removes that
+    # QFT) and with another family beside the coherent readout.
+    + [('fullrun/exponent-exponent-coherent', _DESIGN.format('exponent := some ⟨.catalytic, .exact⟩')),
+       ('fullrun/exponent-exponent-beside-readout', _MEASURED + _DESIGN.format('exponent := some ⟨.catalytic, .exact⟩')),
+       ('fullrun/exponent-exponent-and-data', _DESIGN.format('exponent := some ⟨.catalytic, .exact⟩, data := some ⟨.rossSelinger, .exact⟩')),
+       ('comparator/hybrid-exponent-coherent', 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n'
+        + _DESIGN.format('exponent := some ⟨.rossSelinger, .approximate ⟨25, 5, by decide, by decide, by decide⟩⟩'))]
     + [('plain/data', 'def points := #[1, 2, 3]'),
        ('plain/empty', ''),
        ('plain/banned', 'def p := by native_decide'),
@@ -269,6 +283,7 @@ def observe(source):
         'check_legacy_full_run_source': verdict(intake_v2.check_legacy_full_run_source, source),
         'check_comparator_selector': verdict(ps.check_comparator_selector, text),
         'comparator_declared': verdict(intake_v2.comparator_declared, source),
+        'coherent_design_declared': verdict(intake_v2.coherent_design_declared, source),
     }
 
 
@@ -284,35 +299,6 @@ def digest(entry_points=ENTRY_POINTS, observed=None):
     return hashlib.sha256(json.dumps(reduced, sort_keys=True).encode()).hexdigest()
 
 
-#: The catalytic phase-product step: all 11 rows over the 1621 sources the corpus had before it (`SURFACE_DIGEST` then).
-#: The step changed one participant-facing sentence on sources it does not admit: the full-run refusal's closing sentence
-#: now names catalytic phase-product steps. `pre_cma_digest` recomputes the rows with the CURRENT gate, maps that one
-#: sentence back (`observe_pre_cma`), and compares; equality proves the step moved no verdict and no other message on any
-#: earlier source. Every earlier baseline below is recomputed through the same map.
-PRE_CMA_DIGEST = '07f445c4035c6e52946e81cb89da133ae74de548771fabb92a8ec86aff14138a'
-PRE_CMA_ENTRY_POINTS = ENTRY_POINTS[:11]
-_CMA_BODIES = ('fullrun/design-catalytic-step', 'fullrun/design-step-route')
-_CMA_SENTENCE = ('exact or approximate) and catalytic phase-product steps on the reference topology',
-                 'exact or approximate) on the reference topology')
-
-
-def _pre_cma_source(name):
-    parts = name.split('|')
-    return not (len(parts) == 3 and parts[2].startswith(_CMA_BODIES))
-
-
-def observe_pre_cma(source):
-    """`observe`, with the full-run refusal's closing sentence as it was before the catalytic phase-product step."""
-    new, old = _CMA_SENTENCE
-    return {point: tuple(v.replace(new, old) for v in row) for point, row in observe(source).items()}
-
-
-def pre_cma_digest():
-    """The 11 pre-step rows, recomputed by the current gate, over exactly the sources the corpus had before the step."""
-    observed = {name: observe_pre_cma(source) for name, source in sources() if _pre_cma_source(name)}
-    return digest(PRE_CMA_ENTRY_POINTS, observed), len(observed)
-
-
 #: The baseline before the comparator selector: the nine earlier rows over the 793 sources the corpus had then, with
 #: `selector_cause` over the three earlier selectors. `pre_comparator_digest` recomputes it with the CURRENT gate, so
 #: equality is the proof that adding the comparator moved no verdict and no message on any earlier source.
@@ -323,7 +309,7 @@ _COMPARATOR_ONLY_BODIES = ('comparator/', 'fullrun/design-comparator-family', 'f
 
 def _pre_comparator_source(name):
     parts = name.split('|')
-    return _pre_cma_source(name) and not (len(parts) == 3 and (parts[1] == 'policy+comparator' or parts[2].startswith(_COMPARATOR_ONLY_BODIES)))
+    return _pre_exponent_source(name) and not (len(parts) == 3 and (parts[1] == 'policy+comparator' or parts[2].startswith(_COMPARATOR_ONLY_BODIES)))
 
 
 def pre_comparator_digest():
@@ -350,7 +336,7 @@ _ROUTE_ONLY_BODIES = ('comparator/route/', 'comparator/approx-ct-empty', 'compar
 
 def _pre_route_source(name):
     parts = name.split('|')
-    return _pre_cma_source(name) and not (len(parts) == 3 and parts[2].startswith(_ROUTE_ONLY_BODIES))
+    return _pre_exponent_source(name) and not (len(parts) == 3 and parts[2].startswith(_ROUTE_ONLY_BODIES))
 
 
 #: All 11 rows of the gate as it was before (the intake row then
@@ -368,7 +354,7 @@ _HYBRID_LIFT_MOVED_BODIES = ('comparator/approx-ct', 'comparator/hybrid-and-appr
 
 def _pre_hybrid_lift_source(name):
     parts = name.split('|')
-    return _pre_cma_source(name) and not (len(parts) == 3 and parts[2].startswith(_HYBRID_LIFT_MOVED_BODIES))
+    return _pre_exponent_source(name) and not (len(parts) == 3 and parts[2].startswith(_HYBRID_LIFT_MOVED_BODIES))
 
 
 def _as_pre_hybrid_lift(rows):
@@ -394,6 +380,55 @@ def pre_route_digest():
                                                        sort_keys=True))
             observed[name] = rows
     return digest(PRE_HYBRID_LIFT_ENTRY_POINTS, observed), len(observed)
+
+
+#: All 11 earlier rows over the 1621 sources the corpus had before the exponent family beside the coherent readout (`SURFACE_DIGEST` then). `pre_exponent_digest`
+#: recomputes it with the CURRENT gate, so equality proves the coherent exponent design moved no verdict and no message
+#: on any earlier source.
+PRE_EXPONENT_DIGEST = '07f445c4035c6e52946e81cb89da133ae74de548771fabb92a8ec86aff14138a'
+PRE_EXPONENT_ENTRY_POINTS = ENTRY_POINTS[:11]
+_EXPONENT_BODIES = ('fullrun/exponent-', 'comparator/hybrid-exponent-')
+
+
+def _pre_exponent_source(name):
+    parts = name.split('|')
+    return _pre_cma_source(name) and not (len(parts) == 3 and parts[2].startswith(_EXPONENT_BODIES))
+
+
+def pre_exponent_digest():
+    """The 11 earlier rows, recomputed by the current gate, over exactly the sources the corpus had before the exponent family beside the coherent readout."""
+    observed = {name: observe_pre_cma(source) for name, source in sources() if _pre_exponent_source(name)}
+    return digest(PRE_EXPONENT_ENTRY_POINTS, observed), len(observed)
+
+
+#: The catalytic phase-product step: all 12 rows over the 1701 sources the corpus had before it (`SURFACE_DIGEST`
+#: then, with the comparator, the comparator framework's cut and route rules). The step changed one participant-facing sentence on
+#: sources it does not admit: the full-run refusal's closing sentence now names catalytic phase-product steps.
+#: `pre_cma_digest` recomputes the rows with the CURRENT gate, maps that one sentence back (`observe_pre_cma`), and
+#: compares; equality proves the step moved no verdict and no other message on any earlier source. Every earlier
+#: baseline above is recomputed through the same map.
+PRE_CMA_DIGEST = '6b76108356993b8ee94d5efc89f708c24e2294bccd7cd49049589db0aeb473bf'
+PRE_CMA_ENTRY_POINTS = ENTRY_POINTS[:12]
+_CMA_BODIES = ('fullrun/design-catalytic-step', 'fullrun/design-step-route')
+_CMA_SENTENCE = ('exact or approximate) and catalytic phase-product steps on the reference topology',
+                 'exact or approximate) on the reference topology')
+
+
+def _pre_cma_source(name):
+    parts = name.split('|')
+    return not (len(parts) == 3 and parts[2].startswith(_CMA_BODIES))
+
+
+def observe_pre_cma(source):
+    """`observe`, with the full-run refusal's closing sentence as it was before the catalytic phase-product step."""
+    new, old = _CMA_SENTENCE
+    return {point: tuple(v.replace(new, old) for v in row) for point, row in observe(source).items()}
+
+
+def pre_cma_digest():
+    """The 12 pre-step rows, recomputed by the current gate, over exactly the sources the corpus had before the step."""
+    observed = {name: observe_pre_cma(source) for name, source in sources() if _pre_cma_source(name)}
+    return digest(PRE_CMA_ENTRY_POINTS, observed), len(observed)
 
 
 def duplicate_columns(observed=None):

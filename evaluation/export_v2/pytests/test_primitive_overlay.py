@@ -43,7 +43,7 @@ BASELINE_CASES = {
 }
 
 
-#: The pin the four receipts were recorded at, and the sha256 of each compiled document as the interim pin 96a6058 re-printed it.
+#: The pin the four receipts were recorded at, and the sha256 of each compiled document as the interim pin 93d6562 re-printed it.
 RECORDED_AT = "3a2b878c7e6194e182e10ad9bc06dec90e027a06"
 REPRODUCED_AT_CURRENT_PIN = {
     "b2-pp": "00f711fa45641903458b00107c11c96b547afbd5792db297fed777b3894253a7",
@@ -119,7 +119,7 @@ def test_the_pinned_b3_atlas_is_the_recorded_one(receipts):
 def test_the_receipt_fixture_is_the_recorded_local_qualification(receipts):
     for name, board, _ in CASES:
         receipt = receipts[name]["receipt"]
-        # Recorded at the earlier operational pin 3a2b878. the comparator change moved VERIFIER_PIN to ForShor C (96a6058); C prints these
+        # Recorded at the earlier operational pin 3a2b878. An interim pin (93d6562), then the integration to 96a6058; both print these
         # four compiled documents byte for byte (equal objects and
         # equal `compiledDocumentSha256`), so the receipts' oracle still holds at the new pin.
         assert receipt["epoch"] == overlay.EPOCH and receipt["verifier"]["base"] == RECORDED_AT
