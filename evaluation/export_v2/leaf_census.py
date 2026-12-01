@@ -471,10 +471,12 @@ def tree_leaf_census(pp, coherent, step: str, inst: Instance) -> Census:
     """`leaf_census` of a provider whose products are lowered through a tree (`pp_provider.TreeProvider`). The call and
     its sub-products are found as for a band policy (`part_of`; a balanced call split by its IR body at the tree's own
     reserve capacities, `balanced_split` on the run's reserve holder, and checked against the part's `balanced_into`);
-    each sub-product's leaves are the tree's (`TreeRun.leaf_paths`: shapes and exact path weights, explicit children at
-    their own checkpoint widths). The factored census has one entry per (sub-product, leaf shape), with ONE level that
-    lists every path weight of that shape, repeated by its multiplicity, in ascending order: a tree's children differ,
-    so its leaves are not a product of per-level choices. Every total read from a census is independent of the order."""
+    each sub-product's leaves are the tree's. The factored census has one entry per frontier of the tree: every
+    root-to-frontier path through explicit nodes (each explicit child at its own checkpoint width) is one entry whose
+    first levels hold the single Toom coefficient each explicit node applies on the path, followed by the `bands`
+    chain's own levels below the frontier (`levels`, as for a band policy) or nothing at a leaf. So every leaf's weight
+    is `mult` times one coefficient per level, as in a band policy's census, and on the tree `bands` the census is the
+    band policy's entry for entry."""
     row = part_of(coherent, step)
     calls = int(row["count"])
     xw, zw = int(row["xw"]), int(row["zw"])
@@ -489,17 +491,32 @@ def tree_leaf_census(pp, coherent, step: str, inst: Instance) -> Census:
                            f"balanced_into {sorted(want.items())}")
     else:
         subs = ((xw, zw, 1),)
-    weights: Counter = Counter()
+    from l2q_full.bloqs import policy_phase_product as ppp
+    lp = ppp._norm_policy(run.LP)
     fact = []
+
+    def frontier(node, wx, wz, prefix, a, b, mult):
+        step_ = None if node in ("leaf", "bands") else run._step(node, wx, wz)
+        if node == "bands" or step_ is None:
+            lx, lz, lv = levels(lp, wx, wz) if node == "bands" else (wx, wz, ())
+            size = 1
+            for c in lv:
+                size *= len(c)
+            fact.append({"a": a, "b": b, "mult": mult, "lx": lx, "lz": lz, "levels": tuple(prefix) + tuple(lv),
+                         "leaves": size})
+            return
+        table, child, children = step_
+        limb = min(wx // table.k, wz // table.k)
+        for l, (sub, width) in enumerate(zip(children, run._widths(table, wx, wz, child, len(children)))):
+            c = Fraction(table.coeff(l, limb))
+            frontier(sub, width, width, prefix + [(c,)], a, b, mult)
+
     for a, b, mult in subs:
-        for (lx, lz), cnt in sorted(run.leaf_paths(run.at(a, b), a, b).items()):
-            level = []
-            for p, m in sorted(cnt.items()):
-                weights[(_plain(Fraction(p) * mult), lx, lz)] += m
-                level.extend([p] * m)
-            fact.append({"a": a, "b": b, "mult": mult, "lx": lx, "lz": lz, "levels": (tuple(level),),
-                         "leaves": len(level)})
+        frontier(run.at(a, b), a, b, [], a, b, mult)
     fact = tuple(fact)
+    weights: Counter = Counter()
+    for w, lx, lz in leaf_weights(fact):
+        weights[(_plain(w), lx, lz)] += 1
     per_leaf = sum((lx + lz) * m for (_, lx, lz), m in weights.items())
     leaves = sum(weights.values())
     if step in PER_ROUND:

@@ -533,41 +533,6 @@ class TreeRun:
             total = total + self.call_cost(x, z, False)[0].scale(m)
         return total
 
-    def leaf_paths(self, node, wx, wz):
-        """{(leaf wx, leaf wz): Counter{path weight: leaves}} of one product on (wx, wz) lowered through `node`. The path
-        weight is the exact product of the Toom coefficients c_l(2^limb) from the root (`leaf_census.tree`'s), along
-        this run's recursion: each explicit child at its own checkpoint width, `bands` along the policy's chain."""
-        def compute():
-            from fractions import Fraction
-            out: dict = {}
-
-            def add(table, limb, subs):
-                for l, sub in enumerate(subs):
-                    c = Fraction(table.coeff(l, limb))
-                    for shape, cnt in sub.items():
-                        acc = out.setdefault(shape, Counter())
-                        for p, m in cnt.items():
-                            w = c * p
-                            acc[w.numerator if w.denominator == 1 else w] += m
-
-            if node == "bands":
-                s = self.LP.step(wx, wz)
-                if s is None:
-                    return {(wx, wz): Counter({1: 1})}
-                table, w2 = s
-                below = self.leaf_paths("bands", w2, w2)
-                add(table, min(wx // table.k, wz // table.k), [below] * (2 * table.k - 1))
-                return out
-            s = None if node == "leaf" else self._step(node, wx, wz)
-            if s is None:
-                return {(wx, wz): Counter({1: 1})}
-            table, child, children = s
-            widths = self._widths(table, wx, wz, child, len(children))
-            add(table, min(wx // table.k, wz // table.k),
-                [self.leaf_paths(sub, width, width) for sub, width in zip(children, widths)])
-            return out
-        return self._memoized("paths", node, wx, wz, (), compute)
-
     def site_cost(self, site):
         """TCost of one plain site ("qft", w, 0) or ("(c)phase_product", wx, wz)."""
         name, a, b = site
