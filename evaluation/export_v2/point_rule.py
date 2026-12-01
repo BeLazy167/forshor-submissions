@@ -589,7 +589,7 @@ def priced_widths_agree(policy_json: Dict[str, Any], ladder: Sequence[Dict[str, 
 
 # ----------------------------------------------------------------------------- the tree route's kernel record
 
-#: A tree has no width-keyed chain, so its palette's kernel record is the per-table obligation
+#: A tree has no width-keyed chain, so its palette's kernel record, dyadic or not, is the per-table obligation
 #: (`TreePolicySubmission.board_tables`, `Shor.Board.tableObligation`) and the widths of the tree's calls
 #: (`TreePolicyWidths.widths`, `Shor.Tree.widthCode`), both decided by ForShor's kernel in the submission's build.
 TREE_HARNESS = "forshor_tree_check"
@@ -601,19 +601,23 @@ BOARD_TABLES_STATEMENT = ("Shor.Board.tableObligation (Shor.ShorTreeSubmission.p
                           "= true")
 
 
-def tree_kernel_block(board_tables: Any, forshor_commit: str, widths_module_sha256: str) -> Dict[str, Any]:
-    """ForShor's kernel record of a tree on a non-dyadic palette, from the `board_tables` field its document carries
-    (`TreePolicyMain.boardTables`) and the sha256 of the widths module the kernel built. Raises `PointRuleError` when the
-    field is absent or is not exactly what ForShor prints."""
+def tree_kernel_block(board_tables: Any, forshor_commit: str, widths_module_sha256: str,
+                      point_rule: Optional[str] = None) -> Dict[str, Any]:
+    """ForShor's kernel record of a tree's palette (dyadic or not), from the `board_tables` field its document carries
+    (`TreePolicyMain.boardTables`) and the sha256 of the widths module the kernel built. `point_rule` is the palette's
+    own (`policy_rule`), which the document must name. Raises `PointRuleError` when the field is absent or is not
+    exactly what ForShor prints."""
     if not isinstance(board_tables, dict):
         raise PointRuleError("ForShor's tree document carries no board_tables: the verifier that compiled it does not "
                              "kernel-check tables on non-dyadic points")
     if set(board_tables) != {"point_rule", "theorem", "statement", "checks"}:
         raise PointRuleError(f"board_tables has fields {sorted(board_tables)}, not the four ForShor prints")
-    if (board_tables["point_rule"], board_tables["theorem"], board_tables["statement"]) != \
-            (GENERAL, BOARD_TABLES, BOARD_TABLES_STATEMENT):
-        raise PointRuleError("board_tables does not name the general rule, TreePolicySubmission.board_tables and its "
-                             "statement")
+    if board_tables["point_rule"] not in (DYADIC, GENERAL) or \
+            (point_rule is not None and board_tables["point_rule"] != point_rule):
+        raise PointRuleError(f"board_tables names the point rule {board_tables['point_rule']!r}, not this palette's "
+                             f"{point_rule!r}")
+    if (board_tables["theorem"], board_tables["statement"]) != (BOARD_TABLES, BOARD_TABLES_STATEMENT):
+        raise PointRuleError("board_tables does not name TreePolicySubmission.board_tables and its statement")
     if not (isinstance(forshor_commit, str) and len(forshor_commit) == 40):
         raise PointRuleError("the ForShor commit the kernel ran at is not a full commit id")
     if not (isinstance(widths_module_sha256, str) and len(widths_module_sha256) == 64):
@@ -624,18 +628,20 @@ def tree_kernel_block(board_tables: Any, forshor_commit: str, widths_module_sha2
 
 def tree_cross_check(policy_json: Dict[str, Any], policy_sha256: str) -> Dict[str, Any]:
     """The Python cross-check of a tree's palette: STO's per-table contract without its point clause on every band
-    (`admit_tables`). Never the verdict; it must agree with the kernel's."""
+    (`admit_tables`), dyadic or not. Never the verdict; it must agree with the kernel's."""
     bands = policy_json.get("bands") or []
     admitted = admit_tables(bands, policy_json.get("mode") or PAIR)
     return {"tool": TOOL, "pointRule": admitted["pointRule"], "policy_sha256": policy_sha256, "mode": policy_json.get("mode"),
             "bands": [{"threshold": b.get("threshold"), "k": b.get("k")} for b in bands], "tables": admitted["bands"],
-            "verdict": "accepted" if admitted["admissible"] and admitted["pointRule"] == GENERAL else "rejected"}
+            "verdict": "accepted" if admitted["admissible"] else "rejected"}
 
 
 def tree_kernel_record(policy_json: Dict[str, Any], kernel: Dict[str, Any], cross: Dict[str, Any],
                        policy_sha256: str) -> Dict[str, Any]:
-    """The tree route's general record: the kernel's verdict and the cross-check that agreed with it."""
-    return {"tool": TREE_HARNESS, "pointRule": GENERAL, "policy_sha256": policy_sha256, "target_width": BOARD_WIDTH,
+    """The tree route's record: the kernel's verdict and the cross-check that agreed with it. `pointRule` is the
+    palette's own; the evidence is the kernel's either way."""
+    return {"tool": TREE_HARNESS, "pointRule": cross["pointRule"], "policy_sha256": policy_sha256,
+            "target_width": BOARD_WIDTH,
             "widths_rule": "exact", "verdict": "accepted", "mode": policy_json.get("mode"),
             "bands": [{"threshold": b.get("threshold"), "k": b.get("k")} for b in policy_json.get("bands") or []],
             "kernel": kernel, "crossCheck": cross}
@@ -645,8 +651,10 @@ def check_tree_kernel_record(rec: Any, policy_json: Dict[str, Any], forshor_comm
                              widths_module_sha256: Optional[str] = None) -> Optional[str]:
     """Why `rec` is not a tree route general record for `policy_json` from the kernel at `forshor_commit`, or None. With
     `widths_module_sha256` the kernel's widths module must also be that one."""
-    if not isinstance(rec, dict) or rec.get("tool") != TREE_HARNESS or rec.get("pointRule") != GENERAL:
-        return "not a tree route general record"
+    if not isinstance(rec, dict) or rec.get("tool") != TREE_HARNESS:
+        return "not a tree route record"
+    if rec.get("pointRule") != policy_rule(policy_json):
+        return "the record's point rule is not this palette's"
     kernel = rec.get("kernel")
     if not isinstance(kernel, dict) or set(kernel) != {"forshorCommit", "theorems", "statement", "width",
                                                        "widthsModuleSha256"}:

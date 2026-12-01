@@ -133,15 +133,13 @@ def _general_from_envelope(envelope: Dict[str, Any], policy_json: Dict[str, Any]
 
 def _tree_general_from_envelope(envelope: Dict[str, Any], policy_json: Dict[str, Any], model: Dict[str, Any],
                                 board: str) -> Result:
-    """`stoMirror` evidence for a tree's palette on non-dyadic points: ForShor's kernel proof (`board_tables` and the
-    tree's widths, at the pinned verifier) and the Python cross-check that agreed with it, re-derived here."""
+    """`stoMirror` evidence for a tree's palette, dyadic or not: ForShor's kernel proof (`board_tables` and the tree's
+    widths, at the pinned verifier) and the Python cross-check that agreed with it, re-derived here."""
     from .readout_overlay import VERIFIER_PIN
     if board not in ("pp", "full"):
         return None, f"a tree is a PhaseProduct submission, not one for the {board} board"
     if envelope.get("policyDigest") != policy_digest(policy_json):
         return None, "the evidence is for another palette"
-    if point_rule.policy_rule(policy_json) != point_rule.GENERAL:
-        return None, "every point of this palette is dyadic, so its evidence is the STO mirror's"
     rec = envelope.get("record") or {}
     file = envelope.get("policyFile")
     why = _policy_hash_problem(file.get("sha256") if isinstance(file, dict) else None, rec.get("policy_sha256"))
@@ -156,11 +154,12 @@ def _tree_general_from_envelope(envelope: Dict[str, Any], policy_json: Dict[str,
     if ran is None:
         return None, why
     return {"harness": point_rule.TREE_HARNESS, "widths": "exact", "verdict": "accepted", "recordSha256": sha256_hex(rec),
-            "claim": point_rule.TREE_CLAIM, "ran": ran, "pointRule": point_rule.GENERAL, "kernel": rec["kernel"]}, None
+            "claim": point_rule.TREE_CLAIM, "ran": ran, "pointRule": point_rule.policy_rule(policy_json),
+            "kernel": rec["kernel"]}, None
 
 
 def tree_general_envelope(policy_json: Dict[str, Any], tree: Path, out_dir: Path, kernel: Dict[str, Any]) -> Dict[str, Any]:
-    """The tree route's envelope for a palette on non-dyadic points (`harness` = `point_rule.TREE_HARNESS`), from ForShor's
+    """The tree route's envelope for a palette (`harness` = `point_rule.TREE_HARNESS`), dyadic or not, from ForShor's
     kernel record (`point_rule.tree_kernel_block`). The Python cross-check runs beside it and must accept the palette,
     or `Unverified` is raised: the kernel decides."""
     tree, out_dir = Path(tree).resolve(), Path(out_dir).resolve()

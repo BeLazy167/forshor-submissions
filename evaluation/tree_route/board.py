@@ -6,11 +6,11 @@ ranked on, the same ones the policy route applies:
   * the exact width rule and the one-qubit negation (`widthRule := .exact`, `negation := .oneQubit`), the options the
     boards price;
   * at most `MAX_POLICY_BANDS` bands, the publisher's limit;
-  * every band's table passes the boards' one point gate (`point_gate`), the gate a policy's tables pass: a table on
-    dyadic points (0, infinity, signed powers of two and their reciprocals) takes the STO path, and a table with any
-    other point (3, 1/3, ...) is admitted by ForShor's kernel check, which every tree already passes, and the mirror
-    of STO's contract without its point clause, and costed by the same op census at exact widths. Each band records
-    the gate's `pointRule`.
+  * every band's table passes the boards' one point gate (`point_gate`), the gate a policy's tables pass, and every
+    table, on dyadic points (0, infinity, signed powers of two and their reciprocals) or not (3, 1/3, ...), is admitted
+    by ForShor's kernel check of STO's per-table contract without its point clause (`board_tables`), with the Python
+    mirror of that contract beside it, and costed by the same op census at exact widths. STO's band-ladder threshold
+    rule has no role for a tree and is not applied. Each band records the gate's `pointRule`.
 
 Nothing here constrains the tree's shape: siblings may name bands of any arity.
 """

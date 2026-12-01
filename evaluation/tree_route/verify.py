@@ -16,8 +16,8 @@ Stages, in order; the first failure ends the run:
   mirror    `mirror.check_raw` re-derives C1-C4, sortedness and well-formedness from the print in Python; it must agree
   board     `board.check`: exact widths, one-qubit negation, the band limit, and the boards' point gate per band
   widths    a generated `TreePolicyWidths.lean`: the kernel proves the width of every call of the tree (`Tree.widthCode`)
-  mirror    with `--sto-tree`, the board's evidence for the palette (`bands_evidence`): STO's mirror for a dyadic
-            palette, ForShor's kernel (`board_tables`, the widths) for one with another point
+  mirror    with `--sto-tree`, the board's evidence for the palette (`bands_evidence`): ForShor's kernel
+            (`board_tables`, the widths) for every palette, dyadic or not
   price     `export_v2.tree_overlay`: the board's price on the frozen engine's primitives (evaluated, not proved)
   qubits    on the PhaseProduct board, a generated `TreePolicyQubits.lean`: the kernel proves the ranked Q = 2n + e
   axioms    every audited declaration of the generated modules uses only the allowed axioms
@@ -226,31 +226,27 @@ def bands_evidence(policy_json: Dict[str, Any], *, sto_tree: Optional[Path], wor
     """The board's evidence for the tree's palette: the envelope every submission row's `verification.stoMirror` is read
     from. This is the one place the tree route asks for it.
 
-    A dyadic palette goes through the harness a band policy's tables go through (`export_v2.evidence.run_mirror`, STO's
-    mirror). A palette with a non-dyadic point is ForShor's kernel's: `board_tables` in the submission's build and the
-    tree's widths module (`point_rule.tree_kernel_block`, `evidence.tree_general_envelope`), with the Python
-    cross-check beside it. None when no STO checkout was given (a local check; such a record is not publishable).
-    `mirror_fn` replaces both (a test seam)."""
+    Every palette, dyadic or not, is ForShor's kernel's: `board_tables` in the submission's build and the tree's widths
+    module (`point_rule.tree_kernel_block`, `evidence.tree_general_envelope`), with the Python cross-check beside it. A
+    tree is never held to STO's band-ladder threshold rule, which has no role for a tree. None when no STO checkout was
+    given (a local check; such a record is not publishable). `mirror_fn` replaces it (a test seam)."""
     from export_v2 import point_rule
     if mirror_fn is None and sto_tree is None:
         return None
     out = Path(workdir) / "evidence"
     if mirror_fn is not None:
         return mirror_fn(policy_json, "pp", Path(sto_tree) if sto_tree else None, out, fast=True)
-    if point_rule.policy_rule(policy_json) == point_rule.GENERAL:
-        from export_v2.evidence import tree_general_envelope
-        from export_v2.readout_overlay import VERIFIER_PIN
-        if forshor_commit != VERIFIER_PIN:
-            raise Stop("refused", "points", f"a palette on non-dyadic points is admitted by ForShor's kernel at the pinned "
-                                            f"verifier {VERIFIER_PIN[:9]}, and this check ran at "
-                                            f"{str(forshor_commit)[:9]}")
-        try:
-            kernel = point_rule.tree_kernel_block((document or {}).get("board_tables"), forshor_commit, widths_sha256)
-        except point_rule.PointRuleError as error:
-            raise Stop("refused", "points", str(error)) from None
-        return tree_general_envelope(policy_json, Path(sto_tree), out, kernel)
-    from export_v2.evidence import run_mirror
-    return run_mirror(policy_json, "pp", Path(sto_tree), out, fast=True)
+    from export_v2.evidence import tree_general_envelope
+    from export_v2.readout_overlay import VERIFIER_PIN
+    if forshor_commit != VERIFIER_PIN:
+        raise Stop("refused", "points", f"a tree's palette is admitted by ForShor's kernel at the pinned verifier "
+                                        f"{VERIFIER_PIN[:9]}, and this check ran at {str(forshor_commit)[:9]}")
+    try:
+        kernel = point_rule.tree_kernel_block((document or {}).get("board_tables"), forshor_commit, widths_sha256,
+                                              point_rule.policy_rule(policy_json))
+    except point_rule.PointRuleError as error:
+        raise Stop("refused", "points", str(error)) from None
+    return tree_general_envelope(policy_json, Path(sto_tree), out, kernel)
 
 
 def verify(source_bytes: bytes, *, forshor_tree: Optional[Path], workdir: Path, board: str = "pp",

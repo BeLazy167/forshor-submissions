@@ -36,30 +36,30 @@ def envelope_for(policy_json, model):
             "tree": {"lean": model["lean"], "forshorPin": model["forshor"]["pin"], "stoBase": model["sto"]["commit"][:7]}}
 
 
-def board_tables_field():
-    """`board_tables` as ForShor's TreePolicyMain prints it for a non-dyadic palette."""
+def board_tables_field(rule=None):
+    """`board_tables` as ForShor's TreePolicyMain prints it, for a palette of point rule `rule` (default general)."""
     from export_v2 import point_rule
-    return {"point_rule": point_rule.GENERAL, "theorem": point_rule.BOARD_TABLES,
+    return {"point_rule": rule or point_rule.GENERAL, "theorem": point_rule.BOARD_TABLES,
             "statement": point_rule.BOARD_TABLES_STATEMENT,
             "checks": "every band's table passes STO's per-table contract without validPoint?"}
 
 
 def evidence_for(raw, policy_json, model, out_dir):
-    """The palette's evidence as `verify.bands_evidence` builds it: STO's mirror envelope for a dyadic palette (written
-    here, not run), ForShor's kernel record for a non-dyadic one (`evidence.tree_general_envelope`, with the pin files of
-    an STO tree at the model's pins written to a scratch directory)."""
+    """The palette's evidence as `verify.bands_evidence` builds it: ForShor's kernel record for every palette, dyadic or
+    not (`evidence.tree_general_envelope`, with the pin files of an STO tree at the model's pins written to a scratch
+    directory)."""
     from export_v2 import evidence, point_rule, tree_overlay
     from export_v2.readout_overlay import VERIFIER_PIN
     from tree_route import lean_modules
-    if point_rule.policy_rule(policy_json) != point_rule.GENERAL:
-        return envelope_for(policy_json, model)
     sto = Path(out_dir) / "sto"
     sto.mkdir(parents=True, exist_ok=True)
     (sto / "lean-toolchain").write_text(model["lean"] + "\n")
     (sto / "lake-manifest.json").write_text(json.dumps({"packages": [{"name": "ForShor", "rev": model["forshor"]["pin"]}]}))
     (sto / "PROVENANCE.md").write_text(f"upstream `main` at `{model['sto']['commit'][:7]}`\n")
     source = lean_modules.widths_source(2048, tree_overlay.width_code(raw, 2048))
-    kernel = point_rule.tree_kernel_block(board_tables_field(), VERIFIER_PIN, hashlib.sha256(source.encode()).hexdigest())
+    rule = point_rule.policy_rule(policy_json)
+    kernel = point_rule.tree_kernel_block(board_tables_field(rule), VERIFIER_PIN,
+                                          hashlib.sha256(source.encode()).hexdigest(), rule)
     return evidence.tree_general_envelope(policy_json, sto, Path(out_dir) / "evidence", kernel)
 
 
@@ -67,8 +67,7 @@ def record_for(tmp_path, raw, extra_doc=None):
     from export_v2 import epoch, point_rule
     model = epoch.model_of()
     doc = dict(document(raw), **(extra_doc or {}))
-    if point_rule.policy_rule(publish.policy_json_of(raw)) == point_rule.GENERAL:
-        doc["board_tables"] = board_tables_field()
+    doc["board_tables"] = board_tables_field(point_rule.policy_rule(publish.policy_json_of(raw)))
     lake = FakeLake(tmp_path / "tree", doc)
     source = starter.template(raw).encode("utf-8")
     v = verify.verify(source, forshor_tree=None, workdir=tmp_path / "work", lake=lake,
@@ -100,6 +99,9 @@ def test_a_tree_record_is_publishable_and_its_request_ranks_its_numbers(tmp_path
     assert pp["row"]["T"] == rec["priced"][0]["T"] and pp["row"]["qubits"] == rec["qubits"] == 4213
     assert pp["panel"]["qubitsLabel"].startswith("live-qubit peak (kernel-checked")
     assert pp["panel"]["tree"]["root"]["kind"] == "node" and pp["row"]["trust"]["stoMirror"] == "accepted"
+    # a dyadic palette is the kernel's too, never STO's band-ladder threshold rule
+    assert v["envelope"]["harness"] == "forshor_tree_check"
+    assert pp["panel"]["verification"]["stoMirror"]["pointRule"] == "dyadic-sto"
     full = next(p for p in req["priced"] if p["board"] == "full" and p["delta"] == "1e-2")
     assert "evaluated" in full["panel"]["fullRun"]["qubitsLabel"] and full["panel"]["fullRun"]["toffoli"] > 0
     assert set(full["panel"]["fullRun"]["crossChecks"]) == {"leanGridLeaf", "literalLean", "forshorScanIr"}
@@ -150,3 +152,17 @@ def test_a_proved_q_without_its_proof_module_is_refused(tmp_path):
     no_evidence = copy.deepcopy(v)
     with pytest.raises(publish.TreeRefused, match="policy-check evidence"):
         publish.check_record(no_evidence, model=model, store=EvidenceStore(envelope=None))
+
+
+def test_the_kernel_record_names_the_palette_s_own_point_rule():
+    """A tree's palette is the kernel's whatever its points; the record must name the palette's own rule."""
+    from export_v2 import point_rule
+    pin, sha = "a" * 40, "b" * 64
+    for rule in (point_rule.DYADIC, point_rule.GENERAL):
+        assert point_rule.tree_kernel_block(board_tables_field(rule), pin, sha, rule)["theorems"] == \
+            list(point_rule.TREE_THEOREMS)
+    with pytest.raises(point_rule.PointRuleError, match="point rule"):
+        point_rule.tree_kernel_block(board_tables_field(point_rule.GENERAL), pin, sha, point_rule.DYADIC)
+    with pytest.raises(point_rule.PointRuleError, match="no board_tables"):
+        point_rule.tree_kernel_block(None, pin, sha, point_rule.DYADIC)
+

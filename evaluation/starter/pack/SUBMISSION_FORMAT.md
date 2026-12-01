@@ -616,8 +616,9 @@ def tree : ShorLoweringTree :=
 - A tree takes every design selector a policy takes (`submittedDesign`, `submittedFullRunDesign`, `submittedComparator`,
   …), declared inside `namespace TreePolicySubmission` in the same forms as section 2 and held to the same rules.
 - The boards' rules apply as to a policy: `widthRule := .exact`, the one-qubit negation, at most 256 bands, and every
-  table through the boards' point gate (dyadic points take the STO path; other points such as 3 or 1/3 are admitted by
-  ForShor's kernel check).
+  table through the boards' point gate. Every table of a tree, on dyadic points or on others such as 3 or 1/3, is
+  admitted by ForShor's kernel check of the per-table contract; a tree's palette is never held to the band ladder's
+  threshold rule, which has no role for a tree.
 
 What is proved for every tree (ForShor): the lowered circuit is the signed phase product for every width
 (`Shor.Tree.lowerSignedPhaseProduct_correct`), the reference order-finding program lowered through the tree meets the
@@ -626,8 +627,8 @@ and their controlled forms peak as the uncontrolled ones (`Shor.PhaseProductLowe
 width, the live-peak qubit count of the phase product (`TreePolicyQubits.qubits`, generated per submission from
 `Shor.Tree.signedPhaseProductQubitsF`). Per submission the check also generates `TreePolicyWidths.lean`, whose
 `TreePolicyWidths.widths` proves by `decide +kernel` the widths every call of the tree is handed (the published panel
-carries its sha256 as `tree.widthsProof`), and, for a palette with any non-dyadic point,
-`TreePolicySubmission.board_tables` proves the board's per-table contract (`Shor.Board.tableObligation`). The T count is
+carries its sha256 as `tree.widthsProof`), and `TreePolicySubmission.board_tables` proves the board's per-table
+contract on every band (`Shor.Board.tableObligation`), dyadic or not. The T count is
 priced, not proved, on the same engine primitives as a policy's; the full-board panel carries the run's gate counts and
 cross-checks as a policy's does.
 
