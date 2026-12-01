@@ -1,0 +1,407 @@
+"""The tree route without Lean or the engine: the mirror, the starter, the shape summary, the generated modules, the board
+rules, the stages (with a fake `lake`), the policy verifier's dispatch and the archive's route key.
+
+Every test names the production change that would fail it. Pricing against the engine is
+`evaluation/export_v2/pytests/test_tree_overlay.py`.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+EVALUATION = Path(__file__).resolve().parents[2]
+REPO = EVALUATION.parent
+for path in (EVALUATION, REPO):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
+
+from tree_route import DOCUMENT_SCHEMA, board, lean_modules, mirror, shape, starter, verify  # noqa: E402
+from scripts.ci import policy_source  # noqa: E402
+
+FIXTURES = EVALUATION / "tree_route" / "fixtures"
+
+
+def fixture(name: str) -> dict:
+    return json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
+
+
+# ---------------------------------------------------------------- mirror
+
+
+def test_reference_tables_are_admissible():
+    assert mirror.check_table(starter.TOOM3) == []
+    assert mirror.check_table(starter.KARATSUBA) == []
+
+
+def test_each_table_condition_is_detected():
+    # Fails if `mirror.check_table` stops checking one of C1-C4 or the exactness of a right shift.
+    def problems(change, table=starter.KARATSUBA):
+        band = copy.deepcopy(table)
+        change(band)
+        return " ".join(mirror.check_table(band))
+
+    assert "C1" in problems(lambda b: b["points"].pop())
+    assert "C2" in problems(lambda b: b.update(points=[[False, 0], [False, 1], [True, 1]]))
+    assert "C3" in problems(lambda b: b["ops"].reverse())
+    assert "dst = src" in problems(lambda b: b["ops"].insert(0, [3, 0, 0, 0, 0]))
+    assert "C4" in problems(lambda b: b["ops"].pop())
+    assert "not exact" in problems(lambda b: b["ops"].insert(0, [1, 0, 1]))
+    assert "never consumed" in problems(lambda b: b.update(ops=[]))
+
+
+def test_tree_encoding_round_trips():
+    nested = ("node", 0, ["bands", ("node", 1, ["bands", "leaf", "bands"]), "bands", "leaf", ("node", 0, ["bands"] * 5)])
+    flat = starter.flatten(nested)
+    assert flat == [2, 0, 5, 1, 2, 1, 3, 1, 0, 1, 1, 0, 2, 0, 5, 1, 1, 1, 1, 1]
+    assert mirror.parse_tree(flat) == nested
+    for bad in ([], [2, 0, 5, 1, 1], [1, 1], [3], [2, 0]):
+        with pytest.raises(mirror.BadDocument):
+            mirror.parse_tree(bad)
+
+
+def test_tree_statistics_and_well_formedness():
+    raw = starter.EXAMPLES["mixed"]()
+    assert mirror.check_raw(raw) == {"admissible": True, "problems": [], "well_formed": True, "nodes": 3, "depth": 2}
+    assert mirror.check_raw(starter.EXAMPLES["bands"]())["nodes"] == 0
+    assert not mirror.check_raw(dict(raw, tree=[2, 0, 3, 1, 1, 1]))["well_formed"]     # Toom-3 has five checkpoints
+    assert mirror.check_raw(dict(raw, tree=[2, 1, 3, 1, 0, 1]))["well_formed"]
+    assert not mirror.check_raw(dict(raw, tree=[2, 9, 3, 1, 1, 1]))["well_formed"]     # no band 9
+
+
+def test_siblings_may_have_different_arity():
+    """A node's children are independent trees. Fails if the mirror (or the shipped example) starts holding siblings to
+    one arity, or a child to its parent's."""
+    raw = starter.EXAMPLES["mixed"]()
+    root = mirror.parse_tree(raw["tree"])
+    arities = {len(child[2]) for child in root[2] if isinstance(child, tuple)}
+    assert arities == {3, 5}, "the shipped tree keeps a Karatsuba and a Toom-3 node as siblings"
+    assert mirror.check_raw(raw)["well_formed"]
+    # Each node is held to its own band's 2k - 1, never to its parent's or its siblings': the Karatsuba child given the
+    # Toom-3 parent's five children is refused.
+    parents_arity = [2, 0, 5, 1, 2, 1, 5, 0, 0, 0, 0, 0, 1, 0, 1]
+    assert not mirror.check_raw(dict(raw, tree=parents_arity))["well_formed"]
+    searched = fixture("anneal_free_min_qt")["raw"]
+    root = mirror.parse_tree(searched["tree"])
+    assert {searched["bands"][child[1]]["k"] for child in root[2]} == {4, 5}
+    assert mirror.check_raw(searched)["well_formed"]
+
+
+def test_malformed_raw_is_rejected():
+    raw = starter.EXAMPLES["bands"]()
+    for change in (lambda r: r.pop("tree"), lambda r: r.update(exact_widths=1),
+                   lambda r: r["bands"][0].update(k=-1), lambda r: r["bands"][0]["ops"].append([9, 0]),
+                   lambda r: r["bands"][0]["ops"].append([3, 0, 1]), lambda r: r["bands"][0]["points"].append([0, 1]),
+                   lambda r: r["tree"].append(-1)):
+        broken = copy.deepcopy(raw)
+        change(broken)
+        with pytest.raises(mirror.BadDocument):
+            mirror.validate_raw(broken)
+
+
+def test_fixtures_agree_with_their_records():
+    # Fails if a fixture's raw drifts from the record its prices and node counts come from.
+    for name in ("ref_mixed", "anneal_free_min_qt", "narrow_live_min_t"):
+        rec = fixture(name)
+        stats = mirror.check_raw(rec["raw"])
+        assert stats["admissible"], name
+        assert (stats["nodes"], stats["depth"]) == (rec["recorded"]["nodes"], rec["recorded"]["depth"]), name
+    assert fixture("ref_mixed")["raw"] == starter.EXAMPLES["mixed"]()
+
+
+# ---------------------------------------------------------------- shape
+
+
+def test_shape_of_the_shipped_tree_shows_its_mixed_arity():
+    assert shape.summary_raw(starter.EXAMPLES["mixed"]()) == {
+        "nodes": 3, "mixed_arity_nodes": 1, "mixed_kind_nodes": 2, "k_by_depth": [[3], [3, 2]]}
+
+
+def test_shape_of_the_recorded_trees():
+    anneal = shape.summary_raw(fixture("anneal_free_min_qt")["raw"])
+    assert (anneal["nodes"], anneal["mixed_arity_nodes"], anneal["k_by_depth"]) == (149, 1, [[8], [5, 4], [3]])
+    uniform = shape.summary_raw(fixture("narrow_live_min_t")["raw"])
+    assert (uniform["nodes"], uniform["mixed_arity_nodes"], uniform["k_by_depth"]) == (151, 0, [[8], [5], [3]])
+    assert shape.line(anneal) == "mixed-k nodes 1/149; k by depth 8 | 5,4 | 3"
+
+
+def test_shared_subtrees_count_every_occurrence():
+    child = ("node", 1, ["leaf"] * 3)
+    tree = ("node", 0, [child, child, ("node", 0, ["leaf"] * 5), "leaf", "bands"])
+    assert shape.summary(tree, [3, 2]) == {"nodes": 4, "mixed_arity_nodes": 1, "mixed_kind_nodes": 1,
+                                           "k_by_depth": [[3], [3, 2]]}
+
+
+# ---------------------------------------------------------------- starter and the source gate
+
+GOOD = starter.template(starter.EXAMPLES["mixed"]())
+
+
+def refusal(text):
+    with pytest.raises(ValueError) as caught:
+        policy_source.validate(text)
+    return str(caught.value)
+
+
+def test_every_starter_example_passes_the_source_gate():
+    for name, build in starter.EXAMPLES.items():
+        source = starter.template(build())
+        assert policy_source.is_tree_source(source), name
+        policy_source.validate(source)
+
+
+def test_the_template_text():
+    assert ("def tree : ShorLoweringTree :=\n  .node 0 5 ![.bands, .node 1 3 ![.bands, .leaf, .bands], "
+            ".bands, .leaf, .node 0 5 ![.bands, .bands, .bands, .bands, .bands]]") in GOOD
+    assert "bands := [(40, band0), (14, band1)]\n  sorted := by decide\n  widthRule := .exact" in GOOD
+    assert "Point.int (-2)" in GOOD and "valid_ops.addScaled 0 1 true 1" in GOOD
+    assert "negation := .scratch" not in GOOD
+
+
+def test_tree_tokens_and_shape_rules():
+    # Fails if `policy_source.validate_tree` drops a rule.
+    for token in ("_root_", "private", "local", "scoped", "mutual"):
+        assert "outside the tree source rules" in refusal(GOOD.replace("def tree", f"theorem bad : True := by {token}\n\ndef tree"))
+    for token in ("native_decide", "sorry", "axiom", "set_option", "instance", "implemented_by"):
+        assert "outside the policy source rules" in refusal(GOOD.replace("def tree", f"theorem bad : True := by {token}\n\ndef tree"))
+    assert "attributes" in refusal(GOOD.replace("def tree", "@[simp] theorem t : True := trivial\n\ndef tree"))
+    assert "#" in refusal(GOOD.replace("def tree", "#eval 1\n\ndef tree"))
+    assert "imports only" in refusal("import Mathlib\n" + GOOD)
+    assert "imports ForShor.ShorVerification.Framework.Policy" in refusal(GOOD.replace("import ForShor.ShorVerification.Framework.Policy\n", ""))
+    assert "after the header" in refusal(GOOD.replace("def tree", "import Mathlib\ndef tree"))
+    escape = GOOD.replace("def tree", "namespace TreePolicyAudit\ndef expected := 0\nend TreePolicyAudit\n\ndef tree")
+    assert "exactly one `namespace TreePolicySubmission`" in refusal(escape)
+    assert "finish with one" in refusal(GOOD + "\ndef trailing := 1\n")
+    assert "exactly one `def policy : ShorTreeSubmission`" in refusal(
+        GOOD.replace("def policy : ShorTreeSubmission", "def policy : ShorPolicySubmission"))
+    for decl in ("def policy.tree : ShorLoweringTree := .leaf", "theorem policy.wellFormed : True := trivial"):
+        assert "stand in for a field" in refusal(GOOD.replace("def tree", decl + "\n\ndef tree", 1))
+    policy_source.validate(GOOD.replace("def tree", "def policyTree := 0\n\ndef tree", 1))
+    assert "selector of the policy route" in refusal(
+        GOOD.replace("def tree", "def submittedDesign : Shor.SubmissionDesign := { readout := .coherent }\n\ndef tree"))
+    for selector in ("submittedFullRunDesign", "submittedPrimitive", "submittedComparator", "submittedHybridApproxCT",
+                     "submittedScaledCatalyticRoute", "submittedHybridStep3"):
+        assert "selector of the policy route" in refusal(GOOD.replace("def tree", f"def {selector} := 0\n\ndef tree"))
+    fewer = GOOD.replace("import ForShor.ShorVerification.Framework.ToomCookTable\n", "")
+    policy_source.validate(fewer)
+
+
+def test_tokens_in_comments_are_fine():
+    ok = GOOD.replace("def tree", "-- sorry, no axiom here\n/- set_option /- nested -/ x -/\nabbrev Leaner := 1\n\ndef tree")
+    policy_source.validate(ok)
+
+
+def test_a_policy_file_is_not_a_tree_file():
+    assert not policy_source.is_tree_source("namespace PolicySubmission\nend PolicySubmission\n")
+    assert policy_source.is_tree_source("-- x\nnamespace TreePolicySubmission\n")
+    assert not policy_source.is_tree_source("/- namespace TreePolicySubmission -/\nnamespace PolicySubmission\n")
+
+
+# ---------------------------------------------------------------- the generated modules
+
+RESOURCES = {"h": 0, "x": 7, "cnot": 100, "toffoli": 16, "rz": 32, "clean_anc": 1}
+
+
+def document(raw=None, n=2048):
+    raw = raw or starter.EXAMPLES["mixed"]()
+    stats = mirror.check_raw(raw)
+    return {"schema": DOCUMENT_SCHEMA, "raw": raw, "well_formed": stats["well_formed"], "nodes": stats["nodes"],
+            "depth": stats["depth"],
+            "prices": [{"n": n, "resources": dict(RESOURCES), "leaves": 45, "x_reserve": 40, "z_reserve": 48,
+                        "qubits": 2 * n + 40 + 48 + 1, "plan": None, "workspace_ok": None, "materialized": None}]}
+
+
+def test_document_shape():
+    lean_modules.validate_document(document())
+
+    def broken(change):
+        doc = document()
+        change(doc)
+        with pytest.raises(mirror.BadDocument):
+            lean_modules.validate_document(doc)
+
+    broken(lambda d: d.update(schema="other"))
+    broken(lambda d: d.update(extra=1))
+    broken(lambda d: d["prices"][0].update(qubits=1))
+    broken(lambda d: d["prices"][0]["resources"].pop("rz"))
+    broken(lambda d: d["raw"]["bands"][0].update(threshold="40"))
+
+
+def test_audit_module_binds_every_field():
+    raw = document()["raw"]
+    source = lean_modules.audit_source(raw)
+    assert "theorem docBinding : _root_.Shor.TreeDoc.raw _root_.TreePolicySubmission.policy = expected" in source
+    assert "tree := [2, 0, 5, 1, 2, 1, 3, 1, 0, 1, 1, 0, 2, 0, 5, 1, 1, 1, 1, 1]" in source
+    assert "#print axioms TreePolicyAudit.docBinding" in source and "sorry" not in source
+    for change in (lambda r: r["bands"][0].update(threshold=41), lambda r: r["bands"][1]["ops"].reverse(),
+                   lambda r: r.update(exact_widths=False), lambda r: r["tree"].__setitem__(-1, 0)):
+        other = copy.deepcopy(raw)
+        change(other)
+        assert lean_modules.audit_source(other) != source
+
+
+def test_qubit_module_states_the_count_by_explicit_projections():
+    source = lean_modules.qubits_source(2048, 117)
+    assert "= 117 := by\n  decide +kernel" in source
+    assert "= 4213 := by" in source
+    assert "ShorTreeSubmission.tree TreePolicySubmission.policy" in source and "policy.tree" not in source
+    with pytest.raises(ValueError):
+        lean_modules.qubits_source(2048, -1)
+
+
+# ---------------------------------------------------------------- board rules
+
+
+def test_board_rules():
+    board.check(starter.EXAMPLES["mixed"](), "pp")
+    board.check(fixture("narrow_live_min_t")["raw"], "pp")
+    with pytest.raises(board.BoardRefused, match="exact width"):
+        board.check(dict(starter.EXAMPLES["mixed"](), exact_widths=False), "pp")
+    with pytest.raises(board.BoardRefused, match="one-qubit negation"):
+        board.check(dict(starter.EXAMPLES["mixed"](), scratch_negation=True), "full")
+    with pytest.raises(board.BoardRefused, match="unknown board"):
+        board.check(starter.EXAMPLES["mixed"](), "ptp")
+
+
+def test_non_dyadic_points_are_refused_by_name_not_widened():
+    """The boards admit 0, infinity and signed powers of two or their reciprocals (`TableGeneration/Spec.lean`,
+    `validPoint?`). Fails if the tree route starts admitting -3, 1/3, 3 or 5."""
+    raw = fixture("anneal_free_min_qt")["raw"]
+    bad = board.non_dyadic_points(raw)
+    assert bad and all(any(f"= {p}" in item for p in ("-3", "1/3", "-1/3", "3", "5")) for item in bad)
+    with pytest.raises(board.BoardRefused) as caught:
+        board.check(raw, "pp")
+    assert caught.value.rule == "points" and "validPoint?" in str(caught.value)
+    assert "band 3, point 3 = -3" in str(caught.value)           # the participant is told which point
+    assert [mirror.dyadic([r, v]) for r, v in ((False, 0), (True, 0), (False, -8), (True, 4), (False, 3), (True, -3))] == \
+        [True, True, True, True, False, False]
+
+
+# ---------------------------------------------------------------- the stages, with a fake lake
+
+
+class FakeLake:
+    """Answers `build`, `exe` and `lean` as a ForShor checkout would, from a scripted document."""
+
+    def __init__(self, tree: Path, doc: dict, *, build_rc=0, build_out="", audit_ok=True, qubits_ok=True,
+                 axioms=("propext", "Classical.choice", "Quot.sound"), timeout_at=None):
+        self.tree, self.doc, self.build_rc, self.build_out = tree, doc, build_rc, build_out
+        self.audit_ok, self.qubits_ok, self.axioms, self.timeout_at = audit_ok, qubits_ok, axioms, timeout_at
+        (tree / verify.SUBMISSION_DIR).mkdir(parents=True, exist_ok=True)
+        self.calls = []
+
+    def _rec(self, stage, rc, out="", err=""):
+        self.calls.append(stage)
+        if stage == self.timeout_at:
+            return {"returncode": None, "stdout": "", "stderr": "", "seconds": 1.0}
+        return {"returncode": rc, "stdout": out, "stderr": err, "seconds": 1.0}
+
+    def build(self, log):
+        return self._rec("kernel", self.build_rc, self.build_out)
+
+    def exe(self, args, log):
+        return self._rec("document", 0, json.dumps(self.doc, separators=(",", ":")) + "\n")
+
+    def lean(self, module, log):
+        name = "audit" if module == verify.AUDIT else "qubits"
+        ok = self.audit_ok if name == "audit" else self.qubits_ok
+        decls = lean_modules.OBLIGATIONS if name == "audit" else lean_modules.QUBIT_OBLIGATIONS
+        lines = [json.dumps({"severity": "information",
+                             "data": f"'{d}' depends on axioms: [{', '.join(self.axioms)}]"}) for d in decls]
+        if not ok:
+            lines.append(json.dumps({"severity": "error", "pos": {"line": 9}, "data": "decide failed"}))
+        return self._rec(name, 0 if ok else 1, "\n".join(lines))
+
+
+def fake_pricer(raw, rules, deltas):
+    return {"model": "tree-site/v2", "rule": "tree-overlay-v1", "n": rules["n"], "qubits": 2 * rules["n"] + 117,
+            "leaf_calls": 45, "t_without_rotations": 100, "rotations": 10,
+            "priced": [{"delta": d, "T": 1.0, "qubits": 2 * rules["n"] + 117} for d in deltas]}
+
+
+def run(tmp_path, doc=None, source=None, **lake):
+    doc = doc or document()
+    fake = FakeLake(tmp_path / "tree", doc, **lake)
+    source = (source or starter.template(doc["raw"])).encode("utf-8")
+    return verify.verify(source, forshor_tree=None, workdir=tmp_path / "work", lake=fake, pricer=fake_pricer), fake
+
+
+def test_a_well_formed_mixed_tree_is_verified_with_its_proved_qubit_count(tmp_path):
+    result, fake = run(tmp_path)
+    assert result["status"] == "success", result
+    assert fake.calls == ["kernel", "document", "audit", "qubits"]
+    assert result["claim"]["qubits"] == 4213 and result["claim"]["qubitsProved"]
+    assert result["qubitsProof"]["extra"] == 117
+    assert result["shape"]["mixed_arity_nodes"] == 1
+    assert result["publishable"] is False and result["route"] == "tree"
+    assert (tmp_path / "tree" / verify.QUBITS).read_text().count("= 117 := by") == 1
+    assert result["digest"] == verify.digest_of(document()["raw"])
+
+
+def test_stages_refuse_or_withhold_at_the_stage_that_fails(tmp_path):
+    # Fails if a stage's failure is reported under another stage or status.
+    assert run(tmp_path / "a", source="namespace PolicySubmission\n")[0]["phase"] == "source"
+    kernel = run(tmp_path / "b", build_rc=1, build_out="error: wellFormed: decide failed")[0]
+    assert (kernel["status"], kernel["phase"]) == ("refused", "kernel")
+    audit = run(tmp_path / "c", audit_ok=False)[0]
+    assert (audit["status"], audit["phase"]) == ("unverified", "audit")
+    qubits = run(tmp_path / "d", qubits_ok=False)[0]
+    assert (qubits["status"], qubits["phase"]) == ("unverified", "qubits")
+    slow = run(tmp_path / "e", timeout_at="kernel")[0]
+    assert (slow["status"], slow["phase"]) == ("unverified", "kernel") and "time limit" in slow["detail"]
+    axioms = run(tmp_path / "f", axioms=("propext", "sorryAx"))[0]
+    assert (axioms["status"], axioms["phase"]) == ("refused", "axioms")
+
+
+def test_a_printed_document_the_mirror_disagrees_with_is_unverified(tmp_path):
+    doc = document()
+    doc["nodes"] = 4
+    result = run(tmp_path, doc=doc)[0]
+    assert (result["status"], result["phase"]) == ("unverified", "mirror")
+
+
+def test_a_non_dyadic_tree_is_refused_at_the_board_stage(tmp_path):
+    raw = fixture("anneal_free_min_qt")["raw"]
+    result = run(tmp_path, doc=document(raw))[0]
+    assert (result["status"], result["phase"]) == ("refused", "board")
+    assert "validPoint?" in result["detail"]
+
+
+# ---------------------------------------------------------------- dispatch and the archive
+
+
+def test_the_policy_verifier_dispatches_trees_to_the_tree_route():
+    sys.path.insert(0, str(REPO / "scripts"))
+    import policy_verifier
+    assert policy_verifier.is_policy_file(GOOD) and policy_verifier.is_tree_file(GOOD)
+    assert not policy_verifier.is_tree_file("namespace PolicySubmission\n")
+
+
+def test_the_archive_records_the_route_only_for_trees():
+    import archive_policy as ap
+    assert ap.entry_route({}) == "policy"
+    ap.check_entry({"route": "tree"})
+    with pytest.raises(ap.ArchiveRefused):
+        ap.check_entry({"route": "policy"})          # the default is recorded as no key
+    with pytest.raises(ap.ArchiveRefused):
+        ap.check_entry({"route": "tree", "readout": "semiclassical"})
+
+
+def test_the_starter_pack_writer_is_the_routes_writer():
+    """`evaluation/starter/pack/harness/tree_to_template.py` is a standalone copy for participants. Fails if the two drift."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("tree_to_template", EVALUATION / "starter/pack/harness/tree_to_template.py")
+    harness = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(harness)
+    for name, build in starter.EXAMPLES.items():
+        assert harness.template(build()) == starter.template(build()), name
+    assert harness.template(fixture("narrow_live_min_t")["raw"]) == starter.template(fixture("narrow_live_min_t")["raw"])
+
+
+def test_the_starter_pack_template_is_a_tree_with_siblings_of_different_arity():
+    shipped = (EVALUATION / "starter/pack/templates/tree.Policy.lean").read_text(encoding="utf-8")
+    policy_source.validate(shipped)
+    assert ".node 0 5 ![.bands, .node 1 3 ![.bands, .leaf, .bands], .bands, .leaf, .node 0 5 ![" in shipped

@@ -23,7 +23,7 @@ DASHBOARD = 'https://forshor-services.web.app'
 POLICY = 'TableGeneration/Submission/Policy.lean'
 SUMMARY = 'TableGeneration/Submission/summary.tex'
 HELPERS = 'TableGeneration/Submission/Policy/'
-POLICY_NAMESPACE = re.compile(r'^\s*namespace\s+(PTPPolicySubmission|PolicySubmission)\b', re.M)
+POLICY_NAMESPACE = re.compile(r'^\s*namespace\s+(PTPPolicySubmission|PolicySubmission|TreePolicySubmission)\b', re.M)
 TREES = 'evaluation/policy-trees.json'
 VERIFIER = '.github/workflows/table-generation-submission.yml'
 PUBLISHER = '.github/workflows/publish-results.yml'
@@ -214,7 +214,7 @@ def check_summary(root, paths):
 
 
 def policy_format(root):
-    """True when the submission file is a ForShor policy (`namespace PolicySubmission` or `PTPPolicySubmission`): the policy format, in which that file (and the optional summary.tex beside it) is the whole submission."""
+    """True when the submission file is a ForShor policy (`namespace PolicySubmission`, `PTPPolicySubmission`, or a tree's `TreePolicySubmission`): the policy format, in which that file (and the optional summary.tex beside it) is the whole submission."""
     path = Path(root) / POLICY
     return path.is_file() and not path.is_symlink() and bool(POLICY_NAMESPACE.search(path.read_text(errors='replace')))
 

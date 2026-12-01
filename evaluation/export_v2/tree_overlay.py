@@ -1,0 +1,558 @@
+"""Price a tree submission on the frozen engine's primitives: the PhaseProduct board and the full order-finding run.
+
+An OVERLAY, like `qft_overlay` and `readout_overlay`: nothing under `evaluation/engine` changes (any edit there moves the
+epoch), and nothing here changes a price the engine already publishes. The engine walks a CHAIN: one table per level,
+chosen by width, every child identical. A tree chooses the table per call, so this module prices it with the engine's own
+functions for everything that carries a number and only the recursion new:
+
+  PhaseProduct board (`price_pp`), one signed phase product on two n-bit operands:
+
+    cost(leaf, w)              = leaf_cost(w, w)                                   (engine: digital-product leaf)
+    cost(bands, w)             = the engine's own chain from width w                (engine: policy.step, level_cost)
+    cost(node T children, w)   = level_cost(T, W) + sum over checkpoints l of cost(children[l], c_l)
+    peak(node T children, w)   = 2 * max(0, k*W - w) + max(max_l peak(children[l], c_l), scratch(T))
+
+  with W = T.child_width(w, "exact") the common working width and c_l the checkpoint width of child l
+  (`tree_route.narrow`, ForShor `Tree.checkpointWidth`): each child is priced at its own width, so siblings take
+  different subtrees and need not share an arity. `bands` is the engine's recursion at the common width. A node whose
+  band is missing, whose arity is not 2k - 1, or whose table does not shrink the operands is a leaf, as in ForShor's
+  planner. Q is the live peak 2n + extra, the number ForShor proves for the submission
+  (`Tree.signedPhaseProductQubitsF`, checked per submission by `tree_route.verify`).
+
+  Full board (`price_full`): the engine's census of the reference run (`PolicyShorCore.raw_sites`, expanded by
+  `expand_sites` with the tree's reserve recurrence deciding the balanced splits), the tree applied from its root at
+  every phase-product call (Steps 1, 2, 4, 5 and every QFT twiddle), Q the static layout `layout_qubits` and the live
+  peak beside it. The full-board Q is EVALUATED, not proved.
+
+`calibrate_pp` and `calibrate_full` check the claim that matters: on the tree `bands`, and on the same policy written
+out as explicit nodes at the common width, this recursion returns exactly what the engine's `score_policy` /
+`live_peak_qubits` and `price_full` return. The price is a formula evaluated in Python. It is not proved.
+"""
+from __future__ import annotations
+
+import sys
+from collections import Counter
+from functools import lru_cache
+from pathlib import Path
+
+from . import engine as _engine
+
+_EVALUATION = Path(__file__).resolve().parents[1]
+if str(_EVALUATION) not in sys.path:
+    sys.path.insert(0, str(_EVALUATION))
+
+from tree_route import narrow as narrowing  # noqa: E402
+from tree_route.mirror import OPS, parse_tree  # noqa: E402
+
+N = 2048
+RULE = "tree-overlay-v1"
+MODEL_PP = {"id": "tree-site/v2", "board": "pp", "engine": "evaluation/engine (the epoch's engineRevision)",
+            "leaf": "digital product (Qualtran Product, CAdd sign folds, 2w rotations)",
+            "adder": "Qualtran Add at the common working width; negated source as one Subtract",
+            "children": "explicit nodes call child l at its checkpoint width; bands at the common width",
+            "negation": "oneQubit", "widths": "exact",
+            "qubits": "live peak: 2n + activated chunk growth + max(child peak, scratch), children sharing one pool",
+            "currency": "T = 4*(Toffoli + And) + R*(3.075*log2(1/eps) + 0.86), eps = 0.5*delta/R"}
+MODEL_FULL = {"id": "tree-site-full/v2", "board": "full", "engine": MODEL_PP["engine"],
+              "census": "PolicyShorCore.raw_sites, balanced calls expanded by expand_sites with reserves from "
+                        "Tree.reserveNeed; QFT twiddles (left+1, right+1) at every split",
+              "tree": "applied from its root at every phase-product call of the run",
+              "children": MODEL_PP["children"], "negation": "oneQubit", "widths": "exact",
+              "qubits": "static layout allocateReferenceLayout with Tree.reserveNeed (evaluated, not proved)",
+              "qubits_peak": "live peak orderFindingQubitsU with the tree's peak recurrence (evaluated, not proved)",
+              "currency": MODEL_PP["currency"] + ", R the whole run's"}
+
+
+class EngineUnavailable(RuntimeError):
+    pass
+
+
+@lru_cache(maxsize=1)
+def _eng():
+    """The engine's pricing modules. `export_v2.engine.load` binds the vendored Qualtran first."""
+    loaded = _engine.load()
+    fullalg_dir = loaded.engine_dir / "fullalg"
+    if str(fullalg_dir) not in sys.path:
+        sys.path.insert(0, str(fullalg_dir))
+    import sto_currency
+    import tcost.score as score
+    import tcost.tables as tables
+    from forshor_qualtran import cost_conventions
+    from l2q_full import policy_peak
+    from site_engine import frontier
+
+    class Engine:
+        pass
+
+    e = Engine()
+    e.tables, e.score, e.cc, e.currency, e.peak, e.frontier = (tables, score, cost_conventions, sto_currency,
+                                                                 policy_peak, frontier)
+    return e
+
+
+def _op(op: list) -> dict:
+    name = OPS[op[0]][0]
+    if name == "addScaled":
+        return {"op": name, "dst": op[1], "src": op[2], "negSrc": bool(op[3]), "shift": op[4]}
+    if name in ("shiftL", "shiftR"):
+        return {"op": name, "i": op[1], "n": op[2]}
+    return {"op": name, "i": op[1]}
+
+
+def _point(point) -> str:
+    """A point in the site's spelling, as `intake_v2._point` writes it (`frac m` is 1/m, `frac 0` is infinity)."""
+    reciprocal, value = point
+    if not reciprocal:
+        return str(value)
+    return "inf" if value == 0 else f"{1 if value > 0 else -1}/{abs(value)}"
+
+
+def policy_of(raw: dict):
+    """The engine's `Policy` for the bands of a printed tree submission (exact widths)."""
+    e = _eng()
+    bands = tuple(e.tables.Band(int(band["threshold"]), e.tables.Table.from_json(
+        {"mode": e.tables.PAIR, "k": band["k"], "point_order": [_point(p) for p in band["points"]],
+         "operations": [_op(op) for op in band["ops"]]})) for band in raw["bands"])
+    return e.tables.Policy(mode=e.tables.PAIR, name="tree-bands", bands=bands, widths="exact")
+
+
+def _require_board_options(raw: dict) -> None:
+    if not raw["exact_widths"] or raw["scratch_negation"]:
+        raise ValueError("the boards price the exact width rule with the one-qubit negation only")
+
+
+def _scratch(table) -> int:
+    kinds = {op[0] for op in table.ops}
+    return 1 if ("negate" in kinds or "addScaled" in kinds) else 0
+
+
+def price_pp(raw: dict, n: int, deltas, narrow: bool = True) -> dict:
+    """PhaseProduct-board price of one signed phase product on two n-bit operands under the tree in `raw`.
+
+    `narrow=True` is ForShor's lowering: an explicit node calls child l at its checkpoint width. `narrow=False` gives
+    every child the common width (the engine's recursion; used to calibrate)."""
+    _require_board_options(raw)
+    e = _eng()
+    cc = e.cc
+    policy = policy_of(raw)
+    tree = parse_tree(raw["tree"])
+    memo: dict = {}
+
+    def bands_from(w):
+        total, peak_levels, nodes = cc.ZERO, [], 1
+        while True:
+            step = policy.step(w)
+            if step is None:
+                total = total + cc.leaf_cost(w, w, "product").scale(nodes)
+                return total, e.peak.chain_peak_extra(peak_levels, 2, "gidney_circuit"), nodes
+            table, child = step
+            total = total + cc.level_cost(cc.census_key(table), child, cc.SITE, 2).scale(nodes)
+            kinds = {op[0] for op in table.ops}
+            peak_levels.append((w, table.k, child, "negate" in kinds, "addScaled" in kinds))
+            nodes *= 2 * table.k - 1
+            w = child
+
+    def walk(node, w):
+        """(cost, extra live qubits at the peak, leaf calls, explicit steps) for `node` on w-bit operands."""
+        key = (node if isinstance(node, str) else id(node), w)
+        if key in memo:
+            return memo[key]
+        if node == "bands":
+            total, peak, leaves = bands_from(w)
+            result = (total, peak, leaves, 0)
+        else:
+            table = None
+            if node != "leaf":
+                _, band, children = node
+                if band < len(policy.bands) and len(children) == 2 * policy.bands[band].table.k - 1:
+                    table = policy.bands[band].table
+                    child = table.child_width(w, "exact")
+                    if not child < w:
+                        table = None
+            if table is None:
+                result = (cc.leaf_cost(w, w, "product"), 0, 1, 0)
+            else:
+                total = cc.level_cost(cc.census_key(table), child, cc.SITE, 2)
+                peak, leaves, steps = 0, 0, 1
+                widths = narrowing.checkpoint_widths(table, w, w, child) if narrow else [child] * len(children)
+                for sub, width in zip(children, widths):
+                    c, p, l, s = walk(sub, width)
+                    total, peak, leaves, steps = total + c, max(peak, p), leaves + l, steps + s
+                result = (total, 2 * max(0, table.k * child - w) + max(peak, _scratch(table)), leaves, steps)
+        memo[key] = result
+        return result
+
+    total, extra, leaves, steps = walk(tree, n)
+    qubits = 2 * n + extra
+    rows = []
+    for delta in deltas:
+        per_rotation = e.currency.ts_per_rotation(delta, total.rot) if total.rot else 0.0
+        t = total.base + total.rot * per_rotation
+        rows.append({"delta": delta, "T": t, "t_without_rotations": total.base, "rotations": total.rot,
+                     "ts_per_rotation": per_rotation, "qubits": qubits, "score": qubits * t})
+    return {"model": MODEL_PP["id"], "rule": RULE, "n": n, "t_without_rotations": total.base, "rotations": total.rot,
+            "leaf_calls": leaves, "explicit_steps": steps, "qubits": qubits, "qubits_extra": extra, "priced": rows}
+
+
+def explicit_tree(policy, n: int, depth: int):
+    """The policy's own recursion from width n, written out as nodes for `depth` levels, then `bands`."""
+    def build(w, levels):
+        step = policy.step(w)
+        if step is None:
+            return "leaf"
+        if levels == 0:
+            return "bands"
+        table, child = step
+        band = next(i for i, b in enumerate(policy.bands) if b.table is table)
+        sub = build(child, levels - 1)
+        return ("node", band, [sub] * (2 * table.k - 1))
+
+    return build(n, depth)
+
+
+def flatten(node) -> list:
+    """The preorder encoding of a nested tree ('leaf', 'bands' or ('node', band, [children]))."""
+    if node == "leaf":
+        return [0]
+    if node == "bands":
+        return [1]
+    _, band, children = node
+    out = [2, band, len(children)]
+    for child in children:
+        out.extend(flatten(child))
+    return out
+
+
+def calibrate_pp(raw: dict, n: int = N, delta: float = 0.01) -> dict:
+    """This module against the engine's own answers for the bands of `raw` as a policy: `agree` is exact equality of
+    T, qubits and leaf calls on the tree `bands` and on the policy written out as explicit nodes to every depth."""
+    e = _eng()
+    policy = policy_of(raw)
+    reference = e.score.score_policy(policy, n, delta)
+    reference_qubits = e.frontier.live_peak_qubits(policy, n)
+    as_bands = price_pp(dict(raw, tree=[1]), n, [delta])
+    depth = reference["recursion_depth"]
+    results = {"engine": {"T": reference["t_count"], "qubits": reference_qubits,
+                          "leaf_calls": reference["leaf_calls"], "depth": depth},
+               "bands": {"T": as_bands["priced"][0]["T"], "qubits": as_bands["qubits"],
+                         "leaf_calls": as_bands["leaf_calls"]},
+               "explicit": []}
+    for levels in range(1, depth + 1):
+        explicit = price_pp(dict(raw, tree=flatten(explicit_tree(policy, n, levels))), n, [delta], narrow=False)
+        results["explicit"].append({"levels": levels, "T": explicit["priced"][0]["T"], "qubits": explicit["qubits"],
+                                    "leaf_calls": explicit["leaf_calls"]})
+    rows = [results["bands"], *results["explicit"]]
+    results["agree"] = all(row["T"] == reference["t_count"] and row["qubits"] == reference_qubits
+                           and row["leaf_calls"] == reference["leaf_calls"] for row in rows)
+    return results
+
+
+# ---------------------------------------------------------------- the full order-finding board
+
+@lru_cache(maxsize=1)
+def _full():
+    """The full-board half of the engine."""
+    _eng()
+    import attrs
+    from l2q_full import cost_conventions as cc
+    from l2q_full import policy_peak as ppk
+    from l2q_full import policy_shor_price as pr
+    from l2q_full.bloqs import policy_phase_product as ppp
+    from site_engine import fullalg as fa
+    import sto_currency as sc
+
+    class Full:
+        pass
+
+    f = Full()
+    f.attrs, f.cc, f.ppk, f.pr, f.ppp, f.fa, f.sc = attrs, cc, ppk, pr, ppp, fa, sc
+    return f
+
+
+class _TreeNeed:
+    """Stands where the engine expects a policy and only asks it for reserves (`layout_need`, `layout_qubits`,
+    `expand_sites`): `reserve_need` is the tree's recurrence. Equal keys mean equal answers, so the engine's caches,
+    which are keyed by the policy object, stay bounded."""
+
+    def __init__(self, policy, key, need):
+        self.bands, self.name = policy.bands, f"tree:{policy.name}"
+        self._key, self._need = (policy, key), need
+
+    def reserve_need(self, wx, wz):
+        return self._need(int(wx), int(wz))
+
+    def __eq__(self, other):
+        return isinstance(other, _TreeNeed) and self._key == other._key
+
+    def __hash__(self):
+        return hash(self._key)
+
+
+def _qft_own(w: int, mult: int, acc: Counter) -> None:
+    """The gates of `PolicyQFT(w)` that are not phase products, by its own call graph: H at width 1 and `left // 2`
+    TwoBitSwap at every split."""
+    todo = Counter({int(w): mult})
+    while todo:
+        v = max(todo)
+        m = todo.pop(v)
+        if v == 1:
+            acc["h"] += m
+        if v < 2:
+            continue
+        left, right = v // 2, v - v // 2
+        acc["swap"] += m * (left // 2)
+        todo[left] += m
+        todo[right] += m
+
+
+def _price_full(policy, tree_at, key, deltas, narrow: bool = True) -> dict:
+    """The full board with `tree_at(wx, wz)` the tree the phase-product call on (wx, wz) starts from. `policy` is the
+    tcost policy of the bands; `key` identifies `tree_at` (same key, same function)."""
+    f = _full()
+    cc, ppk, pr, ppp, fa = f.cc, f.ppk, f.pr, f.ppp, f.fa
+    LP = fa.to_l2q_full(policy)
+    spec = fa.HEADLINE.with_(negate=cc.DEFAULT_NEGATE)
+    impl = spec.negate
+    tables = [band.table for band in LP.bands]
+    memo: dict = {}
+
+    def step(node, wx, wz):
+        _, band, children = node
+        if band >= len(tables) or len(children) != 2 * tables[band].k - 1:
+            return None
+        table = tables[band]
+        child = table.next_width(wx, wz)
+        return (table, child, children) if child < max(wx, wz) else None
+
+    def widths_of(table, wx, wz, child, count):
+        return narrowing.checkpoint_widths(table, wx, wz, child) if narrow else [child] * count
+
+    def memoized(kind, fn):
+        def wrapped(node, wx, wz, *rest):
+            k = (kind, node if isinstance(node, str) else id(node), wx, wz, *rest)
+            if k not in memo:
+                memo[k] = fn(node, wx, wz, *rest)
+            return memo[k]
+        return wrapped
+
+    def leaf(wx, wz, controlled):
+        return (ppp._cleaf_cost if controlled else cc.leaf_cost)(wx, wz, spec.leaf)
+
+    def cost(node, wx, wz, controlled):
+        if node == "bands":
+            total = (ppp._ctree_cost if controlled else cc.tree_cost)(LP, wx, wz, spec, spec.leaf)
+            leaves, a, b = 1, wx, wz
+            while (s := LP.step(a, b)) is not None:
+                leaves, a, b = leaves * (2 * s[0].k - 1), s[1], s[1]
+            return total, leaves
+        s = None if node == "leaf" else step(node, wx, wz)
+        if s is None:
+            return leaf(wx, wz, controlled), 1
+        table, child, children = s
+        total, leaves = cc.level_cost(cc.census_key(table), child, spec), 0
+        for sub, width in zip(children, widths_of(table, wx, wz, child, len(children))):
+            c, n = cost(sub, width, width, controlled)
+            total, leaves = total + c, leaves + n
+        return total, leaves
+
+    def need(node, wx, wz):
+        """`Tree.reserveNeed P node wx wz` (ForShor `PhaseProduct/Tree.lean`): (x side, z side)."""
+        if node == "bands":
+            return LP.reserve_need(wx, wz)
+        s = None if node == "leaf" else step(node, wx, wz)
+        if s is None:
+            return (0, 0)
+        table, child, children = s
+        subs = [need(sub, width, width) for sub, width in zip(children, widths_of(table, wx, wz, child, len(children)))]
+        return (table.immediate_need("x", wx, wz) + table.k * max(x for x, _ in subs),
+                table.immediate_need("z", wx, wz) + table.k * max(z for _, z in subs))
+
+    def peak(node, wx, wz):
+        if node == "bands":
+            return ppk.peak_reserve(LP, wx, wz, impl)
+        s = None if node == "leaf" else step(node, wx, wz)
+        if s is None:
+            return 0
+        table, child, children = s
+        return (ppk._sub(table.k * child, wx) + ppk._sub(table.k * child, wz)
+                + max(max(peak(sub, width, width)
+                          for sub, width in zip(children, widths_of(table, wx, wz, child, len(children)))),
+                      ppk.table_scratch(table, child, impl)))
+
+    cost, need, peak = memoized("cost", cost), memoized("need", need), memoized("peak", peak)
+    trees: dict = {}
+
+    def at(wx, wz):
+        if (wx, wz) not in trees:                     # kept for the whole call: the memo keys on identity
+            trees[wx, wz] = tree_at(wx, wz)
+        return trees[wx, wz]
+
+    core = fa.core(N)
+    widths = dict(core.widths)
+    holder = _TreeNeed(LP, key, lambda wx, wz: need(at(wx, wz), wx, wz))
+
+    own_core = f.attrs.evolve(core, policy=LP, convention=spec, raw_sites=())
+    own = cc.split(own_core)
+    sites = pr.expand_sites(holder, core.raw_sites, core.balanced_doc, core.widths)
+    calls, qft_own, qfts = Counter(), Counter(), []
+    for (name, a, b), count in sites:
+        if name == "qft":
+            qfts.append((a, count))
+            twiddles = Counter()
+            fa._qft_twiddles(a, count, twiddles)
+            for (_, x, z), m in twiddles.items():
+                calls[x, z, False] += m
+            _qft_own(a, count, qft_own)
+        else:
+            calls[a, b, name == "cphase_product"] += count
+    from qualtran.bloqs.basic_gates import Hadamard, TwoBitSwap
+    qft_gates = cc.callees_cost({Hadamard(): qft_own["h"], TwoBitSwap(): qft_own["swap"]})
+
+    total, leaf_calls, by_call = own + qft_gates, 0, []
+    for (wx, wz, controlled), count in sorted(calls.items(), key=lambda kv: (-max(kv[0][:2]), kv[0])):
+        c, n = cost(at(wx, wz), wx, wz, controlled)
+        total, leaf_calls = total + c.scale(count), leaf_calls + n * count
+        by_call.append({"wx": wx, "wz": wz, "controlled": controlled, "count": count,
+                        "t_without_rotations": c.base * count, "rotations": c.rot * count})
+
+    layout = pr.layout_qubits(holder, widths)
+    reserves = pr.layout_need(holder, widths)
+
+    def pp(a, b):
+        return peak(at(a, b), a, b)
+
+    def qft_peak(n):                                  # policy_peak.qft_peak, with the tree's `pp`
+        best, lo, hi = 0, n, n
+        for _ in range(n + 1):
+            best = max(best, ppk._qft_split_peak(pp, lo), ppk._qft_split_peak(pp, hi))
+            if hi < 2:
+                break
+            lo, hi = lo // 2, (hi + 1) // 2
+        return best
+
+    def site_peak(wx, wz):                            # policy_peak.site_peak
+        if wx == wz:
+            return pp(wx, wz)
+        plan = ppk.default_plan(max(wx, wz), min(wx, wz))
+        if plan is None:
+            return pp(wx, wz)
+        return ppk._split_peak(pp, plan[0], plan[1], max(wx, wz), min(wx, wz))
+
+    xW, dW, wW, sW = widths["xW"], widths["yW"], widths["workW"], widths["scratchW"]
+    phases = [2 + site_peak(dW + 1, wW + 1), qft_peak(wW), qft_peak(dW + 1), 2 + site_peak(wW + 1, dW + 2),
+              sW + 2 if impl == "legacy" else 3, qft_peak(sW), 2 + site_peak(wW + 1, sW + 1),
+              2 + site_peak(dW + 2, wW + 1)]         # policy_peak.modmul_phase_peaks
+    peak_extra = max(max(phases) if 0 < xW else 0, qft_peak(xW))        # policy_peak.order_finding_peak
+    base_registers = xW + (dW + 1) + wW + sW + 1
+    qubits_peak = base_registers + peak_extra
+
+    trials = fa.trial_count_2048()
+    rows = []
+    for delta in deltas:
+        per_rotation = f.sc.ts_per_rotation(delta, total.rot) if total.rot else 0.0
+        t = total.base + total.rot * per_rotation
+        rows.append({"delta": delta, "T": t, "ts_per_rotation": per_rotation, "qubits": layout,
+                     "score": layout * t, "qubits_peak": qubits_peak, "score_peak": qubits_peak * t,
+                     "end_to_end_T": trials * t})
+    return {"model": MODEL_FULL["id"], "rule": RULE, "n": N, "t_without_rotations": total.base, "rotations": total.rot,
+            "qubits": layout, "qubits_layout": layout, "qubits_peak": qubits_peak,
+            "peak_base_registers": base_registers, "peak_extra": peak_extra, "layout_reserves": reserves,
+            "trial_count": trials, "leaf_calls": leaf_calls, "widths": widths, "priced": rows,
+            "census": {"own": {"t_without_rotations": own.base, "rotations": own.rot},
+                       "qft": {"sites": qfts, "h": qft_own["h"], "two_bit_swap": qft_own["swap"],
+                               "t_without_rotations": qft_gates.base, "rotations": qft_gates.rot},
+                       "sites": [[list(site), count] for site, count in sites],
+                       "phase_products": by_call,
+                       "distinct_phase_products": len(by_call),
+                       "phase_product_calls": sum(calls.values())}}
+
+
+def price_full(raw: dict, deltas) -> dict:
+    """Full-board price of the order-finding run for a 2048-bit modulus, every phase product lowered through the tree in
+    `raw`."""
+    _require_board_options(raw)
+    tree = parse_tree(raw["tree"])
+    return _price_full(policy_of(raw), lambda wx, wz: tree, ("tree", tuple(raw["tree"])), list(deltas))
+
+
+def explicit_tree_at(policy, depth: int):
+    """`tree_at` for the policy's own recursion written out as nodes for `depth` levels and `bands` below: one tree
+    per site, built from the site's own widths. `policy` is the l2q policy at the board's width rule."""
+    built: dict = {}
+
+    def build(wx, wz, levels):
+        k = (wx, wz, levels)
+        if k not in built:
+            s = policy.step(wx, wz)
+            if s is None:
+                built[k] = "leaf"
+            elif levels == 0:
+                built[k] = "bands"
+            else:
+                table, child = s
+                band = next(i for i, b in enumerate(policy.bands) if b.table is table or b.table == table)
+                built[k] = ("node", band, [build(child, child, levels - 1)] * (2 * table.k - 1))
+        return built[k]
+
+    return lambda wx, wz: build(wx, wz, depth)
+
+
+def calibrate_full(raw: dict, delta: float = 0.01, depths=None) -> dict:
+    """This module against the engine's own `price_full` for the bands of `raw` as a policy: the tree `bands`, and the
+    same policy as explicit nodes to each depth. `agree` is exact equality of T, rotations and both qubit counts."""
+    f = _full()
+    policy = policy_of(raw)
+    LP = f.fa.to_l2q_full(policy)
+    reference = f.fa.price_full(policy, N, delta, detail=False)
+    want = {"T": reference["T"], "t_without_rotations": reference["T_base"], "rotations": reference["rotations"],
+            "qubits": reference["qubits"], "qubits_peak": reference["qubits_peak"]}
+
+    def row(result):
+        return {"T": result["priced"][0]["T"], "t_without_rotations": result["t_without_rotations"],
+                "rotations": result["rotations"], "qubits": result["qubits"], "qubits_peak": result["qubits_peak"]}
+
+    as_bands = _price_full(policy, lambda wx, wz: "bands", ("tree", (1,)), [delta])
+    if depths is None:
+        longest = max(len(LP.ladder(c["wx"], c["wz"])) - 1 for c in as_bands["census"]["phase_products"])
+        depths = range(1, longest + 3)
+    results = {"engine": want, "bands": row(as_bands), "explicit": [], "sites": as_bands["census"]["sites"]}
+    for depth in depths:
+        explicit = _price_full(policy, explicit_tree_at(LP, depth), ("explicit", depth), [delta], narrow=False)
+        results["explicit"].append({"levels": depth, **row(explicit)})
+    results["agree"] = all({k: r[k] for k in want} == want for r in [results["bands"], *results["explicit"]])
+    return results
+
+
+# ---------------------------------------------------------------- the panel's tree, for the site
+
+def panel_tree(raw: dict, n: int = N) -> dict:
+    """The tree as the site's policy figure draws it (contract v2, the panel's optional `tree`): every node with its band,
+    its table's arity k and digest, the width it is called at, its working width, and its children, each at ITS OWN
+    checkpoint width.
+
+    `digest` is the 12-character table digest the panel's `bands` and `tables` carry (`policy_view`), so the site resolves
+    a node's table from the same panel. Nothing here assumes siblings share an arity or a width; the figure is drawn from
+    this structure node by node. A
+    node that cannot recurse at the width it meets (missing band, wrong arity, no shrink) is drawn as the leaf it lowers
+    to (`kind: "leaf"`, with `lowersAs` naming why). `bands` is one node naming the width-keyed rule: its expansion is
+    the band ladder the panel already carries."""
+    policy = policy_of(raw)
+    tree = parse_tree(raw["tree"])
+
+    def draw(node, w):
+        if node in ("leaf", "bands"):
+            return {"kind": node, "width": w}
+        _, band, children = node
+        table = policy.bands[band].table if band < len(policy.bands) else None
+        if table is None:
+            return {"kind": "leaf", "width": w, "lowersAs": "missingBand"}
+        if len(children) != 2 * table.k - 1:
+            return {"kind": "leaf", "width": w, "lowersAs": "wrongArity"}
+        common = table.child_width(w, "exact")
+        if not common < w:
+            return {"kind": "leaf", "width": w, "lowersAs": "noShrink"}
+        widths = narrowing.checkpoint_widths(table, w, w, common)
+        return {"kind": "node", "band": band, "k": table.k, "digest": table.digest[:12], "width": w, "workWidth": common,
+                "children": [draw(child, cw) for child, cw in zip(children, widths)]}
+
+    return {"schema": "forshor.policy-tree/v1", "n": n, "root": draw(tree, n)}

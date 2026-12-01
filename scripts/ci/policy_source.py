@@ -756,6 +756,83 @@ def declared_comparator(source):
     return check_comparator_selector(strip_lean_comments(source))
 
 
+#: A tree submission (`TreePolicySubmission.policy : ShorTreeSubmission`, ForShor `Framework/Policy.lean`): a policy's
+#: bands plus a tree that chooses a band per call. Its file is held to the rules above and to a stricter shape, so that
+#: the repo-owned check and the modules a check generates (`evaluation/tree_route/lean_modules.py`) can rely on every
+#: name the submission declares being `TreePolicySubmission.<name>`: exactly one namespace, opened right after the
+#: imports and closed at the end of the file, one `def policy : ShorTreeSubmission`, no declaration that could stand in
+#: for a field of `policy` under dot notation, and none of the tokens that reach outside the namespace or the section.
+#: A tree declares no readout, primitive, full-run design or comparator selector: those surfaces belong to the policy route.
+TREE_NAMESPACE = 'TreePolicySubmission'
+TREE_IMPORTS = ('ForShor.ShorVerification.Framework.ToomCookTable',
+                'ForShor.ShorVerification.Framework.Policy',
+                'ForShor.ShorVerification.Submission.Decide')
+TREE_REQUIRED_IMPORT = 'ForShor.ShorVerification.Framework.Policy'
+TREE_REFUSAL = 'Policy.lean is not a tree submission in the shipped form'
+_TREE_BANNED = re.compile(r"(?<![A-Za-z0-9_'])(_root_|private|mutual|include|local|scoped)(?![A-Za-z0-9_'])")
+_TREE_NAMESPACE_LINE = re.compile(rf'^[ \t]*namespace[ \t]+{TREE_NAMESPACE}[ \t]*$', re.M)
+_ANY_NAMESPACE = re.compile(r'^[ \t]*namespace[ \t]+(\S+)[ \t]*$', re.M)
+_TREE_END = re.compile(rf'^[ \t]*end[ \t]+{TREE_NAMESPACE}[ \t]*$', re.M)
+_TREE_POLICY = re.compile(r'^def[ \t]+policy[ \t]*:[ \t]*(?:Shor\.)?ShorTreeSubmission(?![\w\'])', re.M)
+_TREE_SHADOW = re.compile(r"(?<![A-Za-z0-9_'.])(?:def|theorem|lemma|abbrev|structure|inductive|example)\s+policy\.", re.M)
+_SELECTOR_NAME = re.compile(r"(?<![\w'])submitted\w*(?![\w'])")
+
+
+def is_tree_source(source):
+    """Whether `source` claims the tree route: it opens `namespace TreePolicySubmission` (comments ignored). Dispatch is on
+    the namespace, as for the two policy boards."""
+    return _TREE_NAMESPACE_LINE.search(strip_lean_comments(source)) is not None
+
+
+def _tree_line(text, offset):
+    return text.count('\n', 0, offset) + 1
+
+
+def validate_tree(text):
+    """The tree route's shape rules, for comment-stripped source that has passed the token rules `validate` applies to
+    every file. Raises ValueError with `TREE_REFUSAL` and the rule that failed."""
+    if (found := _TREE_BANNED.search(text)):
+        raise ValueError(f'{TREE_REFUSAL}: line {_tree_line(text, found.start())}: {found[0]} is outside the tree source '
+                         'rules (a tree submission declares names only inside `namespace TreePolicySubmission`)')
+    if (found := re.search(r'@\[', text)):
+        raise ValueError(f'{TREE_REFUSAL}: line {_tree_line(text, found.start())}: attributes are outside the tree source rules')
+    if (found := _SELECTOR_NAME.search(text)):
+        raise ValueError(f'{TREE_REFUSAL}: line {_tree_line(text, found.start())}: {found[0]} is a selector of the policy '
+                         'route; a tree submission declares no readout, primitive, full-run design or comparator selector')
+    lines = text.split('\n')
+    index, imports = 0, []
+    while index < len(lines) and (not lines[index].strip() or re.match(r'import\b', lines[index].strip())):
+        if lines[index].strip():
+            modules = lines[index].split()[1:]
+            if not modules:
+                raise ValueError(f'{IMPORT_REFUSAL}: line {index + 1} is an `import` with no module name')
+            imports.extend(modules)
+        index += 1
+    if (late := next((n for n, line in enumerate(lines[index:], index + 1) if re.match(r'\s*import\b', line)), None)):
+        raise ValueError(f'{IMPORT_REFUSAL}: line {late} is an `import` after the header; every import belongs in the '
+                         "file's header, before the first command")
+    if (unapproved := [m for m in imports if m not in TREE_IMPORTS]):
+        raise ValueError(f'{IMPORT_REFUSAL}: a tree submission imports only {", ".join(TREE_IMPORTS)}; this file '
+                         f'imports {", ".join(unapproved)}')
+    if len(set(imports)) != len(imports) or TREE_REQUIRED_IMPORT not in imports:
+        raise ValueError(f'{IMPORT_REFUSAL}: a tree submission imports {TREE_REQUIRED_IMPORT}, and each module once')
+    rest = '\n'.join(lines[index:])
+    namespaces = _ANY_NAMESPACE.findall(rest)
+    if namespaces != [TREE_NAMESPACE]:
+        raise ValueError(f'{TREE_REFUSAL}: exactly one `namespace {TREE_NAMESPACE}` and no other namespace is allowed; '
+                         f'this file opens {namespaces}')
+    if not rest.lstrip().startswith(f'namespace {TREE_NAMESPACE}'):
+        raise ValueError(f'{TREE_REFUSAL}: `namespace {TREE_NAMESPACE}` must open directly after the imports')
+    ends = list(_TREE_END.finditer(rest))
+    if len(ends) != 1 or rest[ends[0].end():].strip():
+        raise ValueError(f'{TREE_REFUSAL}: the file must finish with one `end {TREE_NAMESPACE}` and nothing after it')
+    if len(_TREE_POLICY.findall(rest)) != 1:
+        raise ValueError(f'{TREE_REFUSAL}: exactly one `def policy : ShorTreeSubmission` at column 0 is required')
+    if (shadow := _TREE_SHADOW.search(rest)):
+        raise ValueError(f'{TREE_REFUSAL}: line {index + _tree_line(rest, shadow.start())}: a declaration named '
+                         '`policy.…` would stand in for a field of `policy`')
+
+
 def validate(source, *, qualify_full_run=False):
     if len(source.encode('utf-8')) > MAX_BYTES:
         raise ValueError(f'Policy.lean exceeds {MAX_BYTES} bytes')
@@ -778,6 +855,11 @@ def validate(source, *, qualify_full_run=False):
     if found:
         line = text.count('\n', 0, found.start()) + 1
         raise ValueError(f'Policy.lean line {line}: {found[0]} is outside the policy source rules')
+    if _TREE_NAMESPACE_LINE.search(text):
+        if qualify_full_run:
+            raise ValueError(f'{TREE_REFUSAL}: a tree submission has no full-run qualification')
+        validate_tree(text)
+        return
     design_full_run = False if qualify_full_run else check_full_run_selector(text)
     default_full_run = design_full_run or 'submittedFullRunDesign' in default_selectors(text)[1]
     hybrid = check_comparator_selector(text)

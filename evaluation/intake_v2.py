@@ -1480,6 +1480,10 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
     from export_v2.canon import policy_digest
     from export_v2.evidence import EvidenceStore
     from export_v2.readout_overlay import MEASURED_SCHEMA
+    if isinstance(v, dict) and v.get("route") == "tree":
+        # `evaluation/tree_route/verify.py` writes a local record (`publishable: false`): ranking a tree needs the owner's
+        # decisions on the boards' Q and on the panel's tree, so the route stops before publication, by name.
+        raise Refused("format", "a tree submission's verification is a local result; tree submissions are not published yet")
     printed = v.get("printed")
     # Owner decision 2026-11-24: the blanket refusal here was a conservative default while readout qualification was
     # pending. It exists now, so a qualified measured document THIS RUN's trusted verifier produced is priced on the

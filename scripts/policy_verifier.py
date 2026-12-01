@@ -41,11 +41,18 @@ SUMMARY = summary_tex.SUMMARY_PATH
 CHALLENGE = "forshor-policy"
 
 _NAMESPACES = (re.compile(r"^\s*namespace\s+PolicySubmission\b", re.M), re.compile(r"^\s*namespace\s+PTPPolicySubmission\b", re.M))
+#: A tree submission (`TreePolicySubmission.policy : ShorTreeSubmission`): checked by `evaluation/tree_route/verify.py`, not by the policy intake.
+_TREE_NAMESPACE = re.compile(r"^\s*namespace\s+TreePolicySubmission\b", re.M)
 
 
 def is_policy_file(text: str) -> bool:
-    """True when the file declares one of the two policy namespaces: the new format. (The older `Policy.lean` declares `TableGeneration.Submission.Policy`.)"""
-    return any(p.search(text) for p in _NAMESPACES)
+    """True when the file declares one of the policy namespaces: the new format. (The older `Policy.lean` declares `TableGeneration.Submission.Policy`.)"""
+    return any(p.search(text) for p in (*_NAMESPACES, _TREE_NAMESPACE))
+
+
+def is_tree_file(text: str) -> bool:
+    """True when the file declares `namespace TreePolicySubmission`: the tree route."""
+    return _TREE_NAMESPACE.search(text) is not None
 
 
 def applies(repo: Path) -> bool:
@@ -155,12 +162,44 @@ def summary(result: Dict[str, Any]) -> str:
     if any(c["name"] == "timeout" and c["status"] != "success" for c in result["checks"]):
         lines += ["**Stopped: time limit reached.** This is not a verdict on your policy.", ""]
     pol = result.get("policy")
-    if pol:
+    if pol and pol.get("tree"):
+        lines += [f"Tree submission `{pol['digest'][:12]}`: {pol['bands']} band(s). ForShor: kernel-checked; Python mirror: agrees. "
+                  "This is a local result: tree submissions are not published yet.", ""]
+    elif pol:
         lines += [f"Policy `{pol['digest'][:12]}`: {pol['mode']}, {pol['bands']} band(s). STO mirror: accepted. ForShor: "
                   + ("policy-verified (its printed document prices to the same T)" if pol.get("forshorPolicy") else "kernel-checked (no IR for this board)"), ""]
     for c in result["checks"]:
         lines.append(f"- **{c['name']}**: {c['status']}. {c['details']}")
     return "\n".join(lines) + "\n"
+
+
+def _run_tree(repo: Path, out_dir: Path, env: Dict[str, str], checks: List[Dict[str, str]], lock_fd: int) -> Optional[Dict[str, Any]]:
+    """The tree route: `evaluation/tree_route/verify.py` on the submitted file, in the ForShor checkout FORSHOR_TREE (which must carry the tree route's
+    lake targets). Appends its check and returns the policy summary on success. Its record is local: the tree route has no publication path yet."""
+    forshor = env.get("FORSHOR_TREE")
+    if not forshor or not Path(forshor).is_dir():
+        checks.append(check("trees", False, "FORSHOR_TREE must name a built ForShor checkout (the trusted environment is not prepared)"))
+        return None
+    result_path, receipt_path = out_dir / "intake-result.json", out_dir / "verification.json"
+    cmd = [env.get("ENGINE_PYTHON") or sys.executable, "-m", "tree_route.verify", "--lean-policy", str(repo / SUBMISSION), "--forshor-tree", forshor,
+           "--workdir", str(out_dir / "work"), "--verification-out", str(receipt_path), "--out", str(result_path)]
+    if env.get("POLICY_STAGE_TIMEOUT"):
+        cmd += ["--timeout", env["POLICY_STAGE_TIMEOUT"]]
+    try:
+        with open(out_dir / "policy-verifier.log", "w") as log:
+            subprocess.run(cmd, cwd=HERE.parent / "evaluation", env=env, stdout=log, stderr=subprocess.STDOUT, pass_fds=(lock_fd,))
+        got = json.loads(result_path.read_text())
+    except (OSError, ValueError) as error:
+        got = {"status": "tool-failure", "stage": "verification", "detail": f"the tree check wrote no usable result: {error}"}
+    if got.get("verified") and receipt_path.is_file():
+        claim = got.get("claim") or {}
+        q = f"Q {claim.get('qubits')} ({'kernel-checked live peak' if claim.get('qubitsProved') else 'evaluated'})"
+        checks.append(check("tree", True, f"ForShor's tree check, the audit binding, the Python mirror and the board rules: accepted; {q}"))
+        record = json.loads(receipt_path.read_text())
+        return {"digest": record["digest"], "mode": "PhaseProduct tree", "bands": len(record["printed"]["raw"]["bands"]), "tree": True}
+    checks.append(check(str(got.get("stage") or "verification"), False,
+                        ("" if got.get("refused") else "the verification could not complete (not a verdict on the policy): ") + str(got.get("detail") or "")[:900]))
+    return None
 
 
 def run(repo: Path, out_dir: Path, *, get_changed_files: Callable[[Path], Tuple[bool, List[str], str]],
@@ -193,7 +232,10 @@ def _run(repo, out_dir, get_changed_files, env, intake, preflight, lock_fd):
         found, summary_data = summary_check(repo, files)
         if summary_data is not None or found["status"] != "success":
             checks.append(found)
-    if all(c["status"] == "success" for c in checks) and not preflight:
+    tree = all(c["status"] == "success" for c in checks) and not preflight and is_tree_file((repo / SUBMISSION).read_text(errors="replace"))
+    if tree:
+        policy = _run_tree(repo, out_dir, env, checks, lock_fd)
+    elif all(c["status"] == "success" for c in checks) and not preflight:
         forshor = env.get("FORSHOR_TREE")
         sto = env.get("STO_TREE") or str(repo)
         readout, unreadable, hybrid, coherent_design = None, None, False, False

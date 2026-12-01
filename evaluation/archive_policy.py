@@ -170,6 +170,12 @@ SCALED_ROUTES = ("A", "B-Y", "B-ext", "B-pp")
 #: total is several times larger (`mapping.peak_label` states the distinction the panel renders, and the full board's
 #: number comes from `qubits_peak`), so an unlabelled count is ambiguous in its unit.
 BARE_PRICE_KEYS = ("T", "t", "rankedT", "ranked_upper_T", "qubits")
+#: Which submission route an entry archives: a width-keyed policy (the default, recorded as NO key, so every row already on
+#: the branch is unchanged) or a tree submission (`TreePolicySubmission`, `evaluation/tree_route`), recorded as
+#: `"route": "tree"`. A tree's digest is `tree_route.verify.digest_of` (its bands, options and tree), so a tree never
+#: collides with a policy; a tree records the same result axes a policy does.
+ROUTES = ("policy", "tree")
+ROUTE_DEFAULT = "policy"
 
 
 class DuplicatePolicy(ArchiveRefused):
@@ -331,6 +337,11 @@ def variant_boards(board: str, asked: Dict[str, Any], other: Dict[str, Any]) -> 
     return [b for b in BOARDS_OF.get(board, ["pp", "full"]) if ("full" if b == "full" else "standalone") in where]
 
 
+def entry_route(entry: Dict[str, Any]) -> str:
+    """The route an archived entry records; a legacy entry names none and is a policy."""
+    return entry.get("route", ROUTE_DEFAULT)
+
+
 def check_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
     """Refuse an index entry that flattens what it archives. Two ways it could:
 
@@ -346,6 +357,9 @@ def check_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
     if full is not None and entry.get("fullPrimitiveTKind") != FULL_PRIMITIVE_T_KIND.get(full):
         raise ArchiveRefused(f"the full-board {full} prices a {FULL_PRIMITIVE_T_KIND.get(full)!r} T, not a "
                              f"{entry.get('fullPrimitiveTKind')!r} one; a deterministic and an expected T are never the same claim")
+    if "route" in entry and entry["route"] not in ROUTES[1:]:
+        raise ArchiveRefused(f"unknown route {entry['route']!r}: an entry records `route` only for {list(ROUTES[1:])}, "
+                             f"and a {ROUTE_DEFAULT} as no key at all")
     primitive = entry.get("primitive")
     if primitive is not None and entry.get("tKind") != PRIMITIVE_T_SITE_KIND.get(primitive):
         raise ArchiveRefused(f"{primitive} prices a {PRIMITIVE_T_SITE_KIND.get(primitive)!r} T, not a "
@@ -460,7 +474,7 @@ def write_policy(checkout: Path, v: Dict[str, Any], *, login: str, pull: int, he
                  variant: Optional[Dict[str, Any]] = None, comparator: Optional[Dict[str, Any]] = None,
                  synthesis: Optional[Dict[str, Any]] = None,
                  full_primitive: Optional[str] = None,
-                 aqft: Optional[Dict[str, Any]] = None) -> bool:
+                 aqft: Optional[Dict[str, Any]] = None, route: str = ROUTE_DEFAULT) -> bool:
     """Write the files and the index entry into the checkout. Returns whether anything changed. Raises `ArchiveRefused` (`DuplicatePolicy` when `DUPLICATE_RULES`
     refuse a repeat). Repeats that the rules allow are appended to `duplicates`. `published_ids`: see `find_duplicates`.
     `variant`, when given, is filled with what the request must carry to match the entry (`primitiveFrom`, the earlier entry this one derives from, or None; and `boards`, the entry's boards), also when the entry was already archived:
@@ -485,6 +499,10 @@ def write_policy(checkout: Path, v: Dict[str, Any], *, login: str, pull: int, he
                                                       "created_at": v["createdAt"]}}
     if summary is not None:
         entry["summarySha256"] = sha256(summary)
+    if route not in ROUTES:
+        raise ArchiveRefused(f"unknown route {route!r}")
+    if route != ROUTE_DEFAULT:
+        entry["route"] = route
     kind = {"readout": readout, "primitive": primitive, "design": design, "comparator": comparator, "synthesis": synthesis,
             "fullPrimitive": full_primitive, "aqft": aqft}
     index = read_index(checkout)
@@ -496,6 +514,8 @@ def write_policy(checkout: Path, v: Dict[str, Any], *, login: str, pull: int, he
         # it: the source, the digest and the summary are all unchanged by a readout, a primitive or a design. Said
         # separately from "a different policy" for the reason census C20/C21 gives -- an operator reading a refused run has
         # to know which of the two it was, and they are different places to look.
+        if entry_route(old) != route:
+            raise ArchiveRefused(f"{head_sha} is already archived on the {entry_route(old)} route, not the {route} route")
         if entry_kind(old) != kind:
             raise ArchiveRefused(f"{head_sha} is already archived as a different result ({_kind_text(entry_kind(old))}, not {_kind_text(kind)})")
         if variant is not None:
