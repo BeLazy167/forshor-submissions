@@ -11,11 +11,12 @@ import policy_source as ps
 import source_gate_surface as sgs
 
 
-CORPUS_SIZE = 1661     # 2 boards x 10 headers x 83 bodies, + 1 edge source. Read off the axes, not chosen.
+CORPUS_SIZE = 1741     # 2 boards x 10 headers x 87 bodies, + 1 edge source. Read off the axes, not chosen.
+PRE_CMA_SIZE = 1701         # the corpus before the catalytic phase-product step: 2 x 10 x 85 + 1
+PRE_W16_SIZE = 1621         # the corpus before the exponent family beside the coherent readout: 2 x 10 x 81 + 1
 PRE_COMPARATOR_SIZE = 793   # the corpus before the comparator selector: 2 x 9 x 44 + 1
 PRE_P2_SIZE = 1181          # the corpus of the first comparator draft: 2 x 10 x 59 + 1
 PRE_E10_SIZE = 1361         # the 1541 earlier sources, minus the 180 with a body the comparator change moves (2 x 10 x 9)
-PRE_CMA_SIZE = 1621         # the corpus before the catalytic phase-product step: 2 x 10 x 81 + 1
 
 
 class Corpus(unittest.TestCase):
@@ -79,8 +80,10 @@ class Coverage(unittest.TestCase):
         # 480 of 1541 with the cut-and-route bodies (the 35 new ones are the kick-parameter design body's); 496 of 1621 with the
         # the comparator change bodies (the hybrid's design body is a full-run body, and the accepted hybrid forms take the full-run import
         # under qualification like every other accepted body).
+        # the exponent family beside the coherent readout adds 60 of its 80: the exponent design bodies are full-run bodies, decided alike on both paths only where
+        # the plain path already accepts (beside the coherent readout) or both refuse with the same cause.
         # The two catalytic phase-product step bodies add 30 of their 40, as full-run bodies do.
-        self.assertEqual(len(differing), 526, 'the two rows differ on a known 526 of 1661 sources')
+        self.assertEqual(len(differing), 586, 'the two rows differ on a known 586 of 1741 sources')
 
     def test_selector_cause_is_actually_called_for_every_selector(self):
         # The second half of the defect: a documented row that was never invoked.
@@ -97,8 +100,8 @@ class Coverage(unittest.TestCase):
     def test_every_declared_entry_point_has_a_row(self):
         rows = sgs.observe('namespace PolicySubmission\nend PolicySubmission\n')
         self.assertEqual(tuple(rows), sgs.ENTRY_POINTS)
-        self.assertEqual(len(sgs.ENTRY_POINTS), 11)
-        self.assertEqual(len(set(sgs.ENTRY_POINTS)), 11)
+        self.assertEqual(len(sgs.ENTRY_POINTS), 12)
+        self.assertEqual(len(set(sgs.ENTRY_POINTS)), 12)
 
 
 class Digest(unittest.TestCase):
@@ -143,16 +146,6 @@ class Digest(unittest.TestCase):
         p2 = {n for n, _ in sgs.sources() if sgs._pre_p2_source(n)}
         self.assertEqual(len([n for n in p2 if sgs._pre_e10_source(n)]), PRE_P2_SIZE - 2 * 10 * 4)
 
-    def test_the_catalytic_step_moved_only_the_full_run_closing_sentence_on_the_earlier_corpus(self):
-        # The 11 earlier rows, recomputed by the CURRENT gate over the 1621 sources the corpus had before the catalytic
-        # phase-product step, reproduce that corpus's pinned digest once the full-run refusal's closing sentence is
-        # mapped back; without the map they do not.
-        digest, count = sgs.pre_cma_digest()
-        self.assertEqual(count, PRE_CMA_SIZE)
-        self.assertEqual(digest, sgs.PRE_CMA_DIGEST)
-        observed = {n: sgs.observe(t) for n, t in sgs.sources() if sgs._pre_cma_source(n)}
-        self.assertNotEqual(sgs.digest(sgs.PRE_CMA_ENTRY_POINTS, observed), sgs.PRE_CMA_DIGEST)
-
     def test_e10_moved_nothing_outside_the_hybrid_forms(self):
         # Default preservation for the comparator change (R:cmp-unpriced lifted): all 11 rows of the gate as it was before the comparator change, recomputed
         # by the CURRENT gate over the 1361 earlier sources that carry no `_E10_MOVED_BODIES` body, reproduce the digest
@@ -162,6 +155,74 @@ class Digest(unittest.TestCase):
         digest, count = sgs.pre_e10_digest()
         self.assertEqual(count, PRE_E10_SIZE)
         self.assertEqual(digest, sgs.PRE_E10_DIGEST)
+
+    def test_w16_moved_nothing_on_the_earlier_corpus(self):
+        # Default preservation for the exponent family beside the coherent readout: the 11 earlier rows, recomputed by the CURRENT gate over exactly the 1621 sources
+        # the corpus had before the exponent family beside the coherent readout, reproduce that corpus's pinned digest byte for byte. Fails if lifting the exponent
+        # axis beside the coherent readout moves any verdict or message on a source that does not name the exponent
+        # family (the coherent data design, the measured designs, every default and refusal included).
+        digest, count = sgs.pre_w16_digest()
+        self.assertEqual(count, PRE_W16_SIZE)
+        self.assertEqual(digest, sgs.PRE_W16_DIGEST)
+
+    def test_the_catalytic_step_moved_only_the_full_run_closing_sentence_on_the_earlier_corpus(self):
+        # Default preservation for the catalytic phase-product step: the 12 earlier rows, recomputed by the CURRENT gate
+        # over exactly the 1701 sources the corpus had before it, reproduce that corpus's pinned digest byte for byte once
+        # the full-run refusal's closing sentence is mapped back. Fails if admitting the step (or refusing it beside the
+        # hybrid or a rotation backend) moves any verdict, or any message other than that sentence, on an earlier source.
+        digest, count = sgs.pre_cma_digest()
+        self.assertEqual(count, PRE_CMA_SIZE)
+        self.assertEqual(digest, sgs.PRE_CMA_DIGEST)
+        # The map is not vacuous: without it the earlier digest does not hold.
+        observed = {n: sgs.observe(t) for n, t in sgs.sources() if sgs._pre_cma_source(n)}
+        self.assertNotEqual(sgs.digest(sgs.PRE_CMA_ENTRY_POINTS, observed), sgs.PRE_CMA_DIGEST)
+
+    def test_the_catalytic_step_bodies_are_decided_by_name(self):
+        observed = sgs.observations()
+        for name, rows in observed.items():
+            parts = name.split('|')
+            if len(parts) != 3 or not parts[2].startswith(sgs._CMA_BODIES):
+                continue
+            board, header, body = parts
+            oracle = observed[f'{board}|{header}|fullrun/design-beside-readout']['validate'][0] == 'ok'
+            if body == 'fullrun/design-catalytic-step':
+                self.assertEqual(rows['validate'][0], 'ok' if oracle else 'ValueError', name)
+            elif oracle:
+                self.assertEqual(rows['validate'][0], 'ValueError', name)
+                want = {'fullrun/design-step-route': 'names a phase-product step backend'}[body]
+                self.assertIn(want, rows['validate'][1], name)
+
+    def test_the_pre_w16_check_can_fail(self):
+        observed = {n: sgs.observe(t) for n, t in sgs.sources() if sgs._pre_w16_source(n)}
+        next(iter(observed.values()))['check_full_run_selector'] = ('ok', 'perturbed')
+        self.assertNotEqual(sgs.digest(sgs.PRE_W16_ENTRY_POINTS, observed), sgs.PRE_W16_DIGEST)
+
+    def test_w16_admits_the_exponent_family_alone_beside_the_coherent_readout(self):
+        # The gate change itself: the exponent-only design without a readout declaration (the coherent readout) passes on
+        # PolicySubmission under exactly the headers that admit a design beside the readout, for the reference and the
+        # hybrid, and the intake's recogniser says True; beside the semiclassical readout, with another family, and on
+        # PhaseTripleProduct it is refused by name, and the recogniser refuses with the gate's message.
+        observed = sgs.observations()
+        for name, rows in observed.items():
+            parts = name.split('|')
+            if len(parts) != 3 or not parts[2].startswith(sgs._W16_BODIES):
+                continue
+            board, header, body = parts
+            oracle = observed[f'{board}|{header}|fullrun/design-beside-readout']['validate'][0] == 'ok'
+            if body == 'comparator/w16-hybrid-exponent-coherent':
+                oracle = oracle or observed[f'{board}|{header}|comparator/all-defaults']['validate'][0] == 'ok'
+            admitted = board == 'PolicySubmission' and oracle and body in (
+                'fullrun/w16-exponent-coherent', 'comparator/w16-hybrid-exponent-coherent')
+            with self.subTest(source=name):
+                if admitted:
+                    self.assertEqual(rows['validate'], ('ok', 'None'))
+                    self.assertEqual(rows['check_full_run_selector'], ('ok', 'True'))
+                    self.assertEqual(rows['coherent_design_declared'], ('ok', 'True'))
+                elif body in ('fullrun/w16-exponent-beside-readout', 'fullrun/w16-exponent-and-data'):
+                    self.assertEqual(rows['validate'][0], 'ValueError')
+                    self.assertEqual(rows['coherent_design_declared'][0], 'Refused')
+                else:
+                    self.assertEqual(rows['validate'][0], 'ValueError')
 
     def test_the_pre_e10_check_can_fail(self):
         observed = {n: sgs._as_pre_e10(sgs.observe(t)) for n, t in sgs.sources() if sgs._pre_e10_source(n)}
@@ -220,7 +281,7 @@ class Digest(unittest.TestCase):
 
     def test_the_claimed_behaviour_count_matches_the_rows_minus_the_duplicates(self):
         # The honest coverage number, asserted rather than asserted-about in prose.
-        self.assertEqual(len(sgs.ENTRY_POINTS) - len(sgs.duplicate_columns()), 10)
+        self.assertEqual(len(sgs.ENTRY_POINTS) - len(sgs.duplicate_columns()), 11)
 
 
 class QualifyFullRun(unittest.TestCase):
@@ -273,10 +334,15 @@ class QualifyFullRun(unittest.TestCase):
         # the comparator change made it 336/160/1125 over 1621: the accepted hybrid forms join `accepts_more` under the full-run import
         # like the other accepted bodies (+6), and the hybrid's design body on PhaseTripleProduct is refused on both
         # paths with the cause pre-empted the other way round (+10, see the next test).
-        # The two catalytic phase-product step bodies made it 351/175/1135 over 1661.
-        self.assertEqual(len(self.report['accepts_more']), 351)
-        self.assertEqual(len(self.report['cause_changed']), 175)
-        self.assertEqual(len(self.report['identical']), 1135)
+        # the exponent family beside the coherent readout made it 361/195/1145 over 1701: its refused design bodies are accepted under qualification where the header
+        # allows (+25), its hybrid body on PhaseTripleProduct is pre-empted the other way round as the comparator change's is (+10), and
+        # the rest of its refusals change cause under the malformed headers like every full-run body (+25).
+        # The two catalytic phase-product step bodies made it 376/210/1155 over 1741: like the other full-run bodies,
+        # accepted under qualification where the header allows (+15) or refused with the cause changed under the
+        # malformed headers (+15), and alike on both paths elsewhere (+10).
+        self.assertEqual(len(self.report['accepts_more']), 376)
+        self.assertEqual(len(self.report['cause_changed']), 210)
+        self.assertEqual(len(self.report['identical']), 1155)
 
     def test_the_cause_differs_only_where_a_header_refusal_pre_empts_the_selector_refusal(self):
         # Both paths REFUSE; only the stated cause differs. It is participant-facing text, so it is pinned rather
@@ -285,8 +351,9 @@ class QualifyFullRun(unittest.TestCase):
         # same source is blamed on the structural problem it also has. Every such source is refused either way.
         # the comparator change adds one more mechanism, also ordering: the hybrid's design body on the PhaseTripleProduct board, where the
         # plain path blames the `comparator` family (full-run gate first) and qualification blames the comparator itself.
-        e10 = [c for c in self.report['cause_changed'] if c['source'].endswith('|comparator/e10-hybrid-route-design')]
-        self.assertEqual(len(e10), 10)
+        e10 = [c for c in self.report['cause_changed'] if c['source'].endswith(('|comparator/e10-hybrid-route-design',
+                                                                                 '|comparator/w16-hybrid-exponent-coherent'))]
+        self.assertEqual(len(e10), 20)
         for case in e10:
             self.assertTrue(case['source'].startswith('PTPPolicySubmission|'), case['source'])
             self.assertIn(ps.FULL_RUN_REFUSAL, case['plain'])

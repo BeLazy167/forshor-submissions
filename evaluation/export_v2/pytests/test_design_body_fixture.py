@@ -109,7 +109,8 @@ def test_a_design_without_the_readout_declaration_is_refused_by_name():
     ("{ exponent := some ⟨.rossSelinger, .exact⟩ }", "`exponent` QFT family"),
     ("{ multiplier := .quotientStream, data := some ⟨.rossSelinger, .exact⟩ }", "multiplier topology"),
     (".quotientExact", "names a profile"),
-    ("{ data := some ⟨.rossSelinger, .exact⟩, dataRotations := some .fallback }", "per-family rotation backend"),
+    # the rotation fallback admits `dataRotations := some .fallback` (priced locally, `fallback_overlay`); any other value stays refused
+    ("{ data := some ⟨.rossSelinger, .exact⟩, dataRotations := some .rossSelinger }", "per-family rotation backend"),
     ("{ data := some ⟨.rossSelinger, .exact⟩, step2 := some .fallback }", "phase-product step backend"),
 ])
 def test_a_declaration_outside_the_reference_qft_axis_is_refused_by_name_before_any_build(value, named):
@@ -126,7 +127,8 @@ def test_a_declaration_outside_the_reference_qft_axis_is_refused_by_name_before_
 @pytest.mark.parametrize("body,named", [
     ({"exponent": {"backend": "ross_selinger", "target": "exact"}}, "'exponent'"),
     ({"data": {"backend": "ross_selinger", "target": "exact"}, "exponent": None}, "'exponent'"),
-    ({"data": {"backend": "ross_selinger", "target": "exact", "rotation_backend": "fallback"}}, "rotation_backend"),
+    # "fallback" is split off and admitted (`fallback_overlay.split_rotations`); any other value is refused by name
+    ({"data": {"backend": "ross_selinger", "target": "exact", "rotation_backend": "ross_selinger"}}, "rotation_backend"),
 ])
 def test_a_compiled_body_the_readout_cannot_honour_is_refused_by_name(body, named):
     """The same refusals on the compiled side, on the RAW body: `{"exponent": exact}` would otherwise collapse to "no

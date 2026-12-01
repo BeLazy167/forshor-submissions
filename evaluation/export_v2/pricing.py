@@ -1,6 +1,7 @@
 """Price one policy with the engine: the raw views `mapping.panel_of` turns into panels."""
 from __future__ import annotations
 
+import json
 from typing import Any, Callable, Dict, Iterable, Optional
 
 from . import engine
@@ -37,7 +38,9 @@ def _fix_bands_used(view: Dict[str, Any]) -> None:
 def price_views(policy: Any, title: str, delta_key: str, boards: Iterable[str], *, measured: bool = False,
                 design: Optional[Dict[str, Any]] = None, pricer: Optional[Callable[..., Any]] = None,
                 primitive: Optional[Dict[str, Any]] = None,
-                preparation: Optional[Any] = None) -> Dict[str, Dict[str, Any]]:
+                preparation: Optional[Any] = None, hybrid: Optional[Any] = None,
+                full_primitive: Optional[Dict[str, Any]] = None,
+                fallback: Optional[Dict[str, str]] = None) -> Dict[str, Dict[str, Any]]:
     """Views for a `tcost` Policy at one delta: 'pp' or 'ptp' is the single-product view; 'full' adds the whole run's pricing.
     The policy is priced at the exact widths the boards use.
 
@@ -60,11 +63,35 @@ def price_views(policy: Any, title: str, delta_key: str, boards: Iterable[str], 
     single-product branch is the call it has always been -- no key is added to the view, so every panel ever published is
     byte-identical. Like `measured` and `design`, the primitive is priced OUTSIDE the engine, by
     `primitive_overlay.project`, on top of the frozen default view; the engine's own default price in that view is not
-    touched, which is what keeps the default panels' digests unmoved."""
+    touched, which is what keeps the default panels' digests unmoved.
+
+    `hybrid` is the bound HRS-PP-hybrid census (`comparator_overlay.bind_compiled_hybrid`), or None. With None nothing
+    is added. `fallback` is a rotation-fallback selection `{family: "fallback"}` (`fallback_overlay.split_rotations`),
+    or None; with one, at `DESIGN_DELTA` only, the full board's view gains `full["expected"]` (
+    `fallback_overlay.expected_of`) on top of the deterministic blocks below. With None nothing is added.
+    With a hybrid, the full board's view gains `full["hybrid"] = comparator_overlay.project(...)` on top of the
+    frozen coherent result, exactly as `readout` is added; the hybrid carries its own design (none: a designed hybrid is
+    priced at `DESIGN_DELTA` only and is not published), so a reference `design` beside it is refused, and a measured
+    hybrid is priced beside the measured `readout` block it starts from.
+
+    `full_primitive` is the same compiled selector for the FULL order-finding board: catalyticB2 priced by
+    `full_board_primitive.project_reference` on top of the frozen full view, with the design and the readout of this
+    call, the pool divided once and the run's one phase gradient shared. It defaults to None, and with None the full
+    branch is the call it has always been (no key is added).
+    `hybrid` and `full_primitive` together are refused (the hybrid with catalyticB2 is
+    `full_board_primitive.project_hybrid`, one projection)."""
     eng = engine.load()
     delta = DELTA_VALUES[delta_key]
     P = policy.with_widths("exact")
     boards = list(boards)
+    if hybrid is not None:
+        if design is not None or primitive:
+            raise ValueError("the HRS-PP-hybrid comparator carries its own design; no reference design or standalone "
+                             "primitive is priced beside it")
+        if "full" not in boards:
+            raise ValueError("the HRS-PP-hybrid comparator belongs to the full order-finding board, which is not being priced")
+        if measured != (hybrid.readout == "measured"):
+            raise ValueError("a measured hybrid is priced beside the measured readout, a coherent one never")
     if design is not None:
         # The QFT design surface is qualified at one precision only. This stays a
         # PRECONDITION on the caller, not a silent drop: scoping the design to the panel it belongs to is
@@ -96,6 +123,28 @@ def price_views(policy: Any, title: str, delta_key: str, boards: Iterable[str], 
             elif design is not None:
                 from .qft_overlay import project
                 view["full"]["qft"] = project(P, full, design)
+            if hybrid is not None and full_primitive is not None:
+                raise ValueError("price_views: an HRS-PP-hybrid and a full-board primitive are priced together by "
+                                 "`full_board_primitive.project_hybrid`, not as two hooks")
+            if hybrid is not None:
+                from .comparator_overlay import project
+                # As JSON: the block holds the bound census's own evidence object, which every delta's block shares.
+                view["full"]["hybrid"] = json.loads(json.dumps(project(P, full, hybrid)))
+            if full_primitive is not None and fallback:
+                raise ValueError("price_views: a full-board primitive and a rotation-fallback (expected-T) selection "
+                                 "are not priced together")
+            if full_primitive is not None:
+                # The full-board primitive's hook, on top of the frozen full result like the hooks above. It is
+                # the composed price (readout, design and primitive in one census, one division), so it is the ranked
+                # one when present (`mapping.ranked_price_of`).
+                from .full_board_primitive import project_reference
+                view["full"]["primitive"] = project_reference(P, full, full_primitive, design=design, measured=measured)
+            if fallback:
+                if delta_key != DESIGN_DELTA or not measured:
+                    raise ValueError(f"a rotation-fallback design is priced beside the semiclassical readout at delta "
+                                     f"{DESIGN_DELTA} only, not {delta_key}")
+                from .fallback_overlay import expected_of
+                view["full"]["expected"] = json.loads(json.dumps(expected_of(P, full, view["full"], fallback)))
             view["usage"], view["tables_used"] = full.get("usage"), full.get("tables_used")
             view["tables"] = _all_tables(eng, P)
             _fix_bands_used(view)

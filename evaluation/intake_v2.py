@@ -242,6 +242,83 @@ def refuse_unqualified_primitive(source: str) -> None:
         raise Refused("format", f"{PRIMITIVE_SOURCE_REFUSAL}: line {number}, {cause}")
 
 
+#: `submittedPrimitive := .catalyticB2` on the readout route is priced on the FULL order-finding board
+#: (`export_v2.full_board_primitive`), beside a full-run design or the HRS-PP-hybrid, sharing the run's one gradient.
+#: Accepted only in this shipped form (one public `def` at column 0, the value on the line, declared once).
+FULL_BOARD_PRIMITIVE_FORM = "def submittedPrimitive : Shor.PrimitiveSynthesis := .catalyticB2"
+#: The compiled selector that form prints (`PrimitiveSynthesis.attest .catalyticB2 .pp`).
+FULL_BOARD_PRIMITIVE_SELECTION = {"schema": "forshor.primitive-selection/v1", "scope": "pp", "backend": "catalytic-b2"}
+#: adaptiveB3's T is an expected count, so it stays off the ranked full board, by name (Lean's
+#: `Shor.OptIn.exclusive` / `comparatorExclusive` refuse it at build time too).
+FULL_BOARD_B3_REFUSAL = ("R:exclusive: submittedPrimitive := .adaptiveB3 is not accepted on the full order-finding "
+                         "board: its T is an expected count, and a ranked board takes deterministic T only; "
+                         "use .catalyticB2, or qualify adaptiveB3 on the standalone primitive route")
+#: The binding mismatch, as for the comparator and the full-run design.
+FULL_BOARD_PRIMITIVE_MISMATCH = "the compiled full-board primitive does not match the submitted Lean file"
+
+
+def full_board_primitive_declared(source: str) -> bool:
+    """Whether the submitted source declares `.catalyticB2` in `FULL_BOARD_PRIMITIVE_FORM`, as its only mention of
+    `submittedPrimitive`, directly inside `namespace PolicySubmission`. False for omission and for the explicit default
+    (consumed first). `.adaptiveB3` in the same form is refused by name (`FULL_BOARD_B3_REFUSAL`); every other mention is
+    left to `refuse_unqualified_primitive`'s three cause classes. Raises `Refused`."""
+    residual = _without_default_selectors(source)
+    token = re.compile(r"(?<![\w'])submittedPrimitive(?![\w'])")
+    found = [i for i, line in enumerate(residual.split("\n")) if token.search(line)]
+    if len(found) != 1:
+        return False
+    lines = residual.split("\n")
+    line = lines[found[0]].rstrip()
+    namespace = []
+    for earlier in lines[:found[0]]:
+        if (m := re.fullmatch(r"namespace[ \t]+(\S+)[ \t]*", earlier)):
+            namespace.append(m.group(1))
+        elif re.fullmatch(r"end(?:[ \t]+\S+)?[ \t]*", earlier) and namespace:
+            namespace.pop()
+    inside = namespace == ["PolicySubmission"]
+    continued = found[0] + 1 < len(lines) and lines[found[0] + 1][:1].isspace() and lines[found[0] + 1].strip()
+    if not inside or continued:
+        return False
+    if line == FULL_BOARD_PRIMITIVE_FORM:
+        return True
+    if line == FULL_BOARD_PRIMITIVE_FORM.replace(".catalyticB2", ".adaptiveB3"):
+        raise Refused("format", FULL_BOARD_B3_REFUSAL)
+    return False
+
+
+def check_full_board_primitive_binding(document: Any, declared: bool) -> None:
+    """The compiled selector is exactly the declared one: present and `FULL_BOARD_PRIMITIVE_SELECTION` when the
+    source declares `.catalyticB2`, absent otherwise (that case keeps `PRIMITIVE_EXPORT_REFUSAL`). Raises `Refused`."""
+    present = isinstance(document, dict) and PRIMITIVE_KEY in document
+    if declared and not present:
+        raise Refused("format", f"{FULL_BOARD_PRIMITIVE_MISMATCH}: the file declares .catalyticB2 and the export names none")
+    if declared and document[PRIMITIVE_KEY] != FULL_BOARD_PRIMITIVE_SELECTION:
+        if isinstance(document[PRIMITIVE_KEY], dict) and document[PRIMITIVE_KEY].get("backend") == "adaptive-b3":
+            raise Refused("format", FULL_BOARD_B3_REFUSAL)
+        raise Refused("format", f"{FULL_BOARD_PRIMITIVE_MISMATCH}: the export names {document[PRIMITIVE_KEY]!r}")
+
+
+def without_primitive(document: Any) -> Any:
+    """The compiled document without `submitted_primitive`: what the readout, comparator and record gates rule on once the
+    full-board selector itself is bound (`check_full_board_primitive_binding`)."""
+    if not isinstance(document, dict) or PRIMITIVE_KEY not in document:
+        return document                         # no primitive: the very object, so every other route is unchanged
+    return {k: v for k, v in document.items() if k != PRIMITIVE_KEY}
+
+
+def bind_full_board_primitive(printed: Dict[str, Any], lean_source: str) -> Dict[str, Any]:
+    """full-board catalyticB2 evidence: the bound selector, the rule that prices it and the source it was compiled from. The price itself is
+    `export_v2.full_board_primitive.price_run` on the same document. Raises `Refused`."""
+    try:
+        from export_v2 import full_board_primitive as fbp
+        primitive = fbp.primitive_of(printed[PRIMITIVE_KEY])
+    except ValueError as error:
+        raise Refused("forshor", str(error)) from error
+    return {"primitive": primitive, "board": "full", "selection": dict(printed[PRIMITIVE_KEY]),
+            "pricingRule": fbp.RULE, "ruleSha256": fbp.rule_fingerprint(),
+            "sourceSha256": hashlib.sha256(lean_source.encode("utf-8")).hexdigest()}
+
+
 #: The one top-level key a compiled export names its standalone synthesis primitive in. `rossSelinger` stamps nothing,
 #: so an export without this key IS the default -- identical to omission, on every route.
 PRIMITIVE_KEY = "submitted_primitive"
@@ -257,8 +334,10 @@ COMPARATOR_SOURCE_REFUSAL = "submittedComparator is not accepted as written"
 COMPARATOR_KEY = "submitted_comparator"
 APPROX_CT_KEY = "submitted_hybrid_approx_ct"
 SCALED_ROUTE_KEY = "submitted_scaled_catalytic_route"
-#: Every top-level key the HRS-PP-hybrid adds to a compiled export (the three selections and the `hybrid` block).
-HYBRID_EXPORT_KEYS = (COMPARATOR_KEY, APPROX_CT_KEY, SCALED_ROUTE_KEY, "hybrid")
+#: The hybrid's Step 3; the default (`.borrowedHelper`) prints no key, ForShor prints `flag_carry` only.
+STEP3_KEY = "submitted_hybrid_step3"
+#: Every top-level key the HRS-PP-hybrid adds to a compiled export (the four selections and the `hybrid` block).
+HYBRID_EXPORT_KEYS = (COMPARATOR_KEY, APPROX_CT_KEY, SCALED_ROUTE_KEY, STEP3_KEY, "hybrid")
 #: `policy_options.COMPARATOR_ROUTE`: the starter pack's export gates refuse a compiled selection in this sentence (the
 #: local harness does not price the hybrid; the intake binds it through `export_v2.comparator_overlay`).
 from policy_options import COMPARATOR_ROUTE as COMPARATOR_EXPORT_REFUSAL  # noqa: E402
@@ -270,10 +349,14 @@ COMPARATOR_NEEDS_SUBMITTED_READOUT = ("the HRS-PP-hybrid comparator is compiled 
                                       "the readout route's build, and this check was run without the readout")
 
 
-#: Why a verified hybrid result is not published yet (the comparator change scope: the verifier route only).
-COMPARATOR_PUBLICATION_REFUSAL = ("an HRS-PP-hybrid comparator result is verified and priced by the comparator overlay, but "
-                                  "not published yet: the published contract has no hybrid panel and the publication "
-                                  "request does not carry one")
+#: The leading sentence of every refusal to publish a hybrid result (the publisher publishes a qualified hybrid --
+#: measured or coherent, any approximate CT, a design and its route at 1e-2 -- and names what it refuses).
+COMPARATOR_PUBLICATION_REFUSAL = "this HRS-PP-hybrid comparator result is not published"
+#: The causes, each appended to the sentence above.
+COMPARATOR_RECEIPT_UNQUALIFIED = ("the receipt carries no localComparatorQualification for the compiled hybrid selection "
+                                  "(it was not made by the readout route's hybrid binding)")
+COMPARATOR_RECEIPT_MISMATCH = ("the receipt's localComparatorQualification is not the evidence the comparator overlay "
+                               "re-derives from the compiled export and the submitted source")
 
 
 def comparator_declared(source: str) -> bool:
@@ -377,7 +460,11 @@ def _qft_choice_of(family: str, choice: Any) -> Dict[str, Any]:
 
 def _hybrid_design_of(printed: Dict[str, Any]) -> Optional[Dict[str, Dict[str, Any]]]:
     """The hybrid design's QFT families `{family: choice}` from `submitted_full_run`, or None when the document names no
-    selection (the reference design). A qualified profile is refused: none is offered with the hybrid."""
+    selection (the reference design). A qualified profile is refused: none is offered with the hybrid. Beside the
+    coherent readout the `exponent` family alone is offered (`check_coherent_full_run_export`)."""
+    if coherent_full_run(printed):
+        check_coherent_full_run_export(printed)
+        return {"exponent": _qft_choice_of("exponent", printed[FULL_RUN_KEY]["design"]["qft"]["exponent"])}
     if FULL_RUN_KEY not in printed:
         return None
     selection = printed[FULL_RUN_KEY]
@@ -408,6 +495,8 @@ def compiled_comparator(printed: Any) -> Optional[Dict[str, Any]]:
       * `readout`: `submitted_readout` (`"coherent"` or `"semiclassical"`; the hybrid route is `--readout submitted`);
       * `approx_ct`: `{slot: {"cut": "truncated" | "leading_bit", "t": int}}` for the cut slots, or None (exact CT);
       * `scaled_route`: `"A"` (absent key) or `"B-Y"` / `"B-ext"` / `"B-pp"`;
+      * `step3`: `"flag_carry"`, present only when the export prints `submitted_hybrid_step3` (absent: the
+        hybrid as built, and the binding has no `step3` key, exactly as before the flag-carry Step 3);
       * `design`: `{family: QftChoice}` over `data`/`work`/`comparator` from `submitted_full_run`, or None (reference);
         the `comparator` family passes through here, untouched, for the overlay;
       * `hybrid`: the `forshor.hybrid/v1` block, as printed.
@@ -418,7 +507,7 @@ def compiled_comparator(printed: Any) -> Optional[Dict[str, Any]]:
     if not isinstance(printed, dict):
         return None
     if COMPARATOR_KEY not in printed:
-        if (stray := [k for k in (APPROX_CT_KEY, SCALED_ROUTE_KEY, HYBRID_BLOCK_KEY) if k in printed]):
+        if (stray := [k for k in (APPROX_CT_KEY, SCALED_ROUTE_KEY, STEP3_KEY, HYBRID_BLOCK_KEY) if k in printed]):
             raise _comparator_binding_refused(f"the export carries {', '.join(stray)} without {COMPARATOR_KEY}; they are "
                                               "printed only with the HRS-PP-hybrid comparator")
         return None
@@ -436,6 +525,9 @@ def compiled_comparator(printed: Any) -> Optional[Dict[str, Any]]:
     if SCALED_ROUTE_KEY in printed and route not in SCALED_ROUTES[1:]:
         raise _comparator_binding_refused(f"{SCALED_ROUTE_KEY} is {route!r}; ForShor prints one of {list(SCALED_ROUTES[1:])} "
                                           "(route A prints no key)")
+    if STEP3_KEY in printed and printed[STEP3_KEY] != "flag_carry":
+        raise _comparator_binding_refused(f"{STEP3_KEY} is {printed[STEP3_KEY]!r}; ForShor prints 'flag_carry' only "
+                                          "(the hybrid's Step 3 as built prints no key)")
     design = _hybrid_design_of(printed)
     comparator_family = (design or {}).get("comparator")
     if route != DEFAULT_SCALED_ROUTE and not (comparator_family and comparator_family["backend"] == "catalytic"):
@@ -450,8 +542,11 @@ def compiled_comparator(printed: Any) -> Optional[Dict[str, Any]]:
         if choice and choice != {"backend": "ross_selinger", "target": "exact"}:
             raise _comparator_binding_refused(f"the `{family}` family carries a cutoff ({slot}) and a {choice['backend']}/"
                                               f"{choice['target']} QFT choice: two constructions of the same transforms")
-    return {"comparator": COMPARATOR_LABEL, "readout": readout, "approx_ct": approx_ct, "scaled_route": route,
-            "design": design, "hybrid": block}
+    out = {"comparator": COMPARATOR_LABEL, "readout": readout, "approx_ct": approx_ct, "scaled_route": route,
+           "design": design, "hybrid": block}
+    if STEP3_KEY in printed:
+        out["step3"] = printed[STEP3_KEY]
+    return out
 
 
 def bind_comparator(policy, printed: Dict[str, Any], lean_source: str) -> Optional[Dict[str, Any]]:
@@ -546,10 +641,100 @@ def compiled_full_run(printed: Any, *, measured: bool = False) -> tuple:
         selection = full_run_design.selection_of(printed)
         if measured:
             from export_v2.readout_qft_overlay import design_of_measured
-            return selection, design_of_measured(selection)
+            # A rotation-fallback selection is split first (`fallback_overlay.split_rotations`, refusing by name
+            # what it cannot name); the QFT design left over converts exactly as before. A selection with no rotation
+            # backend is returned by the split untouched.
+            stripped, _rotations = _fallback_split(selection)
+            return selection, design_of_measured(stripped)
         return selection, full_run_design.design_of(selection)
     except ValueError as error:
         raise Refused("format", str(error)) from error
+
+
+#: The one full-run design offered beside the coherent readout, and its refusal.
+COHERENT_DESIGN_FAMILIES = ("exponent",)
+COHERENT_DESIGN_REFUSAL = "compiled submitted_full_run is not accepted beside the coherent readout"
+
+
+def coherent_design_declared(source: str) -> bool:
+    """Whether the submitted source declares the exponent QFT family beside the coherent readout, by the CI source
+    gate's own recogniser (`policy_source.declared_coherent_design`). Raises `Refused` with the gate's message for a
+    declaration it refuses."""
+    sys.path.insert(0, str(HERE.parent))
+    from scripts.ci.policy_source import declared_coherent_design
+    try:
+        return declared_coherent_design(source)
+    except ValueError as error:
+        raise Refused("format", str(error)) from error
+
+
+def _fallback_split(selection, *, hybrid: bool = False):
+    try:
+        from export_v2 import fallback_overlay
+    except ImportError:
+        return selection, {}
+    return fallback_overlay.split_rotations(selection, hybrid=hybrid)
+
+
+def fallback_rotations(printed: Any, *, hybrid: bool = False) -> tuple:
+    """`(printed without its rotation backends, {family: "fallback"})` for a compiled export (`printed` itself and
+    `{}` when it names none). A refusal of the split (`fallback_overlay.FallbackRefused`) is a `Refused` by name."""
+    if not isinstance(printed, dict) or FULL_RUN_KEY not in printed:
+        return printed, {}
+    try:
+        from export_v2 import fallback_overlay
+    except ImportError:
+        return printed, {}
+    try:
+        return fallback_overlay.strip_document(printed, hybrid=hybrid)
+    except ValueError as error:
+        raise Refused("format", str(error)) from error
+
+
+def coherent_full_run(document: Any) -> bool:
+    """Whether a compiled export is a coherent one (`submitted_readout` "coherent", the coherent schema) that names a
+    full-run selection."""
+    return (isinstance(document, dict) and FULL_RUN_KEY in document and document.get("submitted_readout") == "coherent"
+            and document.get("schema") == "forshor.policy-submission/v1")
+
+
+def check_coherent_full_run_export(document: Any) -> None:
+    """The gate for a full-run selection on a coherent export. It must be the shape ForShor prints for an
+    exponent-only design (`FullRunDesign.coherentBody?`): a `forshor.full-run-selection/v1` object naming a
+    `forshor.design-local/v1` body whose `qft` object holds the `exponent` family and nothing else. Anything else is
+    refused here by name, before it is converted. Raises `Refused`."""
+    selection = document.get(FULL_RUN_KEY) if isinstance(document, dict) else None
+    body = selection.get("design") if isinstance(selection, dict) else None
+    ok = (isinstance(selection, dict) and set(selection) == {"schema", "design"}
+          and selection.get("schema") == "forshor.full-run-selection/v1" and isinstance(body, dict)
+          and set(body) == {"schema", "qft"} and body.get("schema") == "forshor.design-local/v1"
+          and isinstance(body.get("qft"), dict) and set(body["qft"]) == set(COHERENT_DESIGN_FAMILIES))
+    if not ok:
+        raise Refused("format", f"{COHERENT_DESIGN_REFUSAL}: beside the coherent readout the one design offered is the "
+                                f"`exponent` QFT family alone, as ForShor prints it, and the export carries {selection!r}")
+    _qft_choice_of("exponent", body["qft"]["exponent"])
+
+
+def readout_route_gate(document: Any) -> bool:
+    """The export gate of the readout route (`--readout submitted`): the hybrid's keys set aside (they are bound by
+    `bind_comparator`), then -- the exponent family beside the coherent readout -- a coherent export's exponent design checked by `check_coherent_full_run_export` and
+    set aside too, and the measured gate on the rest (which, with no selection left, rules only on the comparator keys).
+    Returns whether the export is a coherent design. Raises `Refused`."""
+    gated = without_comparator(document) if isinstance(document, dict) and COMPARATOR_KEY in document else document
+    coherent = coherent_full_run(gated)
+    if coherent:
+        check_coherent_full_run_export(gated)
+        gated = without_full_run(gated)
+    require_legacy_export(check_measured_full_run_export, gated)
+    return coherent
+
+
+def without_full_run(document: Any) -> Any:
+    """The compiled document without `submitted_full_run`: what the coherent export gates rule on once a coherent
+    exponent design has been checked (`check_coherent_full_run_export`) and bound (`check_full_run_binding`)."""
+    if not isinstance(document, dict):
+        return document
+    return {k: v for k, v in document.items() if k != FULL_RUN_KEY}
 
 
 def require_readout_epoch(model: Dict[str, Any]) -> None:
@@ -620,6 +805,46 @@ def bind_measured_readout(verification: Dict[str, Any], policy, printed: Dict[st
         raise Refused("forshor", str(error)) from error
 
 
+#: The leading sentence of the refusal for a failed ForShor build; Lean's error lines follow it.
+BUILD_FAILED = "ForShor's build of the policy template failed: "
+#: The bound on the refusal when several Lean errors are reported (`lean_build_errors`): below the 1,500 characters a
+#: pull-request comment shows of a reason (`scripts/ci/notify_submitters.js` MAX_REASON_CHARS), with room for the
+#: leading sentence. `scripts/policy_verifier.py` keeps the same bound for such a refusal.
+MULTI_CAUSE_CHARS = 1400
+
+
+def lean_causes(lines: List[str]) -> List[str]:
+    """The Lean error lines that state a cause: every `error:` line except the build's closing `error: build failed`
+    and the secondary `... is not kernel-checked` audit line a refused rule's theorem also produces."""
+    return [line for line in lines if line.startswith("error:") and line.strip() != "error: build failed"
+            and "is not kernel-checked" not in line]
+
+
+def lean_build_errors(text: str) -> str:
+    """What a failed build's refusal reports of the build log `text`.
+
+    The cut has always been the first six lines naming an error, joined, at most 900 characters, and it stays exactly
+    that whenever it shows every cause whole, or there is one cause at most: every single-cause refusal reads byte for
+    byte as before. When several Lean rules refuse (e.g. three `Shor.OptIn` messages and their audit lines),
+    that cut ended inside the third message and would hide a fourth entirely, so then every cause's line is kept, in
+    order, each whole if they fit `MULTI_CAUSE_CHARS` (else each cut to an equal share), followed by as many of the
+    remaining error lines as still fit."""
+    errors = [line for line in text.splitlines() if "error" in line.lower()]          # Lean's own error lines, not the tail of a long build log
+    old = ("\n".join(errors[:6]) or text[-500:])[:900]
+    causes = lean_causes(errors)
+    if len(causes) <= 1 or all(cause in old.split("\n") for cause in causes):
+        return old
+    budget = MULTI_CAUSE_CHARS - len(BUILD_FAILED)
+    if sum(len(c) + 1 for c in causes) - 1 > budget:
+        share = budget // len(causes) - 1
+        return "\n".join(c if len(c) <= share else c[:share - 1] + "…" for c in causes)
+    kept = list(causes)
+    for line in errors:
+        if line not in causes and sum(len(k) + 1 for k in kept) + len(line) <= budget:
+            kept.append(line)
+    return "\n".join(kept)
+
+
 def forshor_build(forshor_tree: Path, template: str, workdir: Path, timeout: int = 7200, kind: str = "pp", *,
                   qualify_readout: bool = False, qualify_primitive: bool = False) -> Dict[str, Any]:
     """The Lean file as ForShor's template (`kind`: `pp` or `ptp`), in a disposable copy of the checkout: ForShor's lexical gate, its build, then the document its
@@ -686,9 +911,7 @@ def _forshor_build(forshor_tree, template, workdir, timeout, kind, qualify_reado
     except subprocess.TimeoutExpired:
         raise Incomplete("timeout", f"ForShor's Lean build reached its {timeout:g}s time limit") from None
     if built.returncode != 0:
-        text = log.read_text()
-        errors = [line for line in text.splitlines() if "error" in line.lower()]          # Lean's own error lines, not the tail of a long build log
-        raise Refused("forshor", "ForShor's build of the policy template failed: " + ("\n".join(errors[:6]) or text[-500:])[:900])
+        raise Refused("forshor", BUILD_FAILED + lean_build_errors(log.read_text()))
     try:
         printed = subprocess.run(["lake", "exe", *exe], cwd=tree, capture_output=True, text=True, timeout=timeout, pass_fds=(lock_fd,))
     except subprocess.TimeoutExpired:
@@ -701,8 +924,9 @@ def _forshor_build(forshor_tree, template, workdir, timeout, kind, qualify_reado
     if qualify_readout:
         # The measured route is the one route a full-run design publishes on: the verifier emits one only here. The
         # hybrid's keys are bound by `bind_comparator`, so the ordinary gate rules on the rest of the document.
-        require_legacy_export(check_measured_full_run_export,
-                              without_comparator(document) if COMPARATOR_KEY in document else document)
+        # The full-board primitive's key is bound separately (`bind_full_board_primitive`); the readout route's
+        # gate (comparator keys and a coherent exponent design set aside) rules on the rest.
+        readout_route_gate(without_primitive(document))
     elif qualify_primitive:
         require_legacy_export(check_no_full_run_export, document)
     return document
@@ -746,7 +970,10 @@ def policy_from_lean(eng, lean_text: str, forshor_tree: Optional[Path], workdir:
     hybrid = comparator_declared(lean_text)
     if hybrid and not qualify_readout:
         raise Refused("format", f"{COMPARATOR_SOURCE_REFUSAL}: {COMPARATOR_NEEDS_SUBMITTED_READOUT}")
-    if not qualify_primitive:
+    # On the readout route (the full board's), `.catalyticB2` in its shipped form is admitted and priced on the
+    # full board; `.adaptiveB3` there is refused by name; everything else keeps the standing refusal.
+    full_primitive = qualify_readout and not qualify_primitive and full_board_primitive_declared(lean_text)
+    if not qualify_primitive and not full_primitive:
         refuse_unqualified_primitive(lean_text)
     if qualify_readout and kind != "pp":
         raise Refused("format", "readout qualification only supports PhaseProduct (asked for at intake)")
@@ -758,7 +985,9 @@ def policy_from_lean(eng, lean_text: str, forshor_tree: Optional[Path], workdir:
                         **({"qualify_readout": True} if qualify_readout else {}),
                         **({"qualify_primitive": True} if qualify_primitive else {}))
     check_comparator_binding(doc, hybrid)
-    if PRIMITIVE_KEY in doc and not qualify_primitive:
+    if full_primitive:
+        check_full_board_primitive_binding(doc, True)
+    elif PRIMITIVE_KEY in doc and not qualify_primitive:
         raise Refused("format", PRIMITIVE_EXPORT_REFUSAL)
     # The route picks the checker, as it already does for readout. A primitive export carries the selector the
     # coherent checker has no opinion on, but it must still name no full-run selection and -- when it names NO
@@ -769,15 +998,17 @@ def policy_from_lean(eng, lean_text: str, forshor_tree: Optional[Path], workdir:
     elif qualify_readout and hybrid:
         # The hybrid: its selection (CT, route, and the design, whose families the comparator overlay prices) is
         # checked by name now, before the mirror runs; the census is bound after it (`bind_comparator`).
-        require_legacy_export(check_measured_full_run_export, without_comparator(doc))
+        readout_route_gate(without_primitive(doc))
         check_full_run_binding(lean_text, doc)
-        compiled_comparator(doc)
+        compiled_comparator(fallback_rotations(doc, hybrid=True)[0])
     elif qualify_readout:
         # A full-run design is admitted on the measured route, bound to this source, and converted now so that a
-        # selection that is not priced is refused by name before the mirror runs.
-        require_legacy_export(check_measured_full_run_export, doc)
+        # selection that is not priced is refused by name before the mirror runs. For the exponent family beside the coherent readout: so is the exponent design on a
+        # coherent export, converted by the coherent converter (`full_run_design.design_of`). For catalyticB2 on the full board: the full-board
+        # primitive's key is set aside (bound by `bind_full_board_primitive`).
+        coherent_design = readout_route_gate(without_primitive(doc))
         check_full_run_binding(lean_text, doc)
-        compiled_full_run(doc, measured=True)
+        compiled_full_run(without_primitive(doc), measured=not coherent_design)
     else:
         require_legacy_export(check_coherent_export, doc)
     bands = doc["bands"]
@@ -920,11 +1151,19 @@ def _verify_submission(policy_doc, lean_policy, summary, login, url, token, tree
         elif selected != "coherent" or printed.get("schema") != "forshor.policy-submission/v1":
             raise Refused("forshor", "missing or mismatched compiled readout selection")
         else:
-            require_coherent_export(without_comparator(printed))
+            # A coherent exponent design was gated and bound by `policy_from_lean`; the coherent gate rules on the rest
+            # (without the full-board primitive's key, bound below).
+            rest = without_comparator(without_primitive(printed))
+            require_coherent_export(without_full_run(rest) if coherent_full_run(rest) else rest)
+    full_primitive = None
+    if qualify_readout and isinstance(printed, dict) and PRIMITIVE_KEY in printed:
+        # catalyticB2 on the full board, bound here; the readout and comparator bindings rule without its key.
+        full_primitive = bind_full_board_primitive(printed, lean_policy)
     comparator = None
     if qualify_readout and isinstance(printed, dict) and COMPARATOR_KEY in printed:
         # The hybrid's census, design and route, bound to this source and this verifier by its overlay.
-        comparator = bind_comparator(P, printed, lean_policy).evidence
+        comparator = bind_comparator(P, fallback_rotations(without_primitive(printed), hybrid=True)[0],
+                                     lean_policy).evidence
     log(f"policy {digest[:12]} ({policy_json['mode']}, {len(policy_json['bands'])} bands): the Lean mirror at exact widths ...")
     envelope = _run_mirror_or_incomplete(run_mirror_fn or run_mirror, policy_json, board, tree, workdir / "evidence",
                                          timeout=mirror_timeout, python=python, stage_timeout=stage_timeout, fast=True)   # `fast`: skip the interpreted report stage, see run_mirror
@@ -953,7 +1192,9 @@ def _verify_submission(policy_doc, lean_policy, summary, login, url, token, tree
     elif printed is not None:
         # A coherent hybrid's record attests the reference `ir` and the bands, as for any coherent document; the hybrid's
         # own keys are bound by `bind_comparator` above, so the record's export gate rules on the document without them.
-        forshor = forshor_record(eng, P, without_comparator(printed) if comparator is not None else printed,
+        bare = without_primitive(printed) if full_primitive is not None else printed
+        recorded = without_comparator(bare) if comparator is not None else bare
+        forshor = forshor_record(eng, P, without_full_run(recorded) if coherent_full_run(recorded) else recorded,
                                  VERIFIER_PIN if qualify_readout else model["forshor"]["pin"])
         log("  ForShor policy-verified")
     elif forshor_tree and P.mode == eng.tables.PAIR and max(b.table.k for b in P.bands) <= MAX_FORSHOR_K:
@@ -973,6 +1214,15 @@ def _verify_submission(policy_doc, lean_policy, summary, login, url, token, tree
         out["localReadoutQualification"] = {"mode": selected, "evidence": readout}
     if comparator is not None:
         out["localComparatorQualification"] = {"comparator": COMPARATOR_LABEL, "evidence": comparator}
+    if full_primitive is not None:
+        out["localFullBoardPrimitiveQualification"] = full_primitive
+    if qualify_readout and (rotations := fallback_rotations(printed, hybrid=comparator is not None)[1]):
+        # The selection's rotation-fallback families, admitted and named. The price is an expected T count
+        # (`export_v2.fallback_overlay`), published as one.
+        from export_v2 import fallback_overlay
+        out["localFallbackQualification"] = {"families": rotations, "pricingRule": fallback_overlay.RULE,
+                                             "ruleSha256": fallback_overlay.rule_fingerprint(), "publishable": True,
+                                             "tKind": "expected"}
     if qualify_primitive:
         # `primitive` is the DEFAULT name when the export named no selector, so the receipt states the default
         # explicitly rather than leaving a reader to infer it from an absent key.
@@ -1032,7 +1282,7 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
     exactly as before.
 
     `archive_write` is called with the verification AND the result kind this run established -- `readout`, `primitive`
-    and `design`, `archive_policy.KIND_DEFAULT`'s three axes. It is keyword-only for everything after the
+    and `design`, and `comparator` for a hybrid only: `archive_policy.KIND_DEFAULT`'s axes. It is keyword-only for everything after the
     verification, so an axis the archive gains later arrives here as a new keyword and not as a positional shift."""
     from export_v2 import engine, epoch, receipt_origin, request
     from export_v2.canon import policy_digest
@@ -1085,25 +1335,45 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
     # because it never publishes at all.
     if "localPrimitiveQualification" in v or (isinstance(printed, dict) and PRIMITIVE_KEY in printed):
         raise Refused("format", "primitive qualification is local only; publishing is not enabled")
-    if "localComparatorQualification" in v or (isinstance(printed, dict) and any(k in printed for k in HYBRID_EXPORT_KEYS)):
-        # the comparator change lifted the hybrid's refusal on the VERIFIER route: it is built, bound and priced there
-        # (`localComparatorQualification`, `export_v2.comparator_overlay.price_run`). Publication is a separate step and
-        # stays closed, by name, until the published contract has a hybrid panel and the request carries one.
-        raise Refused("format", COMPARATOR_PUBLICATION_REFUSAL)
+    # A rotation-fallback selection is published, as an expected T (`request` splits it off and prices it
+    # at DESIGN_DELTA as `fullRun.expected`). What the split cannot name is refused here, by name, before anything is priced.
+    fallback_rotations(printed, hybrid=isinstance(printed, dict) and COMPARATOR_KEY in printed)
+    hybrid = "localComparatorQualification" in v or (isinstance(printed, dict) and any(k in printed for k in HYBRID_EXPORT_KEYS))
+    if hybrid:
+        # The hybrid's refusal is lifted on the VERIFIER route and here: a hybrid qualified by the readout route
+        # is published as `fullRun.hybrid` at all four deltas with `archive.comparator`. A hybrid design is priced at
+        # 1e-2 and its design-free price at the other three, as a reference design is (`request.build_hybrid_request`).
+        qualification = v.get("localComparatorQualification")
+        if not isinstance(qualification, dict) or qualification.get("comparator") != COMPARATOR_LABEL \
+                or not isinstance(qualification.get("evidence"), dict):
+            raise Refused("format", f"{COMPARATOR_PUBLICATION_REFUSAL}: {COMPARATOR_RECEIPT_UNQUALIFIED}")
+    # The ordinary export gates rule on the document without the hybrid's keys and its design (both bound below by
+    # `bind_comparator`; the design is the hybrid's, never converted as a reference design), as on the verifier route;
+    # every other document is gated exactly as before.
+    gated = request.hybrid_gated(printed) if hybrid and isinstance(printed, dict) else printed
     if measured:
         # The measured route's own document gate, then the fail-closed conversion (by name).
-        require_legacy_export(check_measured_full_run_export, printed)
-    selection, design = compiled_full_run(printed, measured=True) if measured else (None, None)
+        require_legacy_export(check_measured_full_run_export, gated)
+    # A coherent reference export naming the exponent design (`check_coherent_full_run_export`), converted by the
+    # coherent converter and priced on the coherent run by `qft_overlay` (`pricing.price_views`, `design=` at
+    # DESIGN_DELTA). A hybrid's design (the exponent family beside the coherent readout included) is the hybrid's own,
+    # bound by `bind_comparator` and priced by the comparator overlay, never converted here.
+    coherent_design = not measured and not hybrid and coherent_full_run(printed)
+    if coherent_design:
+        check_coherent_full_run_export(printed)
+        gated = without_full_run(printed)
+    selection, design = compiled_full_run(gated, measured=True) if measured else (
+        compiled_full_run(printed) if coherent_design else (None, None))
     if isinstance(printed, dict):
         # The route picks the checker, as `policy_from_lean` already does at the compile step: a measured export
         # carries the readout loop the coherent checker exists to refuse, and its full-run selection is ruled on by
         # the measured gate and `compiled_full_run` above.
         if not measured:
-            require_coherent_export(printed)
+            require_coherent_export(gated)
         elif selection is None:
             # No selection converted. With no key this passes; with a key and no converter in this checkout, the
             # standing refusal names it -- a selection is never priced as the readout-only default.
-            require_legacy_export(check_no_full_run_export, printed)
+            require_legacy_export(check_no_full_run_export, gated)
     if isinstance(v.get("leanSource"), str):
         # The receipt's two source fields must agree before the gates below are trusted: they rule on `leanSource`, while
         # `archive_policy.archive_policy` compares BOTH fields against the file at the pull request's head commit. If they
@@ -1121,6 +1391,13 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
             # The selection must be the one this source declares (an inconsistent receipt is refused here,
             # by name, before anything is priced or archived).
             check_full_run_binding(v["leanSource"], printed)
+        elif coherent_design or (hybrid and coherent_full_run(printed)):
+            # The exponent design (on the reference multiplier or the hybrid) must be the one this source declares,
+            # beside the coherent readout.
+            check_full_run_binding(v["leanSource"], printed)
+            if not coherent_design_declared(v["leanSource"]):
+                raise Refused("format", f"{FULL_RUN_BINDING_REFUSAL}: the export names a coherent exponent design and the "
+                                        "file does not declare one beside the coherent readout")
         else:
             try:
                 if check_legacy_full_run_source(v["leanSource"]):
@@ -1173,6 +1450,20 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
     if measured:
         require_readout_epoch(model)                            # before the binding, for the same reason as in verify
     readout = bind_measured_readout(v, P, printed, stored=not qualified_in_run) if measured else None
+    comparator = None
+    if hybrid:
+        # The receipt's hybrid evidence is never the proof: it must equal what the overlay re-derives here from the
+        # compiled export and the submitted source (as the readout's is), and a hybrid row is new, so its readout names
+        # the current pair.
+        from export_v2 import readout_pins
+        if not isinstance(v.get("leanSource"), str):
+            raise Refused("format", f"{COMPARATOR_PUBLICATION_REFUSAL}: a hybrid result needs the submitted Lean source")
+        bound = bind_comparator(P, fallback_rotations(printed, hybrid=True)[0], v["leanSource"])
+        if bound is None or json.loads(json.dumps(bound.evidence)) != v["localComparatorQualification"]["evidence"]:
+            raise Refused("forshor", f"{COMPARATOR_PUBLICATION_REFUSAL}: {COMPARATOR_RECEIPT_MISMATCH}")
+        if readout is not None and (readout_pins.is_recorded(readout) or readout != bound.evidence.get("readout")):
+            raise Refused("forshor", f"{COMPARATOR_PUBLICATION_REFUSAL}: {request.HYBRID_NEEDS_CURRENT_READOUT}")
+        comparator = json.loads(json.dumps(bound.evidence["selection"]))
     forshor = None
     if readout is not None:
         # A measured proof claims no coherent IR agreement: `forshor_record` prices the document's own IR against the
@@ -1180,7 +1471,9 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
         # that carries both.
         log("  verified the compiled readout and checked its reference arithmetic census")
     elif printed is not None and not str(printed.get("schema", "")).startswith("forshor.ptp-"):
-        forshor = forshor_record(eng, P, printed, model["forshor"]["pin"])
+        # A coherent hybrid's record attests the reference `ir` and the bands, as on the verifier route (and a coherent
+        # reference design's, the exponent family beside the coherent readout, on the document without its key).
+        forshor = forshor_record(eng, P, gated, model["forshor"]["pin"])
     elif printed is not None:
         # threshold, k and the table itself, band by band (as `forshor_record` does for PhaseProduct): two tables of one k are told apart
         if [(b.threshold, b.table.k, b.table.digest) for b in policy_from_ptp_document(eng, printed).bands] != [(b.threshold, b.table.k, b.table.digest) for b in P.bands]:
@@ -1202,6 +1495,15 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
         # step reported it: the request must then carry only the boards the archive entry claims (`archive_policy`).
         # None is every ordinary submission, and `_build_request` then builds exactly what it always built.
         accepted = [head_sha, primitive_from] if primitive_from else [head_sha]
+        if comparator is not None:
+            from export_v2.comparator_overlay import VERIFIER_PIN as COMPARATOR_PIN
+            # The hybrid pricer re-binds the comparator (and, measured, the readout) itself, as the measured one does.
+            return request.build_hybrid_request(policy_json, compiled=printed, verifier_pin=COMPARATOR_PIN,
+                                                lean_source=v["leanSource"].encode("utf-8"), model=model, store=store,
+                                                head_sha=head_sha, pull_number=pull, github_login=login, run_id=run_id,
+                                                submitted_at=submitted_at, evaluated_at=submitted_at, archive_commit=archive,
+                                                accepted_ids=accepted, number=0, evaluation_key=evaluation_key,
+                                                base_generation="", forshor=forshor, primitive_from=primitive_from, log=log)
         if readout is not None:
             from export_v2.readout_overlay import VERIFIER_PIN
             # The measured pricer re-binds the evidence and re-converts the compiled selection itself, so the design
@@ -1217,7 +1519,9 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
                                                   base_generation="", primitive_from=primitive_from, log=log)
         return request.build_request(policy_json, model=model, store=store, head_sha=head_sha, pull_number=pull, github_login=login, run_id=run_id,
                                      submitted_at=submitted_at, evaluated_at=submitted_at, archive_commit=archive, accepted_ids=accepted, number=0,
-                                     evaluation_key=evaluation_key, base_generation="", forshor=forshor, primitive_from=primitive_from, log=log)
+                                     evaluation_key=evaluation_key, base_generation="", forshor=forshor, primitive_from=primitive_from, log=log,
+                                     # Only a coherent exponent design passes a selection, so every other call is unchanged
+                                     **({"full_run": selection} if coherent_design else {}))
 
     sent: Dict[str, Any] = {}
 
@@ -1258,7 +1562,8 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
         price_with = price
         template = price_with()
         price = lambda: template                                # noqa: E731
-        archived = archive_write(v, readout="semiclassical" if measured else "coherent", primitive=None, design=design)
+        archived = archive_write(v, readout="semiclassical" if measured else "coherent", primitive=None, design=design,
+                                 **({"comparator": comparator} if comparator is not None else {}))
         # The archive entry says which boards this submission occupies: your own earlier copy priced the other way keeps
         # the boards both results price alike, so this one is a variant of it and enters the full board alone. The
         # request is priced again with that earlier entry named (`primitiveFrom`) so it carries the same boards; only a
@@ -1403,7 +1708,7 @@ def _run_args(a, ap, verification_path):
     archive_view = (lambda: __import__("publish_v2")._archive_view(a.archive)) if a.archive else None
     archive_write = None
     if a.archive and a.publish_from is not None:
-        def archive_write(v, *, readout="coherent", primitive=None, design=None):
+        def archive_write(v, *, readout="coherent", primitive=None, design=None, comparator=None):
             # The result kind is the CALLER's: `publish_verification` is the only thing that has checked the compiled
             # document, so it says which result is being archived and this closure only carries it through. The
             # defaults are `archive_policy`'s own (`KIND_DEFAULT`), so a caller that names no axis still writes the
@@ -1418,7 +1723,8 @@ def _run_args(a, ap, verification_path):
             __import__("publish_v2").reject_retired(state, a.head_sha)
             published = set(state.get("submissionIds", []))   # the heads the publisher has actually published
             return ap_.archive_policy(a.archive, v, login=a.login, pull=a.pull, head_sha=a.head_sha, run_id=a.run_id, source=source, summary=summary, token=token_gh,
-                                      published_ids=published, readout=readout, primitive=primitive, design=design)
+                                      published_ids=published, readout=readout, primitive=primitive, design=design,
+                                      **({"comparator": comparator} if comparator is not None else {}))
     try:
         if a.publish_from is not None:
             # The trusted workflow supplies the origin; the receipt never does. `trusted_origin` reads GH_TOKEN only

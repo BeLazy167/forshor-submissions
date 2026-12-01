@@ -55,14 +55,21 @@ naming the cause: a form off the shipped ones (or a cutoff or route without the 
 it); or a bare mention (delete it). The hybrid takes the readout route's build (`--qualify-readout`,
 `--balanced --readout submitted`). Hosted intake repeats the gate (`comparator_declared`), requires the compiled
 selection to be the one the file declares (`check_comparator_binding`), binds it through the overlay
-(`bind_comparator`, receipt key `localComparatorQualification`) and refuses to publish it, by name, until the
-published contract has a hybrid panel. Lean decides the combinations at build time (`Shor.OptIn` in ForShor's
+(`bind_comparator`, receipt key `localComparatorQualification`). The publisher re-binds it, requires the receipt's
+evidence to be the re-derived one, and publishes it on the full board at all four deltas (`fullRun.hybrid`), ranked on
+its own T and qubits, with the selection as the request's `archive.comparator` and the archive entry's `comparator` axis.
+A hybrid design (a `data`, `work` or `comparator` family, and with a catalytic comparator a route B-Y/B-ext/B-pp) is
+priced at 1e-2 only, as a reference full-run design is: the other three deltas carry the design-free price of the same
+selection (route A, the same cuts). A design that is all ross_selinger/exact collapses and is priced as it is at every
+delta. Lean decides the combinations at build time (`Shor.OptIn` in ForShor's
 `Submission/PolicyCheck.lean`). The gate's behaviour on every earlier source is pinned by
 `scripts/ci/source_gate_surface.py` (`PRE_COMPARATOR_DIGEST`, `PRE_E10_DIGEST`).
 
 Measured readout evidence carries the verifier pin and the readout rule's sha256. Evidence archived under the pin before
 the comparator change (3a2b878, `892db5df…`) stays valid as stored evidence only (`export_v2/readout_pins.py`,
-`recorded-readout-evidence-v1`); every new verification names the current pin.
+`recorded-readout-evidence-v1`); every new verification names the current pin. The archived evidence is a
+closed list read from `submission-results` at `RECORDED_SNAPSHOT`; a receipt archived under the earlier pin after that
+snapshot is refused until it is appended.
 
 A source refusal updates the trusted preflight result, so the PR receives a
 rejection with its reason and no Lean compilation or Google publication occurs.

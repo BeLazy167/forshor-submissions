@@ -31,7 +31,9 @@ Then the design (QFT families) and the approximate CT patch the same census, and
   b_CT = R * sum over cut work/data rows perRound * ctBound(w, t)  ctBound = min 2 (44/7 ctTail), operator norm (operator-norm unit);
                                                                    both cuts (approxCTWith_qftErrorOn, aqftSlot_qftErrorOn)
   b_cmp = R * cmpAllowance = R (4 ctBound(d+2,tW) + 2 ctBound(d+1,tD) + 4 ctBound(d+1,tA) + 2*0 + 2 ctBound(w-v,tL))
-                                                                   the cut comparator members; the a = -M member 0
+                                                                   the cut comparator members; the a = -M member 0;
+                                                                   flag-carry Step 3: 2 ctBound(d+2,tW) for the wide
+                                                                   term (`cmpAllowanceFlag`): b_cmp is read off the rows
   claimed = sum of the families' max_error (family TOTALS) + b_CT + b_cmp
   prep = min(pool / 10, (pool - claimed) / 2) iff a catalyst exists
   rest = pool - claimed - prep > 0, eps = rest / R' (rounded down), T = TBase' + R' ts_per_rotation_eps(eps) + prep_T(b)
@@ -42,11 +44,15 @@ QFT FAMILIES ON THE HYBRID (by SLOT, never by width: hazard H4)
 -----------------------------------------------------------------------------------------------------
   work        qft1, qft5            2 calls per round at w
   data        qft2                  2 calls per round at d + 1
-  comparator  cmpWide, cmpCarry, cmpAccum, cmpLow   (4, 2, 4, 2 per round at d + 2, d + 1, d + 1, w - v)
+  comparator  cmpWide, cmpCarry, cmpAccum, cmpLow   (4, 2, 4, 2 per round at d + 2, d + 1, d + 1, w - v; cmpWide 2 under
+              the flag-carry Step 3, the flag-carry Step 3, `submitted_hybrid_step3`)
   cmpScaled   cmpLowM, the a = -M member (2 per round at w - v); exact only
 
-`scratch` is refused for every value before any collapse; `exponent` as under the readout rule; designs are offered
-beside the semiclassical readout only. ross_selinger/exact is "untouched" (A0). Rule R-S: a family is truncated iff
+`scratch` is refused for every value before any collapse; `exponent` as under the readout rule beside the measured
+readout (`R:exponent-measured`). Designs are offered beside the semiclassical readout, except the `exponent` family alone,
+which is offered beside the coherent readout: the coherent hybrid keeps the reference exponent IQFT (one call, width
+xW), and that one site is substituted exactly as `qft_overlay` substitutes it on the reference run (band or merged
+additions, its allowance in the same pool, its workspace on the exponent term of the timeline). ross_selinger/exact is "untouched" (A0). Rule R-S: a family is truncated iff
 ctBound(width, t) > 0 for one of its rows; an approximate or catalytic choice on a truncated family is refused, across
 families it is priced (one census, one pool). An approximate QftChoice on the comparator family is refused
 (`R:cmp-approx-inside`: it would approximate the a = -M member); its a = 1 members are cut through the approximate CT
@@ -414,8 +420,10 @@ def check_design(design, readout: str, bound: hc.Bound, scaled_route: Optional[s
                 readout_qft_overlay.check_design_under_readout({"exponent": design["exponent"]})
             except qft_overlay.QftOverlayRefused as error:
                 refuse("R:exponent-measured", str(error))
-        refuse("R:semiclassical", "a full-run design is offered beside the semiclassical readout only")
-    named = {k: v for k, v in design.items() if v is not None}
+        need(all(v is None for k, v in design.items() if k != "exponent"), "R:semiclassical",
+             "a full-run design is offered beside the semiclassical readout only; beside the coherent readout the exponent "
+             "QFT family alone is offered")
+    named = {k: v for k, v in design.items() if v is not None and k != "exponent"}
     if named and readout != "measured":
         refuse("R:semiclassical", "a full-run design is offered beside the semiclassical readout only")
     rest = {k: v for k, v in design.items() if k != "comparator"}
@@ -465,9 +473,12 @@ def _delta(delta) -> Tuple[str, Fraction]:
     return keys[0], Fraction(keys[0])
 
 
-def _apply_design(lp, bound, costs, admitted, negate) -> Dict[str, Any]:
+def _apply_design(lp, bound, costs, admitted, negate, iqft=None) -> Dict[str, Any]:
     """The design's census patch. Returns base/rotation deltas, family entries, error bounds, catalyst width and the
-    per-slot workspace replacing each designed slot's timeline term."""
+    per-slot workspace replacing each designed slot's timeline term.
+
+    `iqft` is the coherent run's exponent IQFT `(T_base, rotations)` (one call at width xW; None on the measured run, which
+    has none): the `exponent` family's one member, slot `exponent`, priced as every other member is."""
     fa = _fa()
     R = bound.rounds
     by_slot = {}
@@ -476,8 +487,15 @@ def _apply_design(lp, bound, costs, admitted, negate) -> Dict[str, Any]:
     d_base = d_rot = 0
     families, bounds, workspace, b_needed, claimed = {}, {}, {}, 0, Fraction(0)
     for family, (backend, target, max_error) in sorted(admitted["plan"].items()):
-        rows = [r for r in costs["rows"] if r["slot"] in hc.QFT_FAMILY_SLOTS[family]]
-        calls = R * sum(r["perRound"] for r in rows)
+        if family == "exponent":
+            need(iqft is not None and bound.readout == "coherent", "R:exponent-measured",
+                 "the exponent QFT family names the coherent run's exponent IQFT, which the measured readout removes")
+            # One call per run (not per round): perRound 1 and R = 1 below make count = calls = 1.
+            rows = [{"slot": "exponent", "xw": bound.xW, "perRound": 1, "TBase": int(iqft[0]), "rotations": int(iqft[1])}]
+        else:
+            rows = [r for r in costs["rows"] if r["slot"] in hc.QFT_FAMILY_SLOTS[family]]
+        per = 1 if family == "exponent" else R
+        calls = per * sum(r["perRound"] for r in rows)
         allowance = qft_overlay.allowance_of(family, max_error) if target == "approximate" else Fraction(0)
         widths = sorted({int(r["xw"]) for r in rows})
         entry = {"backend": backend, "target": target, "maxError": max_error, "allowance": str(allowance),
@@ -486,7 +504,7 @@ def _apply_design(lp, bound, costs, admitted, negate) -> Dict[str, Any]:
         if target == "approximate":
             need(len(widths) == 1, "R:qft-design", f"family {family!r} has members of widths {widths}")
         for r in rows:
-            w, count = int(r["xw"]), R * r["perRound"]
+            w, count = int(r["xw"]), per * r["perRound"]
             depth = qft_overlay.band_depth(w, calls, allowance)
             k = depth - 1
             need(k >= 1, "R:qft-design", f"QFT family {family!r}: max_error {max_error!r} admits a band of depth {depth}")
@@ -622,7 +640,8 @@ def project(policy, coherent, bound: hc.Bound, *, design=None, scaled_route=None
                                                                                  "exponent IQFT")
         base, rotations = int(iq.base) + R * costs["TBase"], int(iq.rot) + R * costs["rotations"]
 
-    patch = _apply_design(lp, bound, costs, admitted, negate)
+    patch = _apply_design(lp, bound, costs, admitted, negate,
+                          iqft=None if bound.readout == "measured" else (int(iq.base), int(iq.rot)))
     base += patch["dBase"]
     rotations += patch["dRot"]
     need(base >= 0 and rotations >= 1, "R:hybrid-census", f"invalid census ({base}, {rotations})")
@@ -649,13 +668,23 @@ def project(policy, coherent, bound: hc.Bound, *, design=None, scaled_route=None
     terms = dict(bound.terms)
     peak_extra = bound.peak_extra
     excess = 0
+    # The sequential sites the designed workspace is compared against. On the coherent run the exponent IQFT is one of
+    # them (`exponentQftPeak`, part of `peakExtra`), so its term is included there: beside the coherent readout the only
+    # designed family is `exponent`, and the excess is then measured from the coherent run's own peak extra.
+    sites = dict(terms)
+    if bound.readout == "coherent":
+        sites["exponent"] = int(bound.exponent_qft_peak)
     if patch["workspace"]:
-        excess = qft_overlay.site_excess(terms, max(terms.values()), patch["workspace"],
+        excess = qft_overlay.site_excess(sites, max(sites.values()), patch["workspace"],
                                          lambda c, m: need(c, "R:qubits", m))
     b_q = catalyst["b"] if catalyst else 0
     qubits = bound.base + peak_extra + excess + b_q
     new_terms = dict(terms)
+    designed_exponent = None
     for slot, ws in patch["workspace"].items():
+        if slot == "exponent":
+            designed_exponent = max(sites[slot], 1) if ws is None else ws
+            continue
         new_terms[slot] = max(terms[slot], 1) if ws is None else ws
     layout = {"registers": dict(bound.static["registers"]), "total": bound.static["total"] + b_q + excess,
               "staticTotal": bound.static["total"], "rule": bound.static["rule"]}
@@ -669,7 +698,8 @@ def project(policy, coherent, bound: hc.Bound, *, design=None, scaled_route=None
                  "gradientT": costs["gradientT"], "gradientRotations": costs["gradientRotations"]},
         "census": costs["rows"], "ops": bound.ops, "provider": bound.provider, "approxCT": bound.cutoffs.to_json(),
         "timeline": {"base": bound.base, "terms": terms, "designedTerms": new_terms, "peakExtra": peak_extra,
-                     "exponentQftPeak": bound.exponent_qft_peak},
+                     "exponentQftPeak": bound.exponent_qft_peak,
+                     **({"designedExponentQftPeak": designed_exponent} if designed_exponent is not None else {})},
         "qubits": qubits, "workspaceQubits": excess, "catalystQubits": b_q, "layout": layout,
         "families": patch["families"], "nativeMembers": admitted["nativeMembers"], "verdict": admitted["verdict"],
         "scaledRoute": admitted["scaledRoute"], "design": design,
@@ -682,6 +712,8 @@ def project(policy, coherent, bound: hc.Bound, *, design=None, scaled_route=None
                               "total": str(ledger_total)}},
         "censusTrust": CENSUS_TRUST, "evidence": bound.evidence,
     }
+    if bound.step3 != hc.DEFAULT_STEP3:          # Absent for the hybrid as built, so its output is unchanged
+        out["step3"] = bound.step3
     if bound.readout == "measured":
         out.update(rounds=R, iqftTBase=int(iq.base), iqftRotations=int(iq.rot), feedForwardRotations=R - 1,
                    readoutTBase=measured["TBase"] if measured else None)
@@ -694,7 +726,8 @@ def project(policy, coherent, bound: hc.Bound, *, design=None, scaled_route=None
 def applies(document) -> bool:
     """Whether a compiled export selects the hybrid. Absent selection = the default (`.scratch` stamps nothing, so an
     explicit `.scratch` export is byte-identical to omission): the overlay is not entered. Anything else is refused."""
-    present = [k for k in (hc.COMPARATOR_KEY, hc.APPROX_CT_KEY, hc.SCALED_ROUTE_KEY, "hybrid") if k in document]
+    present = [k for k in (hc.COMPARATOR_KEY, hc.APPROX_CT_KEY, hc.SCALED_ROUTE_KEY, hc.STEP3_KEY, "hybrid")
+               if k in document]
     if not present:
         return False
     need(document.get(hc.COMPARATOR_KEY) == hc.COMPARATOR and "hybrid" in document, "R:hybrid-comparator",

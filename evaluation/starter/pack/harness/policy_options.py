@@ -6,6 +6,7 @@ DESIGN_KEYS = {"readout", "submittedDesign", "submitted_design", "submitted_read
                "submittedComparator", "submitted_comparator",
                "submittedHybridApproxCT", "submitted_hybrid_approx_ct",
                "submittedScaledCatalyticRoute", "submitted_scaled_catalytic_route",
+               "submittedHybridStep3", "submitted_hybrid_step3",
                "phase_product", "synthesis", "synthesis_backend"}
 
 
@@ -23,7 +24,8 @@ FULL_RUN_SELECTION_SCHEMA = "forshor.full-run-selection/v1"
 
 #: The top-level keys a compiled export declares the comparator selection in. The defaults (`.scratch`, exact CT, route A)
 #: stamp none of them, so a document without them is the default on every route.
-COMPARATOR_KEYS = ("submitted_comparator", "submitted_hybrid_approx_ct", "submitted_scaled_catalytic_route")
+COMPARATOR_KEYS = ("submitted_comparator", "submitted_hybrid_approx_ct", "submitted_scaled_catalytic_route",
+                   "submitted_hybrid_step3")
 #: The leading sentence every export gate below raises for a comparator selection. These gates price the scratch
 #: comparator only; the HRS-PP-hybrid is bound and priced by the hosted intake's comparator overlay
 #: (`evaluation/export_v2/comparator_overlay.py`), which hands these gates the document without the hybrid's keys.

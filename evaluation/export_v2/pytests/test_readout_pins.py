@@ -1,9 +1,10 @@
 """The back-compatible readout pin rule (`export_v2/readout_pins.py`, `recorded-readout-evidence-v1`).
 
-Fixture: one measured receipt as archived on `origin/submission-results` 9904f4a
-(`results/policy-submissions/7ad16dbe4eaf.../verification.json` and its `Policy.lean`, gzip -9n), verified at the
-earlier pin (verifierPin 3a2b878, ruleSha256 892db5df) with a full-run design. Both ways: the archived receipt is
-admitted as stored evidence and prices exactly as the earlier publisher priced it; a new verification naming the old
+Fixtures: measured receipts as archived on `origin/submission-results` (`results/policy-submissions/<head>/
+verification.json` and its `Policy.lean`, gzip -9n), all verified at the earlier pin (verifierPin 3a2b878, ruleSha256
+892db5df): 7ad16dbe4eaf (9904f4a, full-run design), and two archived after it, up to `RECORDED_SNAPSHOT` 86b6457:
+0e578e269f75 (PR #181, full-run design) and 5e80c115160c (PR #170, no full-run design). Both ways: an archived receipt
+is admitted as stored evidence and prices exactly as the earlier publisher priced it; a new verification naming the old
 pair, an unknown pair, and evidence never archived are refused. Each test names the production change that fails it.
 
     python -m pytest export_v2/pytests/test_readout_pins.py -q --runslow     (from evaluation/)
@@ -26,11 +27,40 @@ from export_v2.canon import canonical_json  # noqa: E402
 DATA = Path(__file__).parent / "data"
 HEAD = "7ad16dbe4eaf2a4751d40aa2a966631e727812ba"
 OLD = ("3a2b878c7e6194e182e10ad9bc06dec90e027a06", "892db5df3fba435e93509499862f804dc95d65faaa21aace116775f735f70903")
-NEW = ("93d65625eb8be3549ab759137bfff0dd06b34583", "d8e0f990c5d0ec32123874eb4b8acacdb28abf0b5b70986d79b23d797c936531")
+NEW = ("96a6058bfa6a26003b484bbdbb069c27fe761960", "f6e293a2778aab22eb61878397f26b2d46f9a4e791791d3ed8f6d15f01135f94")
 #: canonical sha256 of `request["priced"]` (rows and panels, every board and delta) for this receipt, as the earlier
 #: publisher (forshor-submissions 471ba21 at ForShor 3a2b878) priced it offline (
 #: recorded-priced/7ad16dbe4eaf.json`, Q2): the archived receipt must still price to exactly these bytes.
 PRE_E10_PRICED_SHA256 = "26da4de9bc1af2618697cc4e5e80a1a4af03f384062f279c7d3ab1359d3d727b"
+#: The ledger as first read at 9904f4a (8 objects): the receipts below were archived after it and are refused by it.
+R2_LEDGER_9904F4A = frozenset({
+    "45d5d241b8e3d8f207fde310b34b3b2d6eb538056e6f605864cd506417096568", "5fcea3e451e737ec9e8eda0bcd6dca1195fe6378f0c3471ef67700806da21910",
+    "758da98d81c35c7d37bf3213d50a6cfad97d1a5692edc9838a9f040607656719", "8af52c0b89355c391be21b9c147200fc0783645627100ad086845ab1f7acd3e6",
+    "9aacec34df8f855fcc16ed48c1ee282abf440c2f828546135507ff04ed86d6e8", "b4bdc9fcf2536d806f14a63d0b1225d91d763088b37fe5a155aa50c9cd5a7be8",
+    "c83c056a9195fbb262ea687c4c1a8f067ec4118585e5f894852390e26e631a1f", "d75e19ad0adbdd0952186a2995e957b1c01ef4f88d5042462d4a801d209db8e8",
+})
+#: Receipts archived after 9904f4a (up to 86b6457): head, pull, full-run design, and the canonical sha256 of
+#: `request["priced"]` as the earlier publisher (forshor-submissions 1e629e7, pin 3a2b878) priced it offline
+#: (one file per receipt, `<head12>.json`).
+LATER = {
+    "0e578e269f75": ("0e578e269f7594dcc78b9040aa4e1ba793e2557c", 181, True,
+                     "e0b57e466fb80eaae52a06f04796b8f78cd59b61ad0f59052361c9a653c82753"),
+    "5e80c115160c": ("5e80c115160cd03f2b0eba7ea2efa1a4972ee292", 170, False,
+                     "e5906f0ac235f6fc58a25c4d492d4c82682440d18bd6bc9de2b8a39fe19e4d22"),
+}
+
+
+def load_archived(head12):
+    v = json.loads(gzip.decompress((DATA / f"archived_measured_{head12}.verification.json.gz").read_bytes()))
+    lean = gzip.decompress((DATA / f"archived_measured_{head12}.Policy.lean.gz").read_bytes())
+    assert hashlib.sha256(lean).hexdigest() == v["leanSha256"]
+    v["leanSource"] = lean.decode("utf-8")              # the archive strips it (`archive_policy.py`); restored by digest
+    return v, engine.load().tables.Policy.from_json(intake_v2.normalise(v["policy"]))
+
+
+@pytest.fixture(scope="module", params=sorted(LATER))
+def later(request):
+    return (request.param, *load_archived(request.param))
 
 
 @pytest.fixture(scope="module")
@@ -51,7 +81,14 @@ def test_the_two_pairs():
     # Fails if the current pin or readout rule moves without this literal, or the recorded pair is edited.
     assert readout_pins.current_pair() == NEW
     assert set(readout_pins.RECORDED_READOUT_PAIRS) == {OLD}
-    assert len(readout_pins.RECORDED_READOUT_EVIDENCE) == 8
+
+
+def test_the_ledger_is_the_snapshot():
+    # Fails if an object is dropped from (or a block is added to) the ledger without moving the snapshot it was read
+    # from: 21 measured receipts at 86b6457, 20 distinct evidence objects (8 at 9904f4a + 12 after it).
+    assert readout_pins.RECORDED_SNAPSHOT == "86b6457a6274ba67531492d9780055baab93140c"
+    assert len(readout_pins.RECORDED_READOUT_EVIDENCE) == 20
+    assert R2_LEDGER_9904F4A < readout_pins.RECORDED_READOUT_EVIDENCE
 
 
 def test_the_archived_receipt_names_the_old_pair_and_is_a_recorded_evidence(archived):
@@ -146,3 +183,74 @@ def test_the_archived_receipt_prices_byte_identically_to_the_pre_e10_publisher(a
     full = [p for p in priced if p["board"] == "full" and p["delta"] == "1e-2"][0]["panel"]
     assert full["fullRun"]["readoutQft"]["componentRules"]["readout"] == OLD[1]
     assert readout_pins.pair_of(full["verification"]["readout"]) == OLD
+
+
+# Receipts archived after the first snapshot (9904f4a .. RECORDED_SNAPSHOT 86b6457).
+
+def test_a_later_receipt_names_the_old_pair_and_is_a_recorded_evidence(later):
+    # Fails if a receipt archived between 9904f4a and 86b6457 is missing from the ledger.
+    head12, v, _ = later
+    evidence = v["localReadoutQualification"]["evidence"]
+    assert readout_pins.pair_of(evidence) == OLD
+    assert readout_pins.evidence_sha256(evidence) in readout_pins.RECORDED_READOUT_EVIDENCE
+    assert readout_pins.evidence_sha256(evidence) not in R2_LEDGER_9904F4A
+
+
+def test_a_later_receipt_is_admitted_as_stored_evidence(later):
+    # Fails if the publisher refuses a receipt archived at the old pin after 9904f4a, or rewrites its pair.
+    head12, v, policy = later
+    readout = intake_v2.bind_measured_readout(v, policy, v["printed"], stored=True)
+    assert readout == v["localReadoutQualification"]["evidence"]
+    assert readout_pins.pair_of(readout) == OLD
+
+
+def test_a_later_receipt_offered_as_a_new_verification_is_refused(later):
+    # Fails if extending the ledger let a verification made in this run name the old pair (condition 2).
+    head12, v, policy = later
+    with pytest.raises(intake_v2.Refused) as caught:
+        intake_v2.bind_measured_readout(v, policy, v["printed"], stored=False)
+    assert (caught.value.stage, caught.value.reason) == ("forshor", readout_pins.RECORDED_ONLY)
+
+
+def test_a_later_receipt_was_refused_by_the_9904f4a_ledger(later, monkeypatch):
+    # The ledger extension, pinned: with the first ledger the same stored receipt is refused, so the extension is what admits it.
+    head12, v, policy = later
+    monkeypatch.setattr(readout_pins, "RECORDED_READOUT_EVIDENCE", R2_LEDGER_9904F4A)
+    with pytest.raises(intake_v2.Refused) as caught:
+        intake_v2.bind_measured_readout(v, policy, v["printed"], stored=True)
+    assert caught.value.reason == readout_pins.RECORDED_ONLY
+
+
+def test_a_later_receipt_binding_another_source_is_refused(later, monkeypatch):
+    # Fails if condition 4 is dropped for the later receipts (the ledger admits the archived object, not its shape).
+    head12, v, policy = later
+    v = copy.deepcopy(v)
+    v["localReadoutQualification"]["evidence"]["sourceSha256"] = "0" * 64
+    monkeypatch.setattr(readout_pins, "RECORDED_READOUT_EVIDENCE",
+                        readout_pins.RECORDED_READOUT_EVIDENCE | {readout_pins.evidence_sha256(v["localReadoutQualification"]["evidence"])})
+    with pytest.raises(intake_v2.Refused) as caught:
+        intake_v2.bind_measured_readout(v, policy, v["printed"], stored=True)
+    assert caught.value.reason == readout_pins.NOT_BOUND
+
+
+@pytest.mark.slow
+def test_a_later_receipt_prices_byte_identically_to_the_pre_e10_publisher(later):
+    # Fails if a later stored receipt is priced or published with the new pair, or with any other byte moved.
+    from export_v2 import epoch, request
+    from export_v2.evidence import EvidenceStore
+    head12, v, policy = later
+    head, pull, full_run, pre_e10 = LATER[head12]
+    readout = intake_v2.bind_measured_readout(v, policy, v["printed"], stored=True)
+    common = dict(model=epoch.model_of(), store=EvidenceStore(envelope=v["envelope"]), head_sha=head,
+                  pull_number=pull, github_login=v["login"], run_id="0", submitted_at="2026-01-01T00:00:00Z",
+                  evaluated_at="2026-01-01T00:00:00Z", archive_commit="0" * 40, accepted_ids=[head], number=0,
+                  evaluation_key=hashlib.sha256(f"{head}:0:{pull}".encode()).hexdigest(), base_generation="")
+    req = request.build_measured_request(intake_v2.normalise(v["policy"]), compiled=v["printed"],
+                                         verifier_pin=readout_overlay.VERIFIER_PIN, stored_evidence=readout,
+                                         lean_source=v["leanSource"].encode("utf-8"), **common)
+    priced = json.loads(json.dumps(req["priced"], default=str))
+    assert hashlib.sha256(canonical_json(priced).encode()).hexdigest() == pre_e10
+    panels = [p["panel"] for p in priced]
+    assert {readout_pins.pair_of(p["verification"]["readout"]) for p in panels} == {OLD}
+    rules = {p["fullRun"]["readoutQft"]["componentRules"]["readout"] for p in panels if (p.get("fullRun") or {}).get("readoutQft")}
+    assert rules == ({OLD[1]} if full_run else set())

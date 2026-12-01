@@ -44,7 +44,7 @@ from .mapping import DELTA_VALUES
 
 EPOCH = "ab1f8887b1b50e56"
 RULE = "standalone-primitive-pricing-v1"
-VERIFIER_PIN = "93d65625eb8be3549ab759137bfff0dd06b34583"
+VERIFIER_PIN = "96a6058bfa6a26003b484bbdbb069c27fe761960"
 SELECTION_SCHEMA = "forshor.primitive-selection/v1"
 BOARD_SCHEMA = {"pp": "forshor.policy-submission/v1", "ptp": "forshor.ptp-policy-submission/v1"}
 #: The compiled `submitted_primitive.backend` label of each `Shor.PrimitiveSynthesis` constructor that is

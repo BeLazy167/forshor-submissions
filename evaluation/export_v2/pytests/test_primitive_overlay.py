@@ -119,7 +119,7 @@ def test_the_pinned_b3_atlas_is_the_recorded_one(receipts):
 def test_the_receipt_fixture_is_the_recorded_local_qualification(receipts):
     for name, board, _ in CASES:
         receipt = receipts[name]["receipt"]
-        # Recorded at the earlier operational pin 3a2b878. the comparator change moved VERIFIER_PIN to ForShor C (93d6562); C prints these
+        # Recorded at the earlier operational pin 3a2b878. An interim pin (93d6562), then the integration to 96a6058; both print these
         # four compiled documents byte for byte (equal objects and
         # equal `compiledDocumentSha256`), so the receipts' oracle still holds at the new pin.
         assert receipt["epoch"] == overlay.EPOCH and receipt["verifier"]["base"] == RECORDED_AT
@@ -137,7 +137,7 @@ def test_the_primitive_verifier_pin_is_the_operational_pin():
     (`intake_v2._pinned_verifier_or_refused`), and the verifier checkout is provisioned at the operational pin. While
     the two differed every primitive qualification was refused against the shipped checkout."""
     trees = json.loads((Path(__file__).resolve().parents[2] / "policy-trees.json").read_text())
-    assert overlay.VERIFIER_PIN == trees["forshor"]["ref"] == "93d65625eb8be3549ab759137bfff0dd06b34583"
+    assert overlay.VERIFIER_PIN == trees["forshor"]["ref"] == "96a6058bfa6a26003b484bbdbb069c27fe761960"
 
 
 # --------------------------------------------------------------------- the four recorded prices

@@ -340,9 +340,89 @@ def test_the_verifier_route_records_the_bound_hybrid(base, tmp_path, monkeypatch
     assert out["forshor"] == {"stub": True}
 
 
-def test_a_hybrid_receipt_is_not_published(base, tmp_path):
-    # Fails if a hybrid receipt reaches pricing for publication before the published contract has a hybrid panel.
-    for v in ({"printed": hybrid(base)}, {"printed": base, "localComparatorQualification": {}}):
+def test_a_hybrid_receipt_without_its_qualification_is_not_published(base, tmp_path):
+    # Hybrid publication replaced the earlier blanket refusal (the contract now has a hybrid panel; `export_v2/pytests/test_hybrid_publication.py`
+    # publishes one). Fails if a receipt that carries hybrid keys, or an empty qualification, without the readout
+    # route's hybrid evidence reaches pricing for publication.
+    want = ("format", f"{intake_v2.COMPARATOR_PUBLICATION_REFUSAL}: {intake_v2.COMPARATOR_RECEIPT_UNQUALIFIED}")
+    for v in ({"printed": hybrid(base)}, {"printed": base, "localComparatorQualification": {}},
+              {"printed": hybrid(base), "localComparatorQualification": {"comparator": "HRS-PP-hybrid", "evidence": None}}):
         with pytest.raises(intake_v2.Refused) as caught:
             intake_v2.publish_verification(v, login="t", pull=1, url="http://x", token="t", workdir=tmp_path, qualified_in_run=True)
-        assert (caught.value.stage, caught.value.reason) == ("format", intake_v2.COMPARATOR_PUBLICATION_REFUSAL)
+        assert (caught.value.stage, caught.value.reason) == want
+
+
+# ---- a failed build that names several Lean causes keeps every cause's line
+
+E11_LOG = EVAL / "export_v2" / "pytests" / "data" / "e11_three_causes_forshor.log.gz"
+#: sha256 of the reason recorded for this build under the old cut.
+E11_RECORDED_REASON_SHA256 = "4bcb38b0151afa725be57adfae2677993369957c28c0a2ed2b4559d42e41b367"
+
+
+def _old_cut(text):
+    errors = [line for line in text.splitlines() if "error" in line.lower()]
+    return ("\n".join(errors[:6]) or text[-500:])[:900]
+
+
+def test_a_three_cause_build_failure_keeps_every_cause():
+    # Fails if `lean_build_errors` cuts inside a cause again (the old six-line / 900-character cut ended inside the
+    # third `Shor.OptIn` message of the recorded build, and would have hidden a fourth).
+    import gzip
+    import hashlib
+    text = gzip.decompress(E11_LOG.read_bytes()).decode()
+    old = intake_v2.BUILD_FAILED + _old_cut(text)
+    assert hashlib.sha256(old.encode()).hexdigest() == E11_RECORDED_REASON_SHA256   # the fixture is the recorded build
+    causes = intake_v2.lean_causes([line for line in text.splitlines() if "error" in line.lower()])
+    assert [c.split(": ", 2)[1].rsplit(":", 2)[1] for c in causes] == ["358", "368", "393"]
+    assert sum(c in old for c in causes) == 2                                          # the old cut lost the third
+    new = intake_v2.BUILD_FAILED + intake_v2.lean_build_errors(text)
+    assert all(c in new.split("\n") or new.startswith(intake_v2.BUILD_FAILED + c) for c in causes)
+    assert len(new) <= intake_v2.MULTI_CAUSE_CHARS and new.startswith(intake_v2.BUILD_FAILED + causes[0] + "\n" + causes[1])
+
+
+def test_a_build_failure_with_one_cause_reads_byte_for_byte_as_before():
+    # Fails if the new cut changes any single-cause refusal: one cause with its audit line and `build failed`, one cause
+    # longer than 900 characters, and a log that names no error at all.
+    import gzip
+    text = gzip.decompress(E11_LOG.read_bytes()).decode()
+    lines = text.splitlines()
+    first = next(i for i, l in enumerate(lines) if l.startswith("error:"))
+    one = "\n".join(l for i, l in enumerate(lines) if not (l.startswith("error:") and i != first
+                                                           and "is not kernel-checked" not in l and "build failed" not in l))
+    long = "info: building\nerror: X.lean:1:1: " + "a very long cause " * 80 + "\nerror: build failed\n"
+    for log in (one, long, "no error words at all\n" * 60, ""):
+        assert intake_v2.lean_build_errors(log) == _old_cut(log)
+    assert len(intake_v2.lean_causes(one.splitlines())) == 1
+
+
+# ---- the flag-carry Step 3: the hybrid's Step 3, `submitted_hybrid_step3` (ForShor prints "flag_carry" only)
+
+def test_the_flag_carry_step3_is_bound(base):
+    # Fails if the flag-carry selection is dropped on the way to the overlay, or stamped on a default binding.
+    assert intake_v2.compiled_comparator(hybrid(base, submitted_hybrid_step3="flag_carry"))["step3"] == "flag_carry"
+    assert "step3" not in intake_v2.compiled_comparator(hybrid(base))
+
+
+@pytest.mark.parametrize("value", ["borrowed_helper", "flagCarry", None, 1])
+def test_a_step3_value_forshor_does_not_print_is_refused(base, value):
+    # Fails if a printed default or a misspelling is read as a selection.
+    doc = {**hybrid(base), "submitted_hybrid_step3": value}
+    assert refused(doc) == (f"{BIND}submitted_hybrid_step3 is {value!r}; ForShor prints 'flag_carry' only (the hybrid's "
+                            "Step 3 as built prints no key)")
+
+
+def test_the_step3_key_without_the_comparator_is_refused(base):
+    # Fails if the flag-carry key is silently ignored on the scratch comparator.
+    assert refused({**base, "submitted_hybrid_step3": "flag_carry"}) == (
+        f"{BIND}the export carries submitted_hybrid_step3 without submitted_comparator; they are printed only with the "
+        "HRS-PP-hybrid comparator")
+
+
+def test_the_step3_key_is_a_hybrid_export_key(base):
+    # Fails if the ordinary gates see the hybrid's Step 3 key, or the binding check misses it without the hybrid.
+    assert "submitted_hybrid_step3" in intake_v2.HYBRID_EXPORT_KEYS
+    assert "submitted_hybrid_step3" not in intake_v2.without_comparator(hybrid(base, submitted_hybrid_step3="flag_carry"))
+    with pytest.raises(intake_v2.Refused):
+        intake_v2.check_comparator_binding({**base, "submitted_hybrid_step3": "flag_carry"}, False)
+    assert "submitted_hybrid_step3" in policy_options.COMPARATOR_KEYS
+    assert {"submittedHybridStep3", "submitted_hybrid_step3"} <= policy_options.DESIGN_KEYS

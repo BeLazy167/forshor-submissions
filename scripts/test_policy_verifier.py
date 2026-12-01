@@ -466,6 +466,47 @@ class ReadoutQualification(unittest.TestCase):
         self.assertIn("submittedComparator", result["checks"][-1]["details"])
         self.assertIsNone(argv, "no build was started")
 
+    def test_a_comparator_declared_twice_refuses_before_anything_is_built(self):
+        # the double-declaration audit. Fails if the verifier builds a file that declares the scratch default and the hybrid together.
+        twice = ("def submittedComparator : Shor.ComparatorChoice := .scratch\n"
+                 "def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n")
+        code, result, argv = self.run_pv(with_design(PP, twice))
+        self.assertEqual((code, result["status"]), (1, "failure"))
+        self.assertEqual(result["checks"][-1]["name"], "policy-source")
+        self.assertIn("`submittedComparator` is declared twice", result["checks"][-1]["details"])
+        self.assertIsNone(argv, "no build was started")
+
+
+class RefusalDetails(unittest.TestCase):
+    """The multi-cause audit: the check keeps every cause of a multi-cause build failure, and every other refusal as before."""
+
+    LOG = Path(__file__).resolve().parents[1] / "evaluation/export_v2/pytests/data/e11_three_causes_forshor.log.gz"
+
+    def test_the_constants_and_the_cause_rule_are_the_intakes(self):
+        # Fails if the copy here drifts from `evaluation/intake_v2.py`.
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evaluation"))
+        import intake_v2
+        self.assertEqual((pv.BUILD_FAILED, pv.MULTI_CAUSE_CHARS), (intake_v2.BUILD_FAILED, intake_v2.MULTI_CAUSE_CHARS))
+        lines = ["error: a.lean:1:1: x", "error: build failed", "error: b.lean:2:2: 'y' is not kernel-checked.", "info: error"]
+        self.assertEqual(pv.lean_causes(lines), intake_v2.lean_causes(lines))
+
+    def test_a_three_cause_build_failure_is_reported_whole(self):
+        # Fails if `refusal_details` cuts the intake's multi-cause refusal at 900 characters again.
+        import gzip
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evaluation"))
+        import intake_v2
+        reason = intake_v2.BUILD_FAILED + intake_v2.lean_build_errors(gzip.decompress(self.LOG.read_bytes()).decode())
+        self.assertGreater(len(reason), 900)
+        self.assertEqual(pv.refusal_details(reason), reason)
+        self.assertIn("(Shor.OptIn.scaledRouteNeedsCatalytic): ", pv.refusal_details(reason))
+
+    def test_every_other_refusal_is_cut_as_before(self):
+        # Fails if a single-cause build failure, or any other refusal, is no longer cut at 900 characters.
+        one = pv.BUILD_FAILED + "error: X.lean:1:1: " + "a long cause " * 100 + "\nerror: build failed"
+        other = "format: " + "y" * 2000
+        for reason in (one, other):
+            self.assertEqual(pv.refusal_details(reason), reason[:900])
+
 
 if __name__ == "__main__":
     unittest.main()
