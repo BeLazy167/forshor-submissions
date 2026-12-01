@@ -401,6 +401,12 @@ and a step may be set with or without any QFT family.
 * **The pricer chooses the precision.** For each step it takes the cheapest register width `W` (32 to 64 qubits) and guard
   `G` whose error bound, over every leaf, fits the allowance. A step whose allowance admits no width, or whose cheapest width
   lies on the edge of that range, is refused by name: loosen or tighten the allowance.
+* **Per-shape guards (optional).** `step2 := some (.catalytic ⟨…⟩ (some 24))` declares a leaf-width cutoff
+  `max_leaf_bits`. The step is then priced by the per-shape rule: its leaves are grouped by shape (`lx` × `lz` bits), every
+  shape of at most `max_leaf_bits` bits is catalytic with its own guard `G_s` (searched in `[max(0, n_s − 2 − W), n_s]`),
+  one `W` is shared, and the wider shapes keep their rotations at the step's own site. This suits a tree whose leaves have
+  very different widths, where one guard for every leaf would be priced at the widest. Without a cutoff the single-shape
+  rule above applies unchanged. A cutoff below every leaf shape, or a `W` or a `G_s` on its range's edge, is refused by name.
 * **One register.** Every catalytic QFT family and every catalytic step adds into the same catalyst register, so it is as
   wide as the widest of them (a step of width `W` uses the register's top `W` qubits). A step alone creates the register.
 * **Qubits.** While a leaf adds, it holds its product, and on Steps 1 and 5 the controlled copy, beside one addition's
@@ -615,9 +621,15 @@ def tree : ShorLoweringTree :=
 
 What is proved for every tree (ForShor): the lowered circuit is the signed phase product for every width
 (`Shor.Tree.lowerSignedPhaseProduct_correct`), the reference order-finding program lowered through the tree meets the
-same success bound as a policy's (`Shor.tree_submission_correct`), and, at the board width, the live-peak qubit count of
-the phase product (`TreePolicyQubits.qubits`, generated per submission from `Shor.Tree.signedPhaseProductQubitsF`). The T
-count is priced, not proved, on the same engine primitives as a policy's.
+same success bound as a policy's (`Shor.tree_submission_correct`), the lowered products name only their operands' qubits
+and their controlled forms peak as the uncontrolled ones (`Shor.PhaseProductLowerer.treeObligations`), and, at the board
+width, the live-peak qubit count of the phase product (`TreePolicyQubits.qubits`, generated per submission from
+`Shor.Tree.signedPhaseProductQubitsF`). Per submission the check also generates `TreePolicyWidths.lean`, whose
+`TreePolicyWidths.widths` proves by `decide +kernel` the widths every call of the tree is handed (the published panel
+carries its sha256 as `tree.widthsProof`), and, for a palette with any non-dyadic point,
+`TreePolicySubmission.board_tables` proves the board's per-table contract (`Shor.Board.tableObligation`). The T count is
+priced, not proved, on the same engine primitives as a policy's; the full-board panel carries the run's gate counts and
+cross-checks as a policy's does.
 
 `./forshor check` runs the tree route's checks on such a file (source, kernel, the printed document and its kernel
 binding, an independent Python check, the board rules, the policy check of the bands, the price and the qubit proof).
