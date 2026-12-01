@@ -15,7 +15,9 @@ Stages, in order; the first failure ends the run:
   audit     a generated `TreePolicyAudit.lean`: the kernel proves the printed data is the submitted object
   mirror    `mirror.check_raw` re-derives C1-C4, sortedness and well-formedness from the print in Python; it must agree
   board     `board.check`: exact widths, one-qubit negation, the band limit, and the boards' point gate per band
-  mirror    with `--sto-tree`, the policy check's harness on the bands (`bands_evidence`), the evidence a row carries
+  widths    a generated `TreePolicyWidths.lean`: the kernel proves the width of every call of the tree (`Tree.widthCode`)
+  mirror    with `--sto-tree`, the board's evidence for the palette (`bands_evidence`): STO's mirror for a dyadic
+            palette, ForShor's kernel (`board_tables`, the widths) for one with another point
   price     `export_v2.tree_overlay`: the board's price on the frozen engine's primitives (evaluated, not proved)
   qubits    on the PhaseProduct board, a generated `TreePolicyQubits.lean`: the kernel proves the ranked Q = 2n + e
   axioms    every audited declaration of the generated modules uses only the allowed axioms
@@ -50,6 +52,7 @@ SUBMISSION_DIR = Path("ForShor/ShorVerification/Submission")
 TEMPLATE = SUBMISSION_DIR / "TreePolicyTemplate.lean"
 AUDIT = SUBMISSION_DIR / "TreePolicyAudit.lean"
 QUBITS = SUBMISSION_DIR / "TreePolicyQubits.lean"
+WIDTHS = SUBMISSION_DIR / "TreePolicyWidths.lean"
 TARGETS = ("TreePolicySubmission", "forshor_tree_policy_submission")
 EXE = "forshor_tree_policy_submission"
 MEMORY_MB = 16384
@@ -175,6 +178,20 @@ def _source_gate(source: str) -> None:
         raise Stop("refused", "source", str(error)) from None
 
 
+def checkout_commit(forshor_tree: Optional[Path]) -> Optional[str]:
+    """The commit of a clean ForShor checkout, or None (no checkout, not a git checkout, or local edits)."""
+    if not forshor_tree:
+        return None
+    try:
+        head = subprocess.run(["git", "-C", str(forshor_tree), "rev-parse", "HEAD"], capture_output=True, text=True,
+                              check=True).stdout.strip()
+        dirty = subprocess.run(["git", "-C", str(forshor_tree), "status", "--porcelain", "--untracked-files=no"],
+                               capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return None if dirty else head
+
+
 def _prepare(forshor_tree: Path, workdir: Path, source: bytes) -> Path:
     sys.path.insert(0, str(REPO / "scripts"))
     from tree_copy import copy_lean_tree
@@ -188,7 +205,7 @@ def _prepare(forshor_tree: Path, workdir: Path, source: bytes) -> Path:
                                             "TreePolicyCheck.lean, TreePolicyMain.lean and lean_lib TreePolicySubmission)")
     target.unlink(missing_ok=True)
     target.write_bytes(source)
-    for generated in (AUDIT, QUBITS):
+    for generated in (AUDIT, QUBITS, WIDTHS):
         (tree / generated).unlink(missing_ok=True)
     return tree
 
@@ -203,17 +220,37 @@ def _document(record: Dict[str, Any]) -> dict:
         raise Stop("unverified", "document", f"printed document rejected: {error}") from None
 
 
-def bands_evidence(policy_json: Dict[str, Any], *, sto_tree: Optional[Path], workdir: Path,
-                   mirror_fn=None) -> Optional[Dict[str, Any]]:
-    """The policy check's evidence for the tree's bands: the envelope every submission row's `verification.stoMirror` is
-    read from, made by the same harness a band policy's tables go through (`export_v2.evidence.run_mirror`). This is
-    the one place the tree route asks for it. None when no STO checkout was given (a local check; such a record is not
-    publishable)."""
+def bands_evidence(policy_json: Dict[str, Any], *, sto_tree: Optional[Path], workdir: Path, mirror_fn=None,
+                   document: Optional[Dict[str, Any]] = None, widths_sha256: Optional[str] = None,
+                   forshor_commit: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """The board's evidence for the tree's palette: the envelope every submission row's `verification.stoMirror` is read
+    from. This is the one place the tree route asks for it.
+
+    A dyadic palette goes through the harness a band policy's tables go through (`export_v2.evidence.run_mirror`, STO's
+    mirror). A palette with a non-dyadic point is ForShor's kernel's: `board_tables` in the submission's build and the
+    tree's widths module (`point_rule.tree_kernel_block`, `evidence.tree_general_envelope`), with the Python
+    cross-check beside it. None when no STO checkout was given (a local check; such a record is not publishable).
+    `mirror_fn` replaces both (a test seam)."""
+    from export_v2 import point_rule
     if mirror_fn is None and sto_tree is None:
         return None
-    if mirror_fn is None:
-        from export_v2.evidence import run_mirror as mirror_fn
-    return mirror_fn(policy_json, "pp", Path(sto_tree) if sto_tree else None, Path(workdir) / "evidence", fast=True)
+    out = Path(workdir) / "evidence"
+    if mirror_fn is not None:
+        return mirror_fn(policy_json, "pp", Path(sto_tree) if sto_tree else None, out, fast=True)
+    if point_rule.policy_rule(policy_json) == point_rule.GENERAL:
+        from export_v2.evidence import tree_general_envelope
+        from export_v2.readout_overlay import VERIFIER_PIN
+        if forshor_commit != VERIFIER_PIN:
+            raise Stop("refused", "points", f"a palette on non-dyadic points is admitted by ForShor's kernel at the pinned "
+                                            f"verifier {VERIFIER_PIN[:9]}, and this check ran at "
+                                            f"{str(forshor_commit)[:9]}")
+        try:
+            kernel = point_rule.tree_kernel_block((document or {}).get("board_tables"), forshor_commit, widths_sha256)
+        except point_rule.PointRuleError as error:
+            raise Stop("refused", "points", str(error)) from None
+        return tree_general_envelope(policy_json, Path(sto_tree), out, kernel)
+    from export_v2.evidence import run_mirror
+    return run_mirror(policy_json, "pp", Path(sto_tree), out, fast=True)
 
 
 def verify(source_bytes: bytes, *, forshor_tree: Optional[Path], workdir: Path, board: str = "pp",
@@ -294,14 +331,6 @@ def verify(source_bytes: bytes, *, forshor_tree: Optional[Path], workdir: Path, 
         from .publish import policy_json_of
         policy_json = policy_json_of(raw)
         record.update(policy=policy_json, mode=policy_json["mode"])
-        envelope = bands_evidence(policy_json, sto_tree=sto_tree, workdir=workdir, mirror_fn=mirror_fn)
-        if envelope is not None:
-            from export_v2 import epoch
-            from export_v2.evidence import stomirror_from_envelope
-            accepted, why = stomirror_from_envelope(envelope, policy_json, epoch.model_of(), "pp")
-            if accepted is None:
-                raise Stop("refused", "mirror", f"the policy check does not accept the bands: {why}")
-            record["envelope"] = envelope
 
         if pricer is None:
             from export_v2 import tree_overlay
@@ -334,6 +363,34 @@ def verify(source_bytes: bytes, *, forshor_tree: Optional[Path], workdir: Path, 
             qubit_proof = {"module": "ForShor.ShorVerification.Submission.TreePolicyQubits",
                            "theorem": f"{lean_modules.QUBITS_NAMESPACE}.qubits", "n": rules["n"], "extra": extra,
                            "qubits": priced["qubits"], "source": lean_modules.qubits_source(rules["n"], extra)}
+        from export_v2 import tree_overlay
+        code = tree_overlay.width_code(raw, rules["n"])
+        widths_source = lean_modules.widths_source(rules["n"], code)
+        (lake.tree / WIDTHS).write_text(widths_source, encoding="utf-8", newline="\n")
+        widths = lake.lean(WIDTHS, logs / "widths.json")
+        stages["widths"] = widths["seconds"]
+        if (limit := _limit(widths)):
+            raise Stop("unverified", "widths", f"{limit} reached while checking the tree's widths")
+        if widths["returncode"] != 0 or any(m.get("severity") == "error" for m in _messages(widths["stdout"])):
+            raise Stop("unverified", "widths", "the kernel did not confirm the widths the price uses: " + _first_error(widths))
+        axioms.update(axiom_report(widths))
+        required += list(lean_modules.WIDTH_OBLIGATIONS)
+        widths_proof = {"module": "ForShor.ShorVerification.Submission.TreePolicyWidths",
+                        "theorem": f"{lean_modules.WIDTHS_NAMESPACE}.widths", "n": rules["n"], "code": code,
+                        "source": widths_source, "sha256": sha256_bytes(widths_source.encode("utf-8"))}
+        record["widthsProof"] = widths_proof
+
+        envelope = bands_evidence(policy_json, sto_tree=sto_tree, workdir=workdir, mirror_fn=mirror_fn,
+                                  document=document, widths_sha256=widths_proof["sha256"],
+                                  forshor_commit=checkout_commit(forshor_tree))
+        if envelope is not None:
+            from export_v2 import epoch
+            from export_v2.evidence import stomirror_from_envelope
+            accepted, why = stomirror_from_envelope(envelope, policy_json, epoch.model_of(), "pp")
+            if accepted is None:
+                raise Stop("refused", "mirror", f"the policy check does not accept the bands: {why}")
+            record["envelope"] = envelope
+
         problems = check_axioms(axioms, required)
         if problems:
             raise Stop("refused" if any("depends on" in p for p in problems) else "unverified", "axioms", "; ".join(problems))

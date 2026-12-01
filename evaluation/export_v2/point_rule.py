@@ -585,3 +585,82 @@ def priced_widths_agree(policy_json: Dict[str, Any], ladder: Sequence[Dict[str, 
     from . import engine
     P = engine.load().tables.Policy.from_json(policy_json)
     return [{"width": w, "k": k} for w, k in P.ladder(int(ladder[0]["width"]))] == list(ladder)
+
+
+# ----------------------------------------------------------------------------- the tree route's kernel record
+
+#: A tree has no width-keyed chain, so its palette's kernel record is the per-table obligation
+#: (`TreePolicySubmission.board_tables`, `Shor.Board.tableObligation`) and the widths of the tree's calls
+#: (`TreePolicyWidths.widths`, `Shor.Tree.widthCode`), both decided by ForShor's kernel in the submission's build.
+TREE_HARNESS = "forshor_tree_check"
+TREE_CLAIM = "tree-palette-and-widths-by-forshor-kernel"
+BOARD_TABLES = "TreePolicySubmission.board_tables"
+TREE_WIDTHS = "TreePolicyWidths.widths"
+TREE_THEOREMS = (BOARD_TABLES, TREE_WIDTHS)
+BOARD_TABLES_STATEMENT = ("Shor.Board.tableObligation (Shor.ShorTreeSubmission.policy TreePolicySubmission.policy) "
+                          "= true")
+
+
+def tree_kernel_block(board_tables: Any, forshor_commit: str, widths_module_sha256: str) -> Dict[str, Any]:
+    """ForShor's kernel record of a tree on a non-dyadic palette, from the `board_tables` field its document carries
+    (`TreePolicyMain.boardTables`) and the sha256 of the widths module the kernel built. Raises `PointRuleError` when the
+    field is absent or is not exactly what ForShor prints."""
+    if not isinstance(board_tables, dict):
+        raise PointRuleError("ForShor's tree document carries no board_tables: the verifier that compiled it does not "
+                             "kernel-check tables on non-dyadic points")
+    if set(board_tables) != {"point_rule", "theorem", "statement", "checks"}:
+        raise PointRuleError(f"board_tables has fields {sorted(board_tables)}, not the four ForShor prints")
+    if (board_tables["point_rule"], board_tables["theorem"], board_tables["statement"]) != \
+            (GENERAL, BOARD_TABLES, BOARD_TABLES_STATEMENT):
+        raise PointRuleError("board_tables does not name the general rule, TreePolicySubmission.board_tables and its "
+                             "statement")
+    if not (isinstance(forshor_commit, str) and len(forshor_commit) == 40):
+        raise PointRuleError("the ForShor commit the kernel ran at is not a full commit id")
+    if not (isinstance(widths_module_sha256, str) and len(widths_module_sha256) == 64):
+        raise PointRuleError("the widths module's sha256 is not a sha256")
+    return {"forshorCommit": forshor_commit, "theorems": list(TREE_THEOREMS), "statement": BOARD_TABLES_STATEMENT,
+            "width": BOARD_WIDTH, "widthsModuleSha256": widths_module_sha256}
+
+
+def tree_cross_check(policy_json: Dict[str, Any], policy_sha256: str) -> Dict[str, Any]:
+    """The Python cross-check of a tree's palette: STO's per-table contract without its point clause on every band
+    (`admit_tables`). Never the verdict; it must agree with the kernel's."""
+    bands = policy_json.get("bands") or []
+    admitted = admit_tables(bands, policy_json.get("mode") or PAIR)
+    return {"tool": TOOL, "pointRule": admitted["pointRule"], "policy_sha256": policy_sha256, "mode": policy_json.get("mode"),
+            "bands": [{"threshold": b.get("threshold"), "k": b.get("k")} for b in bands], "tables": admitted["bands"],
+            "verdict": "accepted" if admitted["admissible"] and admitted["pointRule"] == GENERAL else "rejected"}
+
+
+def tree_kernel_record(policy_json: Dict[str, Any], kernel: Dict[str, Any], cross: Dict[str, Any],
+                       policy_sha256: str) -> Dict[str, Any]:
+    """The tree route's general record: the kernel's verdict and the cross-check that agreed with it."""
+    return {"tool": TREE_HARNESS, "pointRule": GENERAL, "policy_sha256": policy_sha256, "target_width": BOARD_WIDTH,
+            "widths_rule": "exact", "verdict": "accepted", "mode": policy_json.get("mode"),
+            "bands": [{"threshold": b.get("threshold"), "k": b.get("k")} for b in policy_json.get("bands") or []],
+            "kernel": kernel, "crossCheck": cross}
+
+
+def check_tree_kernel_record(rec: Any, policy_json: Dict[str, Any], forshor_commit: str,
+                             widths_module_sha256: Optional[str] = None) -> Optional[str]:
+    """Why `rec` is not a tree route general record for `policy_json` from the kernel at `forshor_commit`, or None. With
+    `widths_module_sha256` the kernel's widths module must also be that one."""
+    if not isinstance(rec, dict) or rec.get("tool") != TREE_HARNESS or rec.get("pointRule") != GENERAL:
+        return "not a tree route general record"
+    kernel = rec.get("kernel")
+    if not isinstance(kernel, dict) or set(kernel) != {"forshorCommit", "theorems", "statement", "width",
+                                                       "widthsModuleSha256"}:
+        return "the record carries no complete kernel proof (board_tables and the tree's widths)"
+    if kernel["theorems"] != list(TREE_THEOREMS) or kernel["statement"] != BOARD_TABLES_STATEMENT \
+            or kernel["width"] != BOARD_WIDTH:
+        return "the kernel record does not name board_tables and the tree's widths at the board width"
+    if kernel["forshorCommit"] != forshor_commit:
+        return f"the kernel ran at ForShor {str(kernel['forshorCommit'])[:9]}, not the pinned verifier {forshor_commit[:9]}"
+    if widths_module_sha256 is not None and kernel["widthsModuleSha256"] != widths_module_sha256:
+        return "the widths module the kernel built is not this tree's"
+    cross = tree_cross_check(policy_json, rec.get("policy_sha256"))
+    if rec.get("crossCheck") != cross or cross["verdict"] != "accepted":
+        return "the Python cross-check is not the one re-derived for this palette, or disagrees with the kernel"
+    if rec != tree_kernel_record(policy_json, kernel, cross, rec.get("policy_sha256")):
+        return "the record is not the tree route's record for this kernel proof"
+    return None

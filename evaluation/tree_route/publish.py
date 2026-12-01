@@ -16,6 +16,7 @@ the full board it is the evaluated order-finding peak, labelled as evaluated (`t
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any, Callable, Dict, List, Optional
 
@@ -25,6 +26,7 @@ from .verify import digest_of
 N = 2048
 BOARDS = ("pp", "full")
 PROOF_REFUSAL = "a tree's PhaseProduct-board Q is ranked as kernel-checked only with its proof module"
+WIDTHS_REFUSAL = "a tree is priced at the widths the kernel proved for its calls, and this record has no such proof"
 
 
 class TreeRefused(ValueError):
@@ -80,7 +82,17 @@ def check_record(v: Dict[str, Any], *, model: Dict[str, Any], store) -> Dict[str
     axioms = v.get("axioms") or {}
     need(all(name in axioms for name in lean_modules.QUBIT_OBLIGATIONS), "qubits",
          f"{PROOF_REFUSAL}: the record has no axiom report for {list(lean_modules.QUBIT_OBLIGATIONS)}")
-    return {"raw": raw, "policy": policy, "mirror": evidence, "proof": proof}
+    widths = v.get("widthsProof")
+    code = tree_overlay.width_code(raw, N)
+    source = lean_modules.widths_source(N, code)
+    need(isinstance(widths, dict) and widths.get("code") == code and widths.get("source") == source
+         and widths.get("sha256") == hashlib.sha256(source.encode("utf-8")).hexdigest() and widths.get("n") == N
+         and widths.get("theorem") == f"{lean_modules.WIDTHS_NAMESPACE}.widths"
+         and all(name in axioms for name in lean_modules.WIDTH_OBLIGATIONS), "widths", WIDTHS_REFUSAL)
+    kernel = evidence.get("kernel")
+    need(kernel is None or kernel.get("widthsModuleSha256") == widths["sha256"], "widths",
+         f"{WIDTHS_REFUSAL}: the palette's kernel record names another widths module")
+    return {"raw": raw, "policy": policy, "mirror": evidence, "proof": proof, "widths": widths}
 
 
 def selections_of(printed: Dict[str, Any]) -> Dict[str, Any]:
@@ -136,6 +148,8 @@ def build_tree_request(v: Dict[str, Any], checked: Dict[str, Any], *, model, hea
             detail = mapping.panel_path(epoch, head_sha, board, delta)
             panel = tree_view.tree_panel(views[board], raw, board=board, epoch=epoch, row_id=head_sha, delta=delta,
                                          verification=verification)
+            panel["tree"]["widthsProof"] = {"theorem": checked["widths"]["theorem"],
+                                            "moduleSha256": checked["widths"]["sha256"]}
             row = mapping.row_of(panel, origin="submission", name=f"{github_login}_sub{number}", created_at=submitted_at,
                                  pull_request_url=pr_url, submission_id=head_sha, detail=detail)
             priced.append({"board": board, "delta": delta, "row": row, "panel": json.loads(json.dumps(panel))})

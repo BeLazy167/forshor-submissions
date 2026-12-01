@@ -628,6 +628,37 @@ def calibrate_full(raw: dict, delta: float = 0.01, depths=None) -> dict:
     return results
 
 
+# ---------------------------------------------------------------- the widths, as the kernel states them
+
+def width_code(raw: dict, n: int = N) -> list:
+    """ForShor's `Tree.widthCode` of the tree in `raw` on two `n`-bit operands, in its preorder: `[0, w, w]` a call
+    lowered as a leaf, `[1, w, w]` one handed to the thresholds, `[2, band, k, w, w, W, arity]` and the children's codes
+    for a node that recurses (common width `W < w`, each child at its own checkpoint width). The generated module
+    `TreePolicyWidths` (`tree_route.lean_modules.widths_source`) has the kernel prove this list; the price and the
+    panel's tree read the same widths (`panel_tree`, `price_pp`)."""
+    policy = policy_of(raw)
+    tree = parse_tree(raw["tree"])
+
+    def code(node, w):
+        if node == "leaf":
+            return [0, w, w]
+        if node == "bands":
+            return [1, w, w]
+        _, band, children = node
+        table = policy.bands[band].table if band < len(policy.bands) else None
+        if table is None or len(children) != 2 * table.k - 1:
+            return [0, w, w]
+        common = table.child_width(w, "exact")
+        if not common < w:
+            return [0, w, w]
+        out = [2, band, table.k, w, w, common, len(children)]
+        for child, cw in zip(children, narrowing.checkpoint_widths(table, w, w, common)):
+            out.extend(code(child, cw))
+        return out
+
+    return code(tree, n)
+
+
 # ---------------------------------------------------------------- the panel's tree, for the site
 
 def panel_tree(raw: dict, n: int = N) -> dict:

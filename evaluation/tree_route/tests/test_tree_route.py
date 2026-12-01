@@ -316,9 +316,10 @@ class FakeLake:
         return self._rec("document", 0, json.dumps(self.doc, separators=(",", ":")) + "\n")
 
     def lean(self, module, log):
-        name = "audit" if module == verify.AUDIT else "qubits"
+        name = "audit" if module == verify.AUDIT else "widths" if module == verify.WIDTHS else "qubits"
         ok = self.audit_ok if name == "audit" else self.qubits_ok
-        decls = lean_modules.OBLIGATIONS if name == "audit" else lean_modules.QUBIT_OBLIGATIONS
+        decls = {"audit": lean_modules.OBLIGATIONS, "widths": lean_modules.WIDTH_OBLIGATIONS,
+                 "qubits": lean_modules.QUBIT_OBLIGATIONS}[name]
         lines = [json.dumps({"severity": "information",
                              "data": f"'{d}' depends on axioms: [{', '.join(self.axioms)}]"}) for d in decls]
         if not ok:
@@ -342,7 +343,7 @@ def run(tmp_path, doc=None, source=None, **lake):
 def test_a_well_formed_mixed_tree_is_verified_with_its_proved_qubit_count(tmp_path):
     result, fake = run(tmp_path)
     assert result["status"] == "success", result
-    assert fake.calls == ["kernel", "document", "audit", "qubits"]
+    assert fake.calls == ["kernel", "document", "audit", "qubits", "widths"]
     assert result["claim"]["qubits"] == 4213 and result["claim"]["qubitsProved"]
     assert result["qubitsProof"]["extra"] == 117
     assert result["shape"]["mixed_arity_nodes"] == 1

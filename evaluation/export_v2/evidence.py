@@ -73,6 +73,8 @@ def stomirror_from_envelope(envelope: Dict[str, Any], policy_json: Dict[str, Any
         return None, "not a mirror-evidence envelope"
     if envelope.get("harness") == point_rule.HARNESS:
         return _general_from_envelope(envelope, policy_json, model, board)
+    if envelope.get("harness") == point_rule.TREE_HARNESS:
+        return _tree_general_from_envelope(envelope, policy_json, model, board)
     if envelope.get("harness") != HARNESS[board]:
         return None, f"harness {envelope.get('harness')} is not the {board} board's ({HARNESS[board]})"
     if envelope.get("policyDigest") != policy_digest(policy_json):
@@ -127,6 +129,59 @@ def _general_from_envelope(envelope: Dict[str, Any], policy_json: Dict[str, Any]
         return None, why
     return {"harness": point_rule.HARNESS, "widths": "exact", "verdict": "accepted", "recordSha256": sha256_hex(rec),
             "claim": point_rule.CLAIM, "ran": ran, "pointRule": point_rule.GENERAL, "kernel": rec["kernel"]}, None
+
+
+def _tree_general_from_envelope(envelope: Dict[str, Any], policy_json: Dict[str, Any], model: Dict[str, Any],
+                                board: str) -> Result:
+    """`stoMirror` evidence for a tree's palette on non-dyadic points: ForShor's kernel proof (`board_tables` and the
+    tree's widths, at the pinned verifier) and the Python cross-check that agreed with it, re-derived here."""
+    from .readout_overlay import VERIFIER_PIN
+    if board not in ("pp", "full"):
+        return None, f"a tree is a PhaseProduct submission, not one for the {board} board"
+    if envelope.get("policyDigest") != policy_digest(policy_json):
+        return None, "the evidence is for another palette"
+    if point_rule.policy_rule(policy_json) != point_rule.GENERAL:
+        return None, "every point of this palette is dyadic, so its evidence is the STO mirror's"
+    rec = envelope.get("record") or {}
+    file = envelope.get("policyFile")
+    why = _policy_hash_problem(file.get("sha256") if isinstance(file, dict) else None, rec.get("policy_sha256"))
+    if why is not None:
+        return None, why
+    if rec.get("policy_sha256") != hashlib.sha256(point_rule.policy_bytes(policy_json)).hexdigest():
+        return None, "the record checked a different file than this palette's"
+    why = point_rule.check_tree_kernel_record(rec, policy_json, VERIFIER_PIN)
+    if why is not None:
+        return None, why
+    ran, why = _ran(envelope.get("tree") or {}, model)
+    if ran is None:
+        return None, why
+    return {"harness": point_rule.TREE_HARNESS, "widths": "exact", "verdict": "accepted", "recordSha256": sha256_hex(rec),
+            "claim": point_rule.TREE_CLAIM, "ran": ran, "pointRule": point_rule.GENERAL, "kernel": rec["kernel"]}, None
+
+
+def tree_general_envelope(policy_json: Dict[str, Any], tree: Path, out_dir: Path, kernel: Dict[str, Any]) -> Dict[str, Any]:
+    """The tree route's envelope for a palette on non-dyadic points (`harness` = `point_rule.TREE_HARNESS`), from ForShor's
+    kernel record (`point_rule.tree_kernel_block`). The Python cross-check runs beside it and must accept the palette,
+    or `Unverified` is raised: the kernel decides."""
+    tree, out_dir = Path(tree).resolve(), Path(out_dir).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with exclusive_attempt(out_dir / ".mirror.lock"):
+        digest = policy_digest(policy_json)
+        policy_bytes = point_rule.policy_bytes(policy_json)
+        policy_file = out_dir / f"{digest[:16]}.policy.json"
+        policy_file.write_bytes(policy_bytes)
+        sha = hashlib.sha256(policy_bytes).hexdigest()
+        cross = point_rule.tree_cross_check(policy_json, sha)
+        if cross["verdict"] != "accepted":
+            raise Unverified("ForShor's kernel accepted the palette, but the Python cross-check refuses a table: "
+                             + "; ".join(f"band {b['band']}: {'; '.join(b['problems'])}" for b in cross["tables"]
+                                         if b["problems"]))
+        record = point_rule.tree_kernel_record(policy_json, kernel, cross, sha)
+        (out_dir / f"{digest[:16]}.record.json").write_text(json.dumps(record, indent=1, ensure_ascii=False))
+        envelope = {"schema": SCHEMA, "policyDigest": digest, "policyFile": {"name": policy_file.name, "sha256": sha},
+                    "harness": point_rule.TREE_HARNESS, "record": record, "tree": tree_pins(tree)}
+        (out_dir / f"{digest[:16]}.evidence.json").write_text(json.dumps(envelope, indent=1, ensure_ascii=False))
+        return envelope
 
 
 def forshor_from_seed(rec: Dict[str, Any], model: Dict[str, Any]) -> Result:

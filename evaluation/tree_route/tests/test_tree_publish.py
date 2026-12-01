@@ -36,14 +36,43 @@ def envelope_for(policy_json, model):
             "tree": {"lean": model["lean"], "forshorPin": model["forshor"]["pin"], "stoBase": model["sto"]["commit"][:7]}}
 
 
+def board_tables_field():
+    """`board_tables` as ForShor's TreePolicyMain prints it for a non-dyadic palette."""
+    from export_v2 import point_rule
+    return {"point_rule": point_rule.GENERAL, "theorem": point_rule.BOARD_TABLES,
+            "statement": point_rule.BOARD_TABLES_STATEMENT,
+            "checks": "every band's table passes STO's per-table contract without validPoint?"}
+
+
+def evidence_for(raw, policy_json, model, out_dir):
+    """The palette's evidence as `verify.bands_evidence` builds it: STO's mirror envelope for a dyadic palette (written
+    here, not run), ForShor's kernel record for a non-dyadic one (`evidence.tree_general_envelope`, with the pin files of
+    an STO tree at the model's pins written to a scratch directory)."""
+    from export_v2 import evidence, point_rule, tree_overlay
+    from export_v2.readout_overlay import VERIFIER_PIN
+    from tree_route import lean_modules
+    if point_rule.policy_rule(policy_json) != point_rule.GENERAL:
+        return envelope_for(policy_json, model)
+    sto = Path(out_dir) / "sto"
+    sto.mkdir(parents=True, exist_ok=True)
+    (sto / "lean-toolchain").write_text(model["lean"] + "\n")
+    (sto / "lake-manifest.json").write_text(json.dumps({"packages": [{"name": "ForShor", "rev": model["forshor"]["pin"]}]}))
+    (sto / "PROVENANCE.md").write_text(f"upstream `main` at `{model['sto']['commit'][:7]}`\n")
+    source = lean_modules.widths_source(2048, tree_overlay.width_code(raw, 2048))
+    kernel = point_rule.tree_kernel_block(board_tables_field(), VERIFIER_PIN, hashlib.sha256(source.encode()).hexdigest())
+    return evidence.tree_general_envelope(policy_json, sto, Path(out_dir) / "evidence", kernel)
+
+
 def record_for(tmp_path, raw, extra_doc=None):
-    from export_v2 import epoch
+    from export_v2 import epoch, point_rule
     model = epoch.model_of()
     doc = dict(document(raw), **(extra_doc or {}))
+    if point_rule.policy_rule(publish.policy_json_of(raw)) == point_rule.GENERAL:
+        doc["board_tables"] = board_tables_field()
     lake = FakeLake(tmp_path / "tree", doc)
     source = starter.template(raw).encode("utf-8")
     v = verify.verify(source, forshor_tree=None, workdir=tmp_path / "work", lake=lake,
-                      mirror_fn=lambda policy_json, *a, **k: envelope_for(policy_json, model))
+                      mirror_fn=lambda policy_json, *a, **k: evidence_for(raw, policy_json, model, tmp_path / "mirror"))
     v.update(login="someone", model=model, createdAt="2026-12-01T00:00:00Z")
     return v, model
 
@@ -96,7 +125,9 @@ def test_a_non_dyadic_tree_publishes(tmp_path):
     raw = fixture("anneal_free_min_qt")["raw"]
     v, model = record_for(tmp_path, raw)
     assert v["status"] == "success" and v["claim"]["pointRule"] == "general-kernel"
+    assert v["envelope"]["harness"] == "forshor_tree_check"
     pp = request_of(v, model)["priced"][0]
+    assert pp["panel"]["verification"]["stoMirror"]["pointRule"] == "general-kernel"
     assert pp["row"]["qubits"] == fixture("anneal_free_min_qt")["recorded"]["qubits"]
 
 
