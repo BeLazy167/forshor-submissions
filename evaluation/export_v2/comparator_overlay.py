@@ -410,6 +410,11 @@ def check_design(design, readout: str, bound: hc.Bound, scaled_route: Optional[s
     design = {} if design is None else design
     need(hasattr(design, "keys") and hasattr(design, "__getitem__"), "R:qft-design",
          f"a QFT design must be a mapping of families; got {type(design).__name__}")
+    from .phase_overlay import STEPS as PHASE_STEPS, is_catalytic_step
+    steps = sorted(k for k, v in design.items() if k in PHASE_STEPS and is_catalytic_step(v))
+    need(not steps, "R:cmp-catalytic-step",
+         f"the phase-product step(s) {steps}: a catalytic step is priced on the reference multiplier's Step 1/2/4/5 "
+         "products, and the hybrid builds its own (Lean's `Shor.OptIn.comparatorCatalyticStep`)")
     if "scratch" in design:
         refuse("R:cmp-scratch-family", f"QFT family 'scratch' ({design['scratch']!r}): the hybrid has no scratch "
                                        f"register, so every value is refused, ross_selinger/exact included")

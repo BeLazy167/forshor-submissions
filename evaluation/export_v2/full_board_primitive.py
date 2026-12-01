@@ -223,6 +223,11 @@ def project_reference(policy, coherent, selection, *, design=None, measured: boo
     _check(fa, coherent)
     primitive = primitive_of(selection)
     from . import readout_overlay, readout_qft_overlay
+    from .phase_overlay import STEPS as PHASE_STEPS, is_catalytic_step
+    steps = sorted(k for k, v in (design or {}).items() if k in PHASE_STEPS and is_catalytic_step(v))
+    need(not steps, "R:catalytic-step-primitive",
+         f"catalyticB2 with the catalytic phase-product step(s) {steps}: the primitive re-synthesises the leaf rotations "
+         "the step replaces, and the two are not priced together (Lean's `Shor.OptIn.catalyticStepPrimitive`)")
     plan = readout_qft_overlay.check_design_under_readout(design) if measured else qft_overlay.parse_design(design)
     delta_key = [k for k, v in DELTA_VALUES.items() if v == coherent["delta"]][0]
     designed = sorted(f for f, v in plan.items() if v[:2] != ("ross_selinger", "exact"))

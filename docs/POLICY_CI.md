@@ -42,8 +42,8 @@ the existing hardened comment lexer. All 14 archived policy files and shipped
 starter Lean templates passed the filter.
 
 The filter also knows the comparator framework (`import ForShor.ShorVerification.Framework.ComparatorChoice`), which
-ForShor declares and, since the comparator is priced (draft), hosted intake binds and prices through `export_v2.comparator_overlay` (it is not
-published yet). On the PhaseProduct board its three explicit defaults are identical to omission, and they and the
+ForShor declares and hosted intake binds, prices through `export_v2.comparator_overlay` and publishes on the
+full board. On the PhaseProduct board its three explicit defaults are identical to omission, and they and the
 HRS-PP-hybrid's shipped forms are the only reason the file may add that import: `def submittedComparator : Shor.ComparatorChoice :=
 .scratch`, `def submittedHybridApproxCT : Shor.HybridApproxCT := {}` and `def submittedScaledCatalyticRoute :
 Shor.ScaledCatalyticRoute := .inPlaceMultiply`, each in the same exact shape as the other defaults (one public `def` at
@@ -65,8 +65,8 @@ delta. Lean decides the combinations at build time (`Shor.OptIn` in ForShor's
 `Submission/PolicyCheck.lean`). The gate's behaviour on every earlier source is pinned by
 `scripts/ci/source_gate_surface.py` (`PRE_COMPARATOR_DIGEST`, `PRE_E10_DIGEST`).
 
-Measured readout evidence carries the verifier pin and the readout rule's sha256. Evidence archived under the pin before
-the comparator change (3a2b878, `892db5df…`) stays valid as stored evidence only (`export_v2/readout_pins.py`,
+Measured readout evidence carries the verifier pin and the readout rule's sha256. Evidence archived under the earlier
+pin (3a2b878, `892db5df…`) stays valid as stored evidence only (`export_v2/readout_pins.py`,
 `recorded-readout-evidence-v1`); every new verification names the current pin. The archived evidence is a
 closed list read from `submission-results` at `RECORDED_SNAPSHOT`; a receipt archived under the earlier pin after that
 snapshot is refused until it is appended.
