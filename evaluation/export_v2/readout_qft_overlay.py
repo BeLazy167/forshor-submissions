@@ -173,7 +173,8 @@ def _joint(policy, coherent, design, *, readout):
     steps = phase_overlay.parse_phase(design)
     _require(readout or not steps,
              f"the catalytic phase-product step(s) {sorted(steps)} are priced beside the semiclassical readout only")
-    phase_plan = phase_overlay.phase_plan(policy, coherent, steps, refuse=_refuse) if steps else None
+    phase_plan = phase_overlay.phase_plan(policy, coherent, steps, refuse=_refuse,
+                                          cutoffs=phase_overlay.parse_cutoffs(design)) if steps else None
     measured = None
     if readout:
         # The readout's census patch, taken from the pinned rule itself rather than restated: its TBase and
