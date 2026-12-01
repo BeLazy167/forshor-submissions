@@ -186,7 +186,8 @@ the full order-finding run, on the reference multiplier:
     `b` is the family's own width: 2,049, 2,347 or 4,398 qubits.
 * **Not the `exponent` family.** The semiclassical readout replaces that QFT by measured phases, so a design that names
   `exponent` is refused, `exact` included.
-* **Nothing else.** A design may set only the QFT families above; any other field is refused, and the refusal names it.
+* **Nothing else.** A design may set only the QFT families above and the catalytic phase-product steps below; any other
+  field is refused, and the refusal names it.
 
 **Three examples.** Each is a complete block for the end of `namespace PolicySubmission`, before `end PolicySubmission`, in a
 file whose header carries the import above. All three were built with the verifier and checked as written.
@@ -266,7 +267,7 @@ refused submission is not published and nothing is written to the archive.
 * a design in a file that does not declare the semiclassical readout;
 * a design on the PhaseTripleProduct board;
 * the `exponent` family;
-* any field other than `data`, `work` and `scratch`; the refusal names the field;
+* any field other than `data`, `work`, `scratch` and the catalytic steps of the next section; the refusal names the field;
 * a declaration that is not the one form above: a second copy, a nested or other namespace, an attribute or modifier
   line, the name mentioned anywhere else;
 * a design together with a standalone synthesis primitive (ForShor's build refuses the pair:
@@ -308,9 +309,64 @@ It prices the document with the boards' own rules, so it prints the numbers the 
 The rules are copied into the pack's `export_v2/` byte for byte, and the pack refuses to price under any other engine model.
 `--source` checks that the document's design is the one your file declares; without it the document is priced as it stands.
 Whatever hosted intake refuses in the document or the file (the `exponent` family, a multiplier topology, a profile, a rotation
-or phase-product step backend, a design without the readout, a design the file does not declare) is refused by name with the
-same message, and nothing is priced. `examples/forshor_readout_design.policy.json` is the first example above, printed for the
+backend, a phase-product step route other than catalytic, a design without the readout, a design the file does not declare) is refused by name with the
+same message, and nothing is priced. A design with catalytic phase-product steps is priced the same way (next section). `examples/forshor_readout_design.policy.json` is the first example above, printed for the
 template, with its `Policy.lean` beside it. `starter.py price` prices a policy's tables under the default design only.
+
+#### Choose a phase-product step design
+
+The same `submittedFullRunDesign` may also make any of the reference multiplier's four **phase-product steps** catalytic:
+`step1` and `step5` (controlled by the round's exponent bit, one call per round), `step2`, and `step4` (inside the
+comparison, twice per modular multiplication). The readout declaration and every rule of the QFT design above still apply,
+and a step may be set with or without any QFT family.
+
+* **What changes.** A step keeps its Toom–Cook recursion. At every product leaf, instead of synthesising the leaf's
+  rotations, the leaf computes its signed product once and adds a few shifted copies of it into the shared catalyst
+  register, one addition for each nonzero digit of the leaf's angle written to `W + G` bits, then uncomputes the product.
+  Steps 1 and 5 first form the product controlled by the round's bit, reusing the ANDs the step already pays for. The
+  step's rotations disappear from the run; its additions cost 4 T per AND.
+* **The declaration.** `step2 := some (.catalytic ⟨units, scale, by decide, by decide, by decide⟩)`, the error allowance
+  written as for a QFT family. `some .rossSelinger` is the default route and means the same as leaving the step out.
+* **The allowance is the step's total** over every call of the step in the run, in operator norm, every leaf counted with
+  no cancellation. It is taken out of the same synthesis budget as the QFT families' allowances, so all of them together must
+  sum to less than `5e-3` at δ = 1e-2, or the design is refused, naming both kinds of allowance.
+* **The pricer chooses the precision.** For each step it takes the cheapest register width `W` (32 to 64 qubits) and guard
+  `G` whose error bound, over every leaf, fits the allowance. A step whose allowance admits no width, or whose cheapest width
+  lies on the edge of that range, is refused by name: loosen or tighten the allowance.
+* **One register.** Every catalytic QFT family and every catalytic step adds into the same catalyst register, so it is as
+  wide as the widest of them (a step of width `W` uses the register's top `W` qubits). A step alone creates the register.
+* **Qubits.** While a leaf adds, it holds its product, and on Steps 1 and 5 the controlled copy, beside one addition's
+  carries. On the template's own policy that raises the run's live-qubit peak by about 60 to 90 qubits, plus the register.
+
+**An example.** Beside the three QFT families catalytic at `25e-5`, Steps 2 and 4 catalytic:
+
+```lean
+def submittedDesign : Shor.SubmissionDesign := { readout := .semiclassical }
+
+def submittedFullRunDesign : Shor.FullRunDesign :=
+  { data := some ⟨.catalytic, .approximate ⟨25, 5, by decide, by decide, by decide⟩⟩,
+    work := some ⟨.catalytic, .approximate ⟨25, 5, by decide, by decide, by decide⟩⟩,
+    scratch := some ⟨.catalytic, .approximate ⟨25, 5, by decide, by decide, by decide⟩⟩,
+    step2 := some (.catalytic ⟨75, 5, by decide, by decide, by decide⟩),
+    step4 := some (.catalytic ⟨245, 5, by decide, by decide, by decide⟩) }
+```
+
+On the template's own policy the three QFT families alone give 1,020,219,052,649 T at 9,249 qubits; adding Steps 2 and 4
+as above gives 911,356,757,400 T at 9,312 qubits; all four steps at `1e-3` each give 871,127,669,212 T at 9,334 qubits.
+`python suggest_phase_allowance.py policy.json [--steps step2 step4] [--keep-qft]` searches a grid of allowances for your own
+document, the steps' and the approximate QFT families' together (they share one budget), and prints the T-minimal lines; it
+prices with the same rule, but the price is the one `starter.py forshor-doc` prints for the document you build. Steps 1 and 5 are enumerated round by round, which takes a few minutes on a laptop.
+
+**The published panel** shows, for each catalytic step, its allowance, its `W` and `G`, its ANDs, the rotations it removes,
+the T of the signed product against the board's leaf, its error bound and its live qubits, with what a reader needs to
+re-derive them: the step's recursion as one exact Toom coefficient list per level (so any leaf's angle follows from your
+policy and the board instance), a Merkle root over the leaves' angles (for Steps 1 and 5, one per round, with each round's
+totals), and leaves drawn from those roots, opened. The publisher re-derives every leaf of Steps 2 and 4 and of eight drawn
+rounds of Steps 1 and 5; the browser checks the openings.
+
+**What hosted intake refuses** beyond the QFT design's list: any step route other than `.catalytic` (or the default); a step
+in a file whose multiplier is not the reference one; a step without the semiclassical readout; an allowance too small for
+any width, or whose cheapest width is on the edge of the range.
 
 #### Local only; does not publish
 
@@ -327,7 +383,8 @@ treat its local number as a board number.
 
 Nothing outside the two lists above can be selected, locally or otherwise.
 
-* **Any other full-run design field.** A design may set only the `data`, `work` and `scratch` QFT families, as above; any
+* **Any other full-run design field.** A design may set only the `data`, `work` and `scratch` QFT families and catalytic
+  phase-product steps, as above; any
   other field is refused, and the refusal names it.
 * **A precision.** There is no precision to select. The boards rank at δ = 0.01; each published policy also carries panels at
   3e-4, 1e-4 and 1e-6. A QFT design is priced at δ = 0.01 only, and the panels at the other three precisions carry the

@@ -1,4 +1,11 @@
+import os
+import tempfile
+
 import pytest
+
+# The phase-step enumeration cache (`export_v2/phase_cache.py`) of a test run lives and dies with it: a test never reads
+# an entry an earlier run or the developer's own pricing left in ~/.cache, unless the caller names a directory itself.
+os.environ.setdefault("FORSHOR_PHASE_CACHE", tempfile.mkdtemp(prefix="forshor-phase-test-"))
 
 
 def pytest_addoption(parser):

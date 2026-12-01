@@ -526,7 +526,7 @@ def test_the_overlay_fingerprints_its_own_bytes():
 def test_the_receipt_carries_the_rule_identity(priced):
     policy, full = priced
     out = overlay.project(policy, full, {"exponent": _approx("1e-6")})
-    assert out["pricingRule"] == overlay.RULE == "qft-design-axis-v4"
+    assert out["pricingRule"] == overlay.RULE == "qft-design-axis-v5"
     assert out["ruleSha256"] == overlay.rule_fingerprint() and out["epoch"] == overlay.EPOCH
     assert out["families"]["exponent"]["realization"].startswith("ReferenceQFT(w, k_max)")
     assert "kMaxSource" not in out

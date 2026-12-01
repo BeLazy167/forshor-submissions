@@ -87,9 +87,11 @@ peak extra by is added (`workspaceQubits`). On the offered designs the merged ad
 run's existing peak at every QFT site (the peak is set by a phase-product step), so they add no qubits; an exact
 catalytic family's 2 (w - 1) does exceed it, and the excess is charged.
 
-SCOPE. QFT families only: `data`, `work`, `scratch`, `exponent`. The four phase-product steps --
-`step1`, `step2`, `step4` and `step5` -- are fields of the same compiled selector record but are not
-priced here; a design mapping carrying any of them is REFUSED, not quietly ignored.
+SCOPE. QFT families: `data`, `work`, `scratch`, `exponent`. The four phase-product steps -- `step1`, `step2`,
+`step4` and `step5` -- are fields of the same compiled selector record. A step is accepted only as a catalytic step
+(`{"backend": "catalytic", "max_error": ...}`), planned by `phase_overlay` and priced beside the semiclassical readout
+(`readout_qft_overlay`), its allowance carved from the same pool before the one division; `project` (the coherent run)
+refuses it. Every other step value is REFUSED, not quietly ignored.
 
 FAIL CLOSED. An unrecognised backend, an unparseable `max_error`, an out-of-scope selector, a family this
 overlay cannot honour, or allowances that leave no synthesis budget RAISE and name the family and the
@@ -106,7 +108,7 @@ from .canon import epoch_of
 from .mapping import DELTA_VALUES
 
 EPOCH = "ab1f8887b1b50e56"
-RULE = "qft-design-axis-v4"
+RULE = "qft-design-axis-v5"
 
 #: The QFT register families this overlay prices, and the layout width each one's QFT site runs at
 #: (`site_engine/fullalg.py:187-199` `_site_label`: "QFT on data+1", "QFT on work", "Step 4 cmpLtNW:
@@ -117,9 +119,9 @@ FAMILIES = tuple(FAMILY_WIDTH)
 BACKENDS = ("ross_selinger", "catalytic")
 TARGETS = ("exact", "approximate")
 
-#: Selector fields of the same compiled record that this overlay must not price (see SCOPE above).
-#: All four phase-product steps, the same set `full_run_design.PHASE_STEPS` refuses on the explicit path, so
-#: each one is refused by name as a phase-product step rather than as an unrecognised family.
+#: Selector fields of the same compiled record that are not QFT families (see SCOPE above): all four phase-product
+#: steps, the same set `full_run_design.PHASE_STEPS` names, so each is refused by name as a phase-product step rather
+#: than as an unrecognised family unless it is a catalytic step.
 OUT_OF_SCOPE = ("step1", "step2", "step4", "step5")
 
 #: Rational upper bound for pi (pi < 3.14159265358979323846264338328), as in `primitive_overlay`.
@@ -276,11 +278,14 @@ def parse_design(design):
         return {}
     _require(hasattr(design, "keys") and hasattr(design, "__getitem__"),
              f"QFT design must be a mapping with per-family keys {list(FAMILIES)}; got {type(design).__name__}")
+    from .phase_overlay import is_catalytic_step
+
     for field in OUT_OF_SCOPE:
-        _require(field not in design,
+        _require(field not in design or is_catalytic_step(design[field]),
                  f"QFT design names the phase-product step {field!r}, which is refused: this design path prices "
-                 f"the QFT families {list(FAMILIES)} only; re-submit without {field!r}")
-    unknown = sorted(set(design) - set(FAMILIES))
+                 f"the QFT families {list(FAMILIES)} and catalytic phase-product steps only; re-submit without "
+                 f"{field!r}")
+    unknown = sorted(set(design) - set(FAMILIES) - set(OUT_OF_SCOPE))
     _require(not unknown,
              f"QFT design has keys this overlay cannot honour: {unknown} (known families: {list(FAMILIES)})")
     out = {}
@@ -316,18 +321,25 @@ def parse_design(design):
     return out
 
 
-def check_budget(plan, delta_key=None):
-    """Refuse, naming the families and their values, a plan whose allowances leave no synthesis budget at the
-    design's delta (`mapping.DESIGN_DELTA` by default): the allowances must sum to less than the pool."""
+def _claims_message(named, steps, claimed, pool, key):
+    phase = f" and the phase-product steps' max_error allowances {steps}" if steps else ""
+    return (f"QFT design: the families' max_error allowances {named}{phase} sum to {float(claimed)!r}, which leaves no "
+            f"synthesis budget out of the pool {float(pool)!r} (half of delta {key}); it is refused, not priced")
+
+
+def check_budget(plan, delta_key=None, phase=None):
+    """Refuse, naming the families, the steps and their values, a plan whose allowances leave no synthesis budget at
+    the design's delta (`mapping.DESIGN_DELTA` by default): the families' and the catalytic steps' allowances
+    (`phase_overlay.parse_phase`) must together sum to less than the pool."""
     from .mapping import DESIGN_DELTA
 
     key = DESIGN_DELTA if delta_key is None else delta_key
     named = {f: v[2] for f, v in plan.items() if v[1] == "approximate"}
+    steps = {s: v[0] for s, v in (phase or {}).items()}
     claimed = sum((allowance_of(f, e) for f, e in named.items()), Fraction(0))
+    claimed += sum((v[1] for v in (phase or {}).values()), Fraction(0))
     pool = Fraction(1, 2) * Fraction(key)
-    _require(claimed < pool,
-             f"QFT design: the families' max_error allowances {named} sum to {float(claimed)!r}, which leaves no "
-             f"synthesis budget out of the pool {float(pool)!r} (half of delta {key}); it is refused, not priced")
+    _require(claimed < pool, _claims_message(named, steps, claimed, pool, key))
     return plan
 
 
@@ -394,10 +406,11 @@ def _site_extras(fa, policy, coherent, measured):
     return sites
 
 
-def site_excess(sites, peak_extra, workspace, need=_require):
+def site_excess(sites, peak_extra, workspace, need=_require, leaf=None):
     """The qubits a design adds beyond the run's peak extra: each designed QFT site's extra replaced (`workspace[family]`:
-    a catalytic family's 2 k_max merged-addition temporaries, or None for a Ross-Selinger band, max(native, 1)), the new
-    maximum over the sequential sites, less the frozen peak extra. The native timeline must reproduce that peak extra."""
+    a catalytic family's 2 k_max merged-addition temporaries, or None for a Ross-Selinger band, max(native, 1)), each
+    catalysed phase-product step's phase raised by its leaf's live qubits (`leaf[phase index]`), the new maximum over the
+    sequential sites, less the frozen peak extra. The native timeline must reproduce that peak extra."""
     need(max(sites.values()) == int(peak_extra),
          f"QFT design: the live-qubit timeline's peak {max(sites.values())} is not the run's peak extra {peak_extra}; "
          f"the design's qubits cannot be re-derived, so it is reported as unpriced")
@@ -405,15 +418,21 @@ def site_excess(sites, peak_extra, workspace, need=_require):
     for family, ws in workspace.items():
         need(family in new, f"QFT family {family!r} has no site on the live-qubit timeline")
         new[family] = max(new[family], 1) if ws is None else ws
+    for phase, qubits in (leaf or {}).items():
+        need(phase in new, f"phase-product phase {phase!r} has no site on the live-qubit timeline")
+        new[phase] = sites[phase] + qubits
     return max(0, max(new.values()) - int(peak_extra))
 
 
-def price_design(policy, coherent, plan, *, base, rotations, peak_extra, refuse=_refuse, skip_width=None):
+def price_design(policy, coherent, plan, *, base, rotations, peak_extra, refuse=_refuse, skip_width=None,
+                 phase_plan=None):
     """The design's census patch and the ONE division of the pool, from a starting census `(base, rotations)`.
 
     `qft_overlay.project` starts from the coherent census; `readout_qft_overlay` starts from the readout's
-    patched one and passes `skip_width` (the measured register, whose QFT the readout removed). Returns the
-    priced families, the new census, the budget ledger, the catalyst and the qubit charges."""
+    patched one and passes `skip_width` (the measured register, whose QFT the readout removed) and the catalytic
+    phase-product steps' `phase_plan` (`phase_overlay.phase_plan`), whose allowances are carved from the same pool and
+    whose leaves add into the same gradient. Returns the priced families and steps, the new census, the budget ledger,
+    the catalyst and the qubit charges."""
     def need(condition, message):
         if not condition:
             refuse(message)
@@ -499,10 +518,32 @@ def price_design(policy, coherent, plan, *, base, rotations, peak_extra, refuse=
             entry["errorBound"] = _upper_float(error)
             families[family] = entry
 
+    # The catalytic phase-product steps: their census patch, their allowances out of the same pool, and their leaves'
+    # additions into the same gradient (a step of width W_s < b adds into the gradient's top W_s qubits).
+    phase_plan = phase_plan or {}
+    phase_bounds, phase_claimed, leaf_qubits = {}, Fraction(0), {}
+    if phase_plan:
+        from . import phase_overlay
+
+        for step, p in phase_plan.items():
+            need(p["bound"] <= p["allowance"],
+                 f"phase-product step {step!r}: its error bound {float(p['bound'])!r} exceeds its max_error "
+                 f"{p['maxError']!r}")
+            base += p["shellDeltaT"] + p["rowsT"]
+            rotations -= p["sitesRemoved"]
+            phase_claimed += p["allowance"]
+            phase_bounds[step] = p["bound"]
+            b_needed = max(b_needed, p["W"])
+            phase = phase_overlay.STEP_PHASE[step]
+            leaf_qubits[phase] = max(leaf_qubits.get(phase, 0), p["leafQubits"])
+        claimed += phase_claimed
+    steps = sorted(phase_plan)
+
     need(base >= 0 and rotations >= 1,
          f"QFT design produced an invalid census (T_base={base}, rotations={rotations})")
-    identity = not designed
+    identity = not designed and not steps
     catalysed = sorted(catalysed)
+    has_catalyst = bool(catalysed or steps)
     pool = Fraction(fa.sc.ROTATION_FRACTION) * delta_exact
     if identity:
         # Nothing carved: the engine's own division, so the default is the identical float expression.
@@ -510,29 +551,30 @@ def price_design(policy, coherent, plan, *, base, rotations, peak_extra, refuse=
         eps = fa.sc.rotation_eps(delta, rotations)
         prep = rest = None
     else:
-        prep = min(pool / 10, (pool - claimed) / 2) if catalysed else Fraction(0)
+        prep = min(pool / 10, (pool - claimed) / 2) if has_catalyst else Fraction(0)
         rest = pool - claimed - prep
         named = {f: plan[f][2] for f in designed if plan[f][1] == "approximate"}
-        need(rest > 0,
-             f"QFT design: the families' max_error allowances {named} sum to {float(claimed)!r}, which leaves no "
-             f"synthesis budget out of the pool {float(pool)!r} (half of delta {delta_key}); it is refused, not priced")
+        need(rest > 0, _claims_message(named, {s: phase_plan[s]["maxError"] for s in steps}, claimed, pool, delta_key))
         eps = _lower_float(rest / rotations)
         rate = fa.sc.ts_per_rotation_eps(eps)
-        ledger = sum(error_bounds.values(), Fraction(0)) + prep + rotations * Fraction(eps)
+        ledger = (sum(error_bounds.values(), Fraction(0)) + sum(phase_bounds.values(), Fraction(0)) + prep
+                  + rotations * Fraction(eps))
         need(ledger <= pool <= delta_exact,
              f"QFT design: its error ledger {float(ledger)!r} exceeds the pool {float(pool)!r}")
 
     catalyst, prep_t = None, 0.0
-    if catalysed:
+    if has_catalyst:
         cs, _cat = _catalysis()
         b = b_needed
-        need(b >= B_MIN, f"QFT families {catalysed}: a catalyst of {b} qubits is below {B_MIN}")
+        users = (f"QFT families and phase-product steps {catalysed + steps}" if steps
+                 else f"QFT families {catalysed}")
+        need(b >= B_MIN, f"{users}: a catalyst of {b} qubits is below {B_MIN}")
         prep_rotations = b - 3
         need(0 < prep / prep_rotations < 1,
-             f"QFT families {catalysed}: a catalyst of width {b} would prepare {prep_rotations} rotations against "
+             f"{users}: a catalyst of width {b} would prepare {prep_rotations} rotations against "
              f"a budget of {float(prep)!r}, which is not a usable per-rotation tolerance")
         prep_t = float(cs.catalyst_prep_T(b, float(prep)))
-        need(prep_t > 0.0, f"QFT families {catalysed}: catalyst_prep_T({b}) is {prep_t!r}")
+        need(prep_t > 0.0, f"{users}: catalyst_prep_T({b}) is {prep_t!r}")
         catalyst = {"backend": "catalytic", "families": catalysed, "b": b, "bRule": B_RULE, "mergeRule": MERGE_RULE,
                     "registerQubits": b, "prepBudget": str(prep), "prepRotations": prep_rotations, "prepT": prep_t,
                     "T": prep_t,
@@ -540,20 +582,34 @@ def price_design(policy, coherent, plan, *, base, rotations, peak_extra, refuse=
                     "realization": "one shared PhaseGradientState(b), prepared once (b - 3 Ross-Selinger rotations "
                                    "against the prep budget, plus 1 T), live for the whole run and restored after "
                                    "every addition"}
+        if steps:
+            catalyst.update(phaseSteps=steps, bRule=B_RULE + "; and at least every catalytic phase-product step's W")
     total = base + rotations * rate + prep_t
     extra = 0
-    if designed:
-        extra = site_excess(_site_extras(fa, policy, coherent, skip_width is not None), peak_extra, site_workspace, need)
+    if designed or steps:
+        sites = _site_extras(fa, policy, coherent, skip_width is not None)
+        extra = site_excess(sites, peak_extra, site_workspace, need, leaf=leaf_qubits)
+        for step, p in phase_plan.items():
+            p["phase"] = phase_overlay.STEP_PHASE[step]
+            p["phaseExtra"] = sites[p["phase"]]
     budget = None
     if not identity:
         budget = {"delta": delta_key, "pool": str(pool), "allowances": str(claimed), "prepBudget": str(prep),
                   "synthesisBudget": str(rest), "prepRule": PREP_RULE, "bandRule": BAND_RULE,
                   "ledger": {"qftApproximation": _upper_float(sum(error_bounds.values(), Fraction(0))),
                              "gradientPrepare": float(prep), "synthesis": float(rest)}}
-    return {"T": total, "TBase": int(base), "rotations": int(rotations), "tPerRotation": rate, "eps": eps,
-            "families": families, "substituted": sorted(designed), "catalysed": catalysed, "catalyst": catalyst,
-            "identity": identity, "budget": budget, "catalystQubits": catalyst["b"] if catalyst else 0,
-            "workspaceQubits": extra}
+        if steps:
+            budget["phaseAllowances"] = str(phase_claimed)
+            budget["ledger"]["phaseApproximation"] = _upper_float(sum(phase_bounds.values(), Fraction(0)))
+    out = {"T": total, "TBase": int(base), "rotations": int(rotations), "tPerRotation": rate, "eps": eps,
+           "families": families, "substituted": sorted(designed), "catalysed": catalysed, "catalyst": catalyst,
+           "identity": identity, "budget": budget, "catalystQubits": catalyst["b"] if catalyst else 0,
+           "workspaceQubits": extra}
+    if steps:
+        from . import phase_overlay
+
+        out["phaseSteps"] = phase_overlay.block_of(phase_plan, _upper_float)
+    return out
 
 
 def project(policy, coherent, design=None):
@@ -562,9 +618,15 @@ def project(policy, coherent, design=None):
     `design=None`, an all-exact Ross-Selinger design, and a design whose families are all absent or None are
     BIT-IDENTICAL to `coherent`: nothing is substituted or carved, so the division returns the same rate and
     `base + rotations * rate` is the same float expression the engine evaluated."""
+    from .phase_overlay import parse_phase
+
     fa = engine.load().fullalg
     _check_reference(fa, coherent, "QFT overlay")
     plan = parse_design(design)
+    steps = sorted(parse_phase(design))
+    _require(not steps,
+             f"QFT design names the catalytic phase-product step(s) {steps}, which are priced beside the semiclassical "
+             f"readout only; a coherent run carrying them is refused, never priced without them")
     j = price_design(policy, coherent, plan, base=int(coherent["T_base"]), rotations=int(coherent["rotations"]),
                      peak_extra=coherent["peak_extra"])
     added = j["catalystQubits"] + j["workspaceQubits"]

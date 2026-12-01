@@ -151,7 +151,7 @@ def test_a_compiled_document_prices_a_panel_carrying_a_qft_projection(policy, ep
 
     views = pricing.price_views(policy, "Submission aaaaaaaaaaaa", "1e-2", ["full"], design=design)
     projection = views["full"]["full"]["qft"]
-    assert projection["pricingRule"] == qft_overlay.RULE == "qft-design-axis-v4"
+    assert projection["pricingRule"] == qft_overlay.RULE == "qft-design-axis-v5"
     assert projection["epoch"] == qft_overlay.EPOCH == "ab1f8887b1b50e56"
     assert projection["ruleSha256"] == qft_overlay.rule_fingerprint()
     assert set(projection["families"]) == set(design)

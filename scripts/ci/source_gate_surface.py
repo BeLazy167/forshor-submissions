@@ -73,7 +73,11 @@ KNOWN_DUPLICATE_COLUMNS = [('check_full_run_selector', 'check_legacy_full_run_so
 #: cause in `selector_cause` (18) changed.
 #: And again when the readout refusal was reworded (`cd211a9b...` before): over the same 793 sources NO verdict
 #: moved; only the readout refusal's text changed.
-SURFACE_DIGEST = 'b8864af1d583cd5c6427eee8eab8ef1add4dec15940727fccd326beeee63b430'
+#: And again when the full-run design admitted catalytic phase-product steps (`b8864af1...` before): over the same
+#: 793 sources NO verdict moved; only the full-run refusal's closing sentence changed (108 observations). The corpus
+#: gained two bodies (829 sources): a catalytic step beside the readout, admitted, and a step naming another route,
+#: refused by name.
+SURFACE_DIGEST = 'edd43b92a8a70127b9fdcd4cc4ee1a2573cca2bcc083c5597fed33c8b34e6261'
 
 HEADERS = {
     'policy': f'import {POLICY_IMPORT}\n',
@@ -139,7 +143,10 @@ BODIES = (
     # the same design without the readout declaration and beside it but selecting a multiplier topology.
     + [('fullrun/design-beside-readout', _MEASURED + _DESIGN.format('data := some ⟨.rossSelinger, .exact⟩')),
        ('fullrun/design-alone', _DESIGN.format('data := some ⟨.rossSelinger, .exact⟩')),
-       ('fullrun/design-topology', _MEASURED + _DESIGN.format('multiplier := .quotientStream'))]
+       ('fullrun/design-topology', _MEASURED + _DESIGN.format('multiplier := .quotientStream')),
+       ('fullrun/design-catalytic-step',
+        _MEASURED + _DESIGN.format('step2 := some (.catalytic ⟨1, 3, by decide, by decide, by decide⟩)')),
+       ('fullrun/design-step-route', _MEASURED + _DESIGN.format('step2 := some .rossSelinger, step4 := some .selectiveKick'))]
     + [('plain/data', 'def points := #[1, 2, 3]'),
        ('plain/empty', ''),
        ('plain/banned', 'def p := by native_decide'),
