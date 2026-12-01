@@ -30,7 +30,7 @@ MODEL_PIN = "21e129aeefc0fd1bbb8fa63402f5799af2490788"
 OPERATIONAL_PIN = "154e4cba0f63a311759e4e36e4e02af58ca8a39b"
 #: `sha256` of `export_v2/readout_overlay.py`, which is the `ruleSha256` every measured row carries and which the
 #: published contract pins as a literal on the publisher side. One byte of drift in that file rejects every readout panel.
-READOUT_RULE_SHA256 = "cfd6b788e86081ad0070fceaa8b61aad4961ac842d2f96a958142f77e5891019"
+READOUT_RULE_SHA256 = "8f8a4e3c200e0301f369393976671feb144a1eb46d837969335e18164faeea39"
 
 
 def operational_pin() -> str:

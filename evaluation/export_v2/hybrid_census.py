@@ -46,7 +46,7 @@ from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from . import engine
+from . import engine, pp_provider
 from .canon import sha256_hex
 
 SCHEMA = "forshor.hybrid/v1"
@@ -344,7 +344,7 @@ def _fa():
 
 def site_need(lp, a: int, b: int) -> Tuple[int, int]:
     """One policy product at grown widths on the pools: 1 + `Policy.reserveNeed` (sign bits X[0], Z[0])."""
-    x, z = lp.reserve_need(int(a), int(b))
+    x, z = pp_provider.of(lp).reserve_need(int(a), int(b))
     return (1 + x, 1 + z)
 
 
@@ -371,7 +371,7 @@ def twiddles(n: int, t: Optional[int] = None) -> Counter:
 def qft_need(lp, n: int, t: Optional[int] = None) -> Tuple[int, int]:
     """`Policy.qftWorkspaceNeed` of a (truncated) CT: max over its split nodes of 1 + reserveNeed of the twiddle."""
     if t is None:
-        return tuple(_fa().pi.qft_workspace_need(lp, int(n)))
+        return tuple(pp_provider.of(lp).qft_workspace_need(int(n)))
     needs = [site_need(lp, a, b) for (a, b) in _twiddles(n, t)]
     return (max([x for x, _ in needs] or [0]), max([z for _, z in needs] or [0]))
 
@@ -394,6 +394,8 @@ BOARD_WIDTH_RULE = "exact"
 def board_lp(policy):
     """The priced policy as an l2q `PhasePolicy` at the board's width rule (an l2q policy is taken as given)."""
     fa = _fa()
+    if isinstance(policy, pp_provider.PhaseProduct):
+        return policy
     return policy if isinstance(policy, fa.lpol.PhasePolicy) else fa.to_l2q_full(policy, BOARD_WIDTH_RULE)
 
 
@@ -404,21 +406,21 @@ def _impl() -> str:
 def approx_qft_peak(lp, n: int, t: Optional[int]) -> int:
     """`approxQftPeak P t n` (ApproxPolicyPeak.lean:40): max over split nodes of 2 + peakReserve of the truncated twiddle.
     With t = None (or t >= ceil(n/2)) it is `qftPeak`."""
-    ppk = _fa().ppk
+    pp = pp_provider.of(lp)
     if t is None:
-        return int(ppk.qft_peak(lp, int(n), _impl()))
-    return max([2 + ppk.peak_reserve(lp, a, b, _impl()) for (a, b) in _twiddles(n, t)] or [0])
+        return int(pp.qft_peak(int(n), _impl()))
+    return max([2 + pp.peak_reserve(a, b, _impl()) for (a, b) in _twiddles(n, t)] or [0])
 
 
 def row_term(lp, row: Dict[str, Any]) -> int:
     """A row's peak term over the base: products 2 + peakReserve (balanced: 2 + `sitePeakU`); transforms `qftPeak` (the
     scaled a = -M member walks the same tree, lemma 11; approx_qft its truncated tree)."""
-    ppk = _fa().ppk
+    pp = pp_provider.of(lp)
     tmpl, a, b = row["template"], int(row["xw"]), int(row["zw"])
     if tmpl in BALANCED:
-        return 2 + int(ppk.site_peak(lp, a, b, _impl()))
+        return 2 + int(pp.site_peak(a, b, _impl()))
     if tmpl in ("phase_product", "cphase_product"):
-        return 2 + int(ppk.peak_reserve(lp, a, b, _impl()))
+        return 2 + int(pp.peak_reserve(a, b, _impl()))
     if tmpl == "approx_qft":
         return approx_qft_peak(lp, a, row["t"])
     if tmpl == "leading_qft":
@@ -429,7 +431,7 @@ def row_term(lp, row: Dict[str, Any]) -> int:
         # The same direct CPhase gates on the cross pairs of order <= t (truncPlan): none below t = 2.
         return 1 if a >= 2 and int(row["t"]) >= 2 else 0
     if tmpl in ("qft", "scaled_qft"):
-        return int(ppk.qft_peak(lp, a, _impl()))
+        return int(pp.qft_peak(a, _impl()))
     refuse("R:hybrid-census", f"no timeline rule for template {tmpl!r}")
 
 
@@ -460,7 +462,7 @@ def static_layout(lp, d: int, w: int, X: int, Z: int, xW: Optional[int] = None) 
     if xW is None:
         regs = {"control": 1, **regs}
     else:
-        regs = {"x": xW + sum(_fa().pi.qft_workspace_need(lp, int(xW))), **regs}
+        regs = {"x": xW + sum(pp_provider.of(lp).qft_workspace_need(int(xW))), **regs}
     return {"registers": regs, "total": sum(regs.values()),
             "rule": "data = d + max(3, X + 1), work = w + max(2, Z + 1), flag 1, plus the control (measured) or the "
                     "exponent register with its reference-IQFT reserve (coherent); hybridStatic / static_minimal"}
@@ -499,8 +501,8 @@ def reference_doc_id() -> int:
 def expand_balanced(lp, site: Tuple) -> Tuple:
     """The plain sites one balanced call (template, xw, zw, xCap, zCap) makes: the frozen reference's balanced body under lp."""
     fa = _fa()
-    return tuple(fa.pr._expand_balanced(lp, tuple(int(x) if not isinstance(x, str) else x for x in site),
-                                        reference_doc_id()))
+    return tuple(pp_provider.of(lp).expand_balanced(tuple(int(x) if not isinstance(x, str) else x for x in site),
+                                                    reference_doc_id()))
 
 
 # ============================================================================ the walker
@@ -672,7 +674,7 @@ def port_binding(lp, *, readout: str, cutoffs: Cutoffs = EXACT, balanced: bool =
     provider = ("stacked" if cutoffs.any else "balanced") if balanced else "policy"
     b = Bound(readout, provider, d, w, xW, xW, pools, cutoffs, sites, rows, core_ops(d, w, step3), timeline(lp, rows),
               static_layout(lp, d, w, *pools, xW=None if readout == "measured" else xW),
-              int(_fa().ppk.qft_peak(lp, xW, _impl())) if readout == "coherent" else None,
+              int(pp_provider.of(lp).qft_peak(xW, _impl())) if readout == "coherent" else None,
               balanced_split_record(lp, rows) if balanced else [], step3=step3)
     b.evidence = {"source": "closed form (port of Hybrid.hybridRows)", "censusSha256": census_sha256(rows)}
     return b
@@ -924,7 +926,7 @@ def bind_compiled_hybrid(policy, document, *, verifier_pin, lean_source, selecti
     except fa.pr.ir_v1.IRv1Error as error:
         raise HybridRefused(f"R:hybrid-ir: {error}") from error
     b = Bound(readout, block["provider"], d, w, xW, xW, (X, Z), cutoffs, sites, rows, ops, terms, static,
-              int(fa.ppk.qft_peak(lp, xW, _impl())) if readout == "coherent" else None, split,
+              int(pp_provider.of(lp).qft_peak(xW, _impl())) if readout == "coherent" else None, split,
               design=design, scaled_route=route, selected=True, step3=step3)
     b.evidence = {**evidence, "selection": {k: v for k, v in derived.items() if k != "hybrid"}, "irSha256": sha256_hex(block["ir"]), "censusSha256": census_sha256(rows),
                   "documentSha256": sha256_hex(document), "policyDigest": digest,

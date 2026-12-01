@@ -305,91 +305,212 @@ def _qft_own(w: int, mult: int, acc: Counter) -> None:
         todo[right] += m
 
 
-def _price_full(policy, tree_at, key, deltas, narrow: bool = True) -> dict:
-    """The full board with `tree_at(wx, wz)` the tree the phase-product call on (wx, wz) starts from. `policy` is the
-    tcost policy of the bands; `key` identifies `tree_at` (same key, same function)."""
-    f = _full()
-    cc, ppk, pr, ppp, fa = f.cc, f.ppk, f.pr, f.ppp, f.fa
-    LP = fa.to_l2q_full(policy)
-    spec = fa.HEADLINE.with_(negate=cc.DEFAULT_NEGATE)
-    impl = spec.negate
-    tables = [band.table for band in LP.bands]
-    memo: dict = {}
+class TreeRun:
+    """The full board's recursion under `tree_at(wx, wz)`, the tree the phase-product call on (wx, wz) starts from:
+    its cost, reserve need and live peak per call, and the run's census. `policy` is the tcost policy of the bands;
+    `key` identifies `tree_at` (same key, same function). `_price_full` and the PhaseProduct provider
+    (`pp_provider.TreeProvider`) both read the run from here, so the two cannot disagree."""
 
-    def step(node, wx, wz):
+    def __init__(self, policy, tree_at, key, narrow: bool = True):
+        f = _full()
+        self.f, self.policy, self.key, self.narrow = f, policy, key, narrow
+        cc, self.fa = f.cc, f.fa
+        self.LP = self.fa.to_l2q_full(policy)
+        self.spec = self.fa.HEADLINE.with_(negate=cc.DEFAULT_NEGATE)
+        self.impl = self.spec.negate
+        self.tables = [band.table for band in self.LP.bands]
+        self._tree_at, self._trees, self._memo = tree_at, {}, {}
+        self.holder = _TreeNeed(self.LP, key, lambda wx, wz: self.need(self.at(wx, wz), wx, wz))
+
+    def at(self, wx, wz):
+        if (wx, wz) not in self._trees:                 # kept for the whole run: the memo keys on identity
+            self._trees[wx, wz] = self._tree_at(wx, wz)
+        return self._trees[wx, wz]
+
+    def _step(self, node, wx, wz):
         _, band, children = node
+        tables = self.tables
         if band >= len(tables) or len(children) != 2 * tables[band].k - 1:
             return None
         table = tables[band]
         child = table.next_width(wx, wz)
         return (table, child, children) if child < max(wx, wz) else None
 
-    def widths_of(table, wx, wz, child, count):
-        return narrowing.checkpoint_widths(table, wx, wz, child) if narrow else [child] * count
+    def _widths(self, table, wx, wz, child, count):
+        return narrowing.checkpoint_widths(table, wx, wz, child) if self.narrow else [child] * count
 
-    def memoized(kind, fn):
-        def wrapped(node, wx, wz, *rest):
-            k = (kind, node if isinstance(node, str) else id(node), wx, wz, *rest)
-            if k not in memo:
-                memo[k] = fn(node, wx, wz, *rest)
-            return memo[k]
-        return wrapped
+    def _memoized(self, kind, node, wx, wz, rest, fn):
+        k = (kind, node if isinstance(node, str) else id(node), wx, wz, *rest)
+        if k not in self._memo:
+            self._memo[k] = fn()
+        return self._memo[k]
 
-    def leaf(wx, wz, controlled):
-        return (ppp._cleaf_cost if controlled else cc.leaf_cost)(wx, wz, spec.leaf)
-
-    def cost(node, wx, wz, controlled):
-        if node == "bands":
-            total = (ppp._ctree_cost if controlled else cc.tree_cost)(LP, wx, wz, spec, spec.leaf)
-            leaves, a, b = 1, wx, wz
-            while (s := LP.step(a, b)) is not None:
-                leaves, a, b = leaves * (2 * s[0].k - 1), s[1], s[1]
+    def cost(self, node, wx, wz, controlled):
+        """(TCost, leaf calls) of one call on (wx, wz) lowered through `node`."""
+        def compute():
+            cc, ppp, LP, spec = self.f.cc, self.f.ppp, self.LP, self.spec
+            if node == "bands":
+                total = (ppp._ctree_cost if controlled else cc.tree_cost)(LP, wx, wz, spec, spec.leaf)
+                leaves, a, b = 1, wx, wz
+                while (s := LP.step(a, b)) is not None:
+                    leaves, a, b = leaves * (2 * s[0].k - 1), s[1], s[1]
+                return total, leaves
+            s = None if node == "leaf" else self._step(node, wx, wz)
+            if s is None:
+                return (ppp._cleaf_cost if controlled else cc.leaf_cost)(wx, wz, spec.leaf), 1
+            table, child, children = s
+            total, leaves = cc.level_cost(cc.census_key(table), child, spec), 0
+            for sub, width in zip(children, self._widths(table, wx, wz, child, len(children))):
+                c, n = self.cost(sub, width, width, controlled)
+                total, leaves = total + c, leaves + n
             return total, leaves
-        s = None if node == "leaf" else step(node, wx, wz)
-        if s is None:
-            return leaf(wx, wz, controlled), 1
-        table, child, children = s
-        total, leaves = cc.level_cost(cc.census_key(table), child, spec), 0
-        for sub, width in zip(children, widths_of(table, wx, wz, child, len(children))):
-            c, n = cost(sub, width, width, controlled)
-            total, leaves = total + c, leaves + n
-        return total, leaves
+        return self._memoized("cost", node, wx, wz, (controlled,), compute)
 
-    def need(node, wx, wz):
+    def need(self, node, wx, wz):
         """`Tree.reserveNeed P node wx wz` (ForShor `PhaseProduct/Tree.lean`): (x side, z side)."""
-        if node == "bands":
-            return LP.reserve_need(wx, wz)
-        s = None if node == "leaf" else step(node, wx, wz)
-        if s is None:
+        def compute():
+            if node == "bands":
+                return self.LP.reserve_need(wx, wz)
+            s = None if node == "leaf" else self._step(node, wx, wz)
+            if s is None:
+                return (0, 0)
+            table, child, children = s
+            subs = [self.need(sub, width, width)
+                    for sub, width in zip(children, self._widths(table, wx, wz, child, len(children)))]
+            return (table.immediate_need("x", wx, wz) + table.k * max(x for x, _ in subs),
+                    table.immediate_need("z", wx, wz) + table.k * max(z for _, z in subs))
+        return self._memoized("need", node, wx, wz, (), compute)
+
+    def peak(self, node, wx, wz):
+        """`Tree.peakNeed P node wx wz`: the extra live qubits at the call's peak."""
+        def compute():
+            ppk = self.f.ppk
+            if node == "bands":
+                return ppk.peak_reserve(self.LP, wx, wz, self.impl)
+            s = None if node == "leaf" else self._step(node, wx, wz)
+            if s is None:
+                return 0
+            table, child, children = s
+            return (ppk._sub(table.k * child, wx) + ppk._sub(table.k * child, wz)
+                    + max(max(self.peak(sub, width, width)
+                              for sub, width in zip(children, self._widths(table, wx, wz, child, len(children)))),
+                          ppk.table_scratch(table, child, self.impl)))
+        return self._memoized("peak", node, wx, wz, (), compute)
+
+    # ---- per call, the tree chosen at the call's own widths
+
+    def call_cost(self, wx, wz, controlled):
+        return self.cost(self.at(wx, wz), wx, wz, controlled)
+
+    def reserve_need(self, wx, wz):
+        return self.need(self.at(wx, wz), wx, wz)
+
+    def pp(self, a, b):
+        return self.peak(self.at(a, b), a, b)
+
+    def qft_peak(self, n):                             # policy_peak.qft_peak, with the tree's `pp`
+        ppk = self.f.ppk
+        best, lo, hi = 0, n, n
+        for _ in range(n + 1):
+            best = max(best, ppk._qft_split_peak(self.pp, lo), ppk._qft_split_peak(self.pp, hi))
+            if hi < 2:
+                break
+            lo, hi = lo // 2, (hi + 1) // 2
+        return best
+
+    def site_peak(self, wx, wz):                       # policy_peak.site_peak
+        ppk = self.f.ppk
+        if wx == wz:
+            return self.pp(wx, wz)
+        plan = ppk.default_plan(max(wx, wz), min(wx, wz))
+        if plan is None:
+            return self.pp(wx, wz)
+        return ppk._split_peak(self.pp, plan[0], plan[1], max(wx, wz), min(wx, wz))
+
+    def phase_peaks(self, dW, wW, sW):
+        """policy_peak.modmul_phase_peaks: the modular multiplication's eight sequential phases."""
+        site_peak, qft_peak = self.site_peak, self.qft_peak
+        return [2 + site_peak(dW + 1, wW + 1), qft_peak(wW), qft_peak(dW + 1), 2 + site_peak(wW + 1, dW + 2),
+                sW + 2 if self.impl == "legacy" else 3, qft_peak(sW), 2 + site_peak(wW + 1, sW + 1),
+                2 + site_peak(dW + 2, wW + 1)]
+
+    def qft_workspace_need(self, n):
+        """`qftWorkspaceNeedOf (Tree.reserveNeed P t)` (ForShor `QFT/Statement.lean`)."""
+        if n < 2:
             return (0, 0)
-        table, child, children = s
-        subs = [need(sub, width, width) for sub, width in zip(children, widths_of(table, wx, wz, child, len(children)))]
-        return (table.immediate_need("x", wx, wz) + table.k * max(x for x, _ in subs),
-                table.immediate_need("z", wx, wz) + table.k * max(z for _, z in subs))
+        left, right = n // 2, n - n // 2
+        x, z = self.reserve_need(left + 1, right + 1)
+        lx, lz = self.qft_workspace_need(left)
+        rx, rz = self.qft_workspace_need(right)
+        return (max(1 + x, max(lx, rx)), max(1 + z, max(lz, rz)))
 
-    def peak(node, wx, wz):
-        if node == "bands":
-            return ppk.peak_reserve(LP, wx, wz, impl)
-        s = None if node == "leaf" else step(node, wx, wz)
-        if s is None:
-            return 0
-        table, child, children = s
-        return (ppk._sub(table.k * child, wx) + ppk._sub(table.k * child, wz)
-                + max(max(peak(sub, width, width)
-                          for sub, width in zip(children, widths_of(table, wx, wz, child, len(children)))),
-                      ppk.table_scratch(table, child, impl)))
+    def qft_cost(self, w):
+        """TCost of one `qft(w)`: its own H and TwoBitSwap gates and every twiddle phase product through the tree."""
+        cc, fa = self.f.cc, self.fa
+        from qualtran.bloqs.basic_gates import Hadamard, TwoBitSwap
+        own, twiddles = Counter(), Counter()
+        _qft_own(w, 1, own)
+        fa._qft_twiddles(w, 1, twiddles)
+        total = cc.callees_cost({Hadamard(): own["h"], TwoBitSwap(): own["swap"]})
+        for (_, x, z), m in sorted(twiddles.items(), key=lambda kv: (-max(kv[0][1:]), kv[0])):
+            total = total + self.call_cost(x, z, False)[0].scale(m)
+        return total
 
-    cost, need, peak = memoized("cost", cost), memoized("need", need), memoized("peak", peak)
-    trees: dict = {}
+    def leaf_paths(self, node, wx, wz):
+        """{(leaf wx, leaf wz): Counter{path weight: leaves}} of one product on (wx, wz) lowered through `node`. The path
+        weight is the exact product of the Toom coefficients c_l(2^limb) from the root (`leaf_census.tree`'s), along
+        this run's recursion: each explicit child at its own checkpoint width, `bands` along the policy's chain."""
+        def compute():
+            from fractions import Fraction
+            out: dict = {}
 
-    def at(wx, wz):
-        if (wx, wz) not in trees:                     # kept for the whole call: the memo keys on identity
-            trees[wx, wz] = tree_at(wx, wz)
-        return trees[wx, wz]
+            def add(table, limb, subs):
+                for l, sub in enumerate(subs):
+                    c = Fraction(table.coeff(l, limb))
+                    for shape, cnt in sub.items():
+                        acc = out.setdefault(shape, Counter())
+                        for p, m in cnt.items():
+                            w = c * p
+                            acc[w.numerator if w.denominator == 1 else w] += m
+
+            if node == "bands":
+                s = self.LP.step(wx, wz)
+                if s is None:
+                    return {(wx, wz): Counter({1: 1})}
+                table, w2 = s
+                below = self.leaf_paths("bands", w2, w2)
+                add(table, min(wx // table.k, wz // table.k), [below] * (2 * table.k - 1))
+                return out
+            s = None if node == "leaf" else self._step(node, wx, wz)
+            if s is None:
+                return {(wx, wz): Counter({1: 1})}
+            table, child, children = s
+            widths = self._widths(table, wx, wz, child, len(children))
+            add(table, min(wx // table.k, wz // table.k),
+                [self.leaf_paths(sub, width, width) for sub, width in zip(children, widths)])
+            return out
+        return self._memoized("paths", node, wx, wz, (), compute)
+
+    def site_cost(self, site):
+        """TCost of one plain site ("qft", w, 0) or ("(c)phase_product", wx, wz)."""
+        name, a, b = site
+        if name == "qft":
+            return self.qft_cost(a)
+        if name in ("phase_product", "cphase_product"):
+            return self.call_cost(a, b, name == "cphase_product")[0]
+        raise ValueError(f"no tree price for site {site!r}")
+
+
+def _price_full(policy, tree_at, key, deltas, narrow: bool = True, run=None) -> dict:
+    """The full board with `tree_at(wx, wz)` the tree the phase-product call on (wx, wz) starts from. `policy` is the
+    tcost policy of the bands; `key` identifies `tree_at` (same key, same function)."""
+    run = run or TreeRun(policy, tree_at, key, narrow)
+    f = run.f
+    cc, pr, fa = f.cc, f.pr, f.fa
+    LP, spec, impl, holder = run.LP, run.spec, run.impl, run.holder
 
     core = fa.core(N)
     widths = dict(core.widths)
-    holder = _TreeNeed(LP, key, lambda wx, wz: need(at(wx, wz), wx, wz))
 
     own_core = f.attrs.evolve(core, policy=LP, convention=spec, raw_sites=())
     own = cc.split(own_core)
@@ -410,7 +531,7 @@ def _price_full(policy, tree_at, key, deltas, narrow: bool = True) -> dict:
 
     total, leaf_calls, by_call = own + qft_gates, 0, []
     for (wx, wz, controlled), count in sorted(calls.items(), key=lambda kv: (-max(kv[0][:2]), kv[0])):
-        c, n = cost(at(wx, wz), wx, wz, controlled)
+        c, n = run.call_cost(wx, wz, controlled)
         total, leaf_calls = total + c.scale(count), leaf_calls + n * count
         by_call.append({"wx": wx, "wz": wz, "controlled": controlled, "count": count,
                         "t_without_rotations": c.base * count, "rotations": c.rot * count})
@@ -418,31 +539,9 @@ def _price_full(policy, tree_at, key, deltas, narrow: bool = True) -> dict:
     layout = pr.layout_qubits(holder, widths)
     reserves = pr.layout_need(holder, widths)
 
-    def pp(a, b):
-        return peak(at(a, b), a, b)
-
-    def qft_peak(n):                                  # policy_peak.qft_peak, with the tree's `pp`
-        best, lo, hi = 0, n, n
-        for _ in range(n + 1):
-            best = max(best, ppk._qft_split_peak(pp, lo), ppk._qft_split_peak(pp, hi))
-            if hi < 2:
-                break
-            lo, hi = lo // 2, (hi + 1) // 2
-        return best
-
-    def site_peak(wx, wz):                            # policy_peak.site_peak
-        if wx == wz:
-            return pp(wx, wz)
-        plan = ppk.default_plan(max(wx, wz), min(wx, wz))
-        if plan is None:
-            return pp(wx, wz)
-        return ppk._split_peak(pp, plan[0], plan[1], max(wx, wz), min(wx, wz))
-
     xW, dW, wW, sW = widths["xW"], widths["yW"], widths["workW"], widths["scratchW"]
-    phases = [2 + site_peak(dW + 1, wW + 1), qft_peak(wW), qft_peak(dW + 1), 2 + site_peak(wW + 1, dW + 2),
-              sW + 2 if impl == "legacy" else 3, qft_peak(sW), 2 + site_peak(wW + 1, sW + 1),
-              2 + site_peak(dW + 2, wW + 1)]         # policy_peak.modmul_phase_peaks
-    peak_extra = max(max(phases) if 0 < xW else 0, qft_peak(xW))        # policy_peak.order_finding_peak
+    phases = run.phase_peaks(dW, wW, sW)              # policy_peak.modmul_phase_peaks
+    peak_extra = max(max(phases) if 0 < xW else 0, run.qft_peak(xW))    # policy_peak.order_finding_peak
     base_registers = xW + (dW + 1) + wW + sW + 1
     qubits_peak = base_registers + peak_extra
 
@@ -467,12 +566,18 @@ def _price_full(policy, tree_at, key, deltas, narrow: bool = True) -> dict:
                        "phase_product_calls": sum(calls.values())}}
 
 
+def run_of(raw: dict) -> TreeRun:
+    """The full board's run of the tree in `raw`, one tree from the root of every phase-product call."""
+    _require_board_options(raw)
+    tree = parse_tree(raw["tree"])
+    return TreeRun(policy_of(raw), lambda wx, wz: tree, ("tree", tuple(raw["tree"])))
+
+
 def price_full(raw: dict, deltas) -> dict:
     """Full-board price of the order-finding run for a 2048-bit modulus, every phase product lowered through the tree in
     `raw`."""
-    _require_board_options(raw)
-    tree = parse_tree(raw["tree"])
-    return _price_full(policy_of(raw), lambda wx, wz: tree, ("tree", tuple(raw["tree"])), list(deltas))
+    run = run_of(raw)
+    return _price_full(run.policy, None, run.key, list(deltas), run=run)
 
 
 def explicit_tree_at(policy, depth: int):

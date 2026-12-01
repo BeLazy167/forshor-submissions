@@ -1,0 +1,130 @@
+"""The PhaseProduct provider seam (`export_v2/pp_provider.py`): calibration and one smoke per consumer.
+
+Calibration: the tree `bands` (a tree that defers to the bands at every call) is the band policy, so every consumer must
+return the same numbers from `TreeProvider` as from the band policy itself, which is today's code call for call. A
+consumer that still read the band policy behind the provider's back, or a provider method that drifted from the engine,
+fails here. Smoke: a tree with explicit nodes through each consumer gives a priced, self-consistent answer.
+"""
+from __future__ import annotations
+
+import sys
+from collections import Counter
+from pathlib import Path
+
+import pytest
+
+EVALUATION = Path(__file__).resolve().parents[2]
+if str(EVALUATION) not in sys.path:
+    sys.path.insert(0, str(EVALUATION))
+
+from export_v2 import (engine, hybrid_census as hc, comparator_overlay as co, leaf_census as lc,  # noqa: E402
+                       pp_provider as ppv, qft_overlay, readout_overlay, readout_qft_overlay as rq, tree_overlay)
+from tree_route import starter  # noqa: E402
+
+CAT = {"backend": "catalytic", "target": "approximate", "max_error": "25e-5"}
+QFT3 = {f: CAT for f in ("data", "work", "scratch")}
+NUMBERS = ("T", "TBase", "rotations", "tPerRotation", "eps", "catalystQubits", "workspaceQubits", "qubits")
+
+
+@pytest.fixture(scope="module")
+def band():
+    raw = starter.EXAMPLES["bands"]()
+    policy = tree_overlay.policy_of(raw)
+    return policy, engine.load().fullalg.price_full(policy, 2048, 1e-2, detail=True), raw
+
+
+@pytest.fixture(scope="module")
+def as_tree(band):
+    pp = ppv.TreeProvider(band[2])
+    return pp, pp.coherent(1e-2)
+
+
+@pytest.fixture(scope="module")
+def mixed():
+    pp = ppv.TreeProvider(starter.EXAMPLES["mixed"]())
+    return pp, pp.coherent(1e-2)
+
+
+def _numbers(d):
+    return {k: d[k] for k in NUMBERS if k in d}
+
+
+def test_the_tree_bands_coherent_result_is_the_engines(band, as_tree):
+    _, coherent, _ = band
+    _, tc = as_tree
+    keys = ("n", "delta", "width_rule", "negate", "T", "T_base", "rotations", "T_per_rotation", "eps", "qubits",
+            "qubits_layout", "qubits_peak", "peak_base_registers", "peak_extra", "widths", "trial_count", "end_to_end")
+    assert {k: tc[k] for k in keys} == {k: coherent[k] for k in keys}
+    drop = lambda p: {k: v for k, v in p.items() if k != "ladder"}
+    assert [drop(p) for p in tc["parts"]] == [drop(p) for p in coherent["parts"]]
+
+
+def test_the_provider_answers_are_the_engines_on_bands(band, as_tree):
+    fa = engine.load().fullalg
+    bp, tp = ppv.of(band[0]), as_tree[0]
+    w = band[1]["widths"]
+    neg = band[1]["negate"]
+    assert list(bp.phase_peaks(w["yW"], w["workW"], w["scratchW"], neg)) == tp.phase_peaks(w["yW"], w["workW"],
+                                                                                          w["scratchW"], neg)
+    for n in (w["xW"], w["yW"] + 1, w["workW"], w["scratchW"]):
+        a, b = bp.qft_cost(n, fa.HEADLINE), tp.qft_cost(n, fa.HEADLINE)
+        assert (a.base, a.rot) == (b.base, b.rot)
+        assert bp.qft_workspace_need(n) == tp.qft_workspace_need(n)
+        assert bp.qft_peak(n, neg) == tp.qft_peak(n, neg)
+    for a, b in ((w["yW"] + 1, w["workW"] + 1), (w["workW"] + 1, w["scratchW"] + 1), (35, 35)):
+        assert tuple(bp.reserve_need(a, b)) == tp.reserve_need(a, b)
+        assert bp.peak_reserve(a, b, neg) == tp.peak_reserve(a, b, neg)
+        assert bp.site_peak(a, b, neg) == tp.site_peak(a, b, neg)
+        x, y = bp.site_cost(("phase_product", a, b), neg), tp.site_cost(("phase_product", a, b), neg)
+        assert (x.base, x.rot) == (y.base, y.rot)
+
+
+def test_qft_readout_and_joint_overlays_calibrate(band, as_tree):
+    P, coherent, _ = band
+    tp, tc = as_tree
+    assert _numbers(qft_overlay.project(P, coherent, QFT3)) == _numbers(qft_overlay.project(tp, tc, QFT3))
+    assert readout_overlay.project(P, coherent) == readout_overlay.project(tp, tc)
+    assert _numbers(rq.project(P, coherent, QFT3)) == _numbers(rq.project(tp, tc, QFT3))
+
+
+def test_the_hybrid_comparator_calibrates(band, as_tree):
+    P, coherent, _ = band
+    tp, tc = as_tree
+    for readout in ("measured", "coherent"):
+        b_band = hc.port_binding(hc.board_lp(P), readout=readout)
+        b_tree = hc.port_binding(tp, readout=readout)
+        assert (b_band.pools, b_band.terms, b_band.static) == (b_tree.pools, b_tree.terms, b_tree.static)
+        assert _numbers(co.project(P, coherent, b_band)) == _numbers(co.project(tp, tc, b_tree))
+
+
+def test_the_step_census_calibrates(band, as_tree):
+    P, coherent, _ = band
+    tp, tc = as_tree
+    for step in ("step2", "step4"):
+        b, t = lc.leaf_census(P, coherent, step), lc.leaf_census(tp, tc, step)
+        assert (b.calls, b.sites, b.leaves_per_call, b.scale) == (t.calls, t.sites, t.leaves_per_call, t.scale)
+        assert Counter(lc.leaf_weights(b.fact)) == Counter(lc.leaf_weights(t.fact))
+        assert sorted(b.shared) == sorted(t.shared)
+
+
+def test_a_mixed_tree_through_every_consumer(mixed):
+    """Smoke: explicit nodes of two arities. Each consumer prices, and the answers hang together."""
+    tp, tc = mixed
+    assert sum(p["rotations"] for p in tc["parts"]) == tc["rotations"]
+    assert tc["T"] == tree_overlay.price_full(tp.raw, [1e-2])["priced"][0]["T"]
+    q = qft_overlay.project(tp, tc, QFT3)
+    assert q["T"] < tc["T"] and q["rotations"] < tc["rotations"]
+    r = readout_overlay.project(tp, tc)
+    assert r["rounds"] == tc["widths"]["xW"] and r["TBase"] < tc["T_base"]
+    j = rq.project(tp, tc, QFT3)
+    assert j["T"] < r["T"]
+    h = co.project(tp, tc, hc.port_binding(tp, readout="measured"))
+    assert h["T"] > 0 and h["qubits"] > 0
+    c = lc.leaf_census(tp, tc, "step2")
+    assert c.sites == int(lc.part_of(tc, "step2")["rotations"])
+
+
+def test_a_tree_refuses_another_negation(mixed):
+    tp, _ = mixed
+    with pytest.raises(ValueError, match="negation"):
+        tp.peak_reserve(35, 35, "legacy")

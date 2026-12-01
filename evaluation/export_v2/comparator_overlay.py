@@ -95,7 +95,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from . import engine, epoch, hybrid_census as hc, qft_overlay, readout_overlay
+from . import engine, epoch, hybrid_census as hc, pp_provider, qft_overlay, readout_overlay
 from .canon import epoch_of
 from .mapping import DELTA_VALUES, DESIGN_DELTA
 
@@ -227,7 +227,7 @@ def ct_floor(rows) -> Fraction:
 @lru_cache(maxsize=None)
 def _split(lp, site: Tuple, negate: str) -> Tuple[int, int]:
     fa = _fa()
-    c = fa.cc.split(fa.pr.site_bloq(lp, site, fa.HEADLINE.with_(negate=negate)))
+    c = pp_provider.of(lp).site_cost(site, negate)
     return int(c.base), int(c.rot)
 
 
@@ -333,7 +333,7 @@ def check_reference_parts(lp, coherent) -> int:
         need((p["site"], p["xw"], p["count"]) == (name, site[1], k), "R:reference",
              f"coherent part {p['part']!r} is not the reference call {site}")
         total = fa.cc.ZERO
-        for sub, m in fa.pr.expand_sites(lp, ((site, 1),), c.balanced_doc, c.widths):
+        for sub, m in pp_provider.of(lp).expand_sites(((site, 1),), c.balanced_doc, c.widths):
             sb, sr = _split(lp, sub, coherent["negate"])
             total = total + fa.cc.TCost(sb, sr).scale(m)
         total = total.scale(k)
@@ -644,7 +644,7 @@ def project(policy, coherent, bound: hc.Bound, *, design=None, scaled_route=None
     checked = check_reference_parts(lp, coherent)
     R = bound.rounds
     costs = core_cost(lp, bound, negate)
-    iq = fa.cc.split(fa.pr.PolicyQFT(lp, R, fa.HEADLINE.with_(negate=negate)))
+    iq = pp_provider.of(lp).qft_cost(R, fa.HEADLINE.with_(negate=negate))
     measured = None
     if bound.readout == "measured":
         measured = readout_overlay.project(policy, coherent) if not isinstance(policy, fa.lpol.PhasePolicy) else None

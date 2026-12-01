@@ -103,7 +103,7 @@ from pathlib import Path
 import math
 import re
 
-from . import engine, epoch
+from . import engine, epoch, pp_provider
 from .canon import epoch_of
 from .mapping import DELTA_VALUES
 
@@ -397,12 +397,12 @@ def _site_extras(fa, policy, coherent, measured):
     """`{site: native extra qubits}` from the engine's live-qubit timeline: the multiplication's eight phases, plus the
     exponent QFT on the coherent run (the semiclassical readout removes it). Keys are the families' names for the four
     QFT sites and the phase index otherwise."""
-    lp = fa.to_l2q_full(policy, "exact")
+    pp = pp_provider.of(policy)
     w = coherent["widths"]
-    phases = fa.ppk.modmul_phase_peaks(lp, w["yW"], w["workW"], w["scratchW"], coherent["negate"])
+    phases = pp.phase_peaks(w["yW"], w["workW"], w["scratchW"], coherent["negate"])
     sites = {next((f for f, i in SITE_PHASE.items() if i == j), j): int(v) for j, v in enumerate(phases)}
     if not measured:
-        sites["exponent"] = int(fa.ppk.qft_peak(lp, w["xW"], coherent["negate"]))
+        sites["exponent"] = int(pp.qft_peak(w["xW"], coherent["negate"]))
     return sites
 
 
@@ -452,7 +452,7 @@ def price_design(policy, coherent, plan, *, base, rotations, peak_extra, refuse=
                                 "realization": "unchanged: the engine's native PolicyQFT template"}
     designed = [f for f in touched if f not in families]
     if designed:
-        lp = fa.to_l2q_full(policy, "exact")
+        pp = pp_provider.of(policy)
         spec = fa.HEADLINE.with_(negate=coherent["negate"])
         from l2q_full.bloqs.qft import ReferenceQFT
 
@@ -466,7 +466,7 @@ def price_design(policy, coherent, plan, *, base, rotations, peak_extra, refuse=
             # The engine's own price for this site, recomputed from the in-epoch bloq and cross-checked against
             # the frozen part row in the engine's own float association (`fullalg.parts`: `split(bloq).scale(k)`,
             # then `base + rot * tpr`), the like-for-like check `readout_overlay` makes.
-            exact = fa.cc.split(fa.pr.PolicyQFT(lp, w, spec))
+            exact = pp.qft_cost(w, spec)
             scaled = exact.scale(count)
             need(int(row["rotations"]) == scaled.rot and row["T"] == scaled.base + scaled.rot * coherent["T_per_rotation"],
                  f"QFT family {family!r}: the coherent part at width {w} disagrees with the exact cost split of "
