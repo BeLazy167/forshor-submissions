@@ -27,7 +27,7 @@ from export_v2.canon import canonical_json  # noqa: E402
 DATA = Path(__file__).parent / "data"
 HEAD = "7ad16dbe4eaf2a4751d40aa2a966631e727812ba"
 OLD = ("3a2b878c7e6194e182e10ad9bc06dec90e027a06", "892db5df3fba435e93509499862f804dc95d65faaa21aace116775f735f70903")
-NEW = ("96a6058bfa6a26003b484bbdbb069c27fe761960", "f6e293a2778aab22eb61878397f26b2d46f9a4e791791d3ed8f6d15f01135f94")
+NEW = ("17919aff25fc21832530c05143ed9cb9923d7250", "fe2684a923c32044a635683f09b9ba7bb2aa255dc944b2b8ee63614473b04d53")
 #: canonical sha256 of `request["priced"]` (rows and panels, every board and delta) for this receipt, as the earlier
 #: publisher (forshor-submissions 471ba21 at ForShor 3a2b878) priced it offline (
 #: recorded-priced/7ad16dbe4eaf.json`, Q2): the archived receipt must still price to exactly these bytes.
