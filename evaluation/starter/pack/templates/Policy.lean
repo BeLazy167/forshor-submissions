@@ -47,7 +47,8 @@ document is ForShor's default width scan, which is the board's labelled
 cross-check and not the board's own IR.
 
 The circuit-design selectors (`submittedDesign`, `submittedPrimitive`,
-`submittedFullRunDesign`) are deliberately absent from this template. Omitting
+`submittedFullRunDesign`, `submittedComparator`, `submittedHybridApproxCT`, `submittedScaledCatalyticRoute`)
+are deliberately absent from this template. Omitting
 them gives the default design, and writing a default out in full is identical
 to omitting it. A submission for a score may instead declare the semiclassical
 readout and, beside it, a per-family QFT design for the full order-finding run

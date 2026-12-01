@@ -17,6 +17,10 @@ from scripts.verifier import strip_lean_comments
 
 MAX_BYTES = 1_000_000
 FULL_RUN_IMPORT = 'ForShor.ShorVerification.Framework.FullRunDesign'
+#: The comparator framework (`Shor.ComparatorChoice`, `Shor.HybridApproxCT`, `Shor.ScaledCatalyticRoute`). Imported only
+#: beside one of its declarations in a recognised form: an explicit default (`.scratch`, an approximate CT that cuts
+#: nothing `{}`, route A `.inPlaceMultiply`) or the HRS-PP-hybrid's own shipped forms (`_HYBRID_FORMS`).
+COMPARATOR_IMPORT = 'ForShor.ShorVerification.Framework.ComparatorChoice'
 ALLOWED_IMPORTS = {
     'ForShor.ShorVerification.Framework.Policy',
     'ForShor.ShorVerification.Framework.PrimitiveSynthesis',
@@ -38,6 +42,11 @@ BANNED = re.compile(
 )
 HEADER_END = re.compile(r'^(?:namespace|open|section|end|def|abbrev|theorem|lemma|example|variable|universe)\b')
 FULL_RUN_SELECTOR = re.compile(r"(?<![\w'])submittedFullRunDesign(?![\w'])")
+COMPARATOR_SELECTOR = re.compile(r"(?<![\w'])submittedComparator(?![\w'])")
+APPROX_CT_SELECTOR = re.compile(r"(?<![\w'])submittedHybridApproxCT(?![\w'])")
+SCALED_ROUTE_SELECTOR = re.compile(r"(?<![\w'])submittedScaledCatalyticRoute(?![\w'])")
+#: The comparator framework's selectors, each with an explicit default form on the PhaseProduct board.
+COMPARATOR_SELECTORS = ('submittedComparator', 'submittedHybridApproxCT', 'submittedScaledCatalyticRoute')
 
 
 # Explicit default selections. Ross-Selinger, the reference full run and coherent readout are
@@ -56,6 +65,14 @@ _DEFAULT_FORMS = {   # name: (declaration after the name, boards where Lean read
                                ('PolicySubmission',)),
     'submittedDesign': (rf':[ \t]*{_SHOR}SubmissionDesign[ \t]*(?::=[ \t]*\{{[ \t]*readout[ \t]*:=[ \t]*\.coherent[ \t]*\}}'
                         rf'|where[ \t]*\n[ \t]+readout[ \t]*:=[ \t]*\.coherent)', _BOARDS),
+    # PTPPolicyCheck refuses any submittedComparator, `.scratch` included, so only the PhaseProduct board has the default.
+    'submittedComparator': (rf':[ \t]*{_SHOR}ComparatorChoice[ \t]*:=[ \t]*(?:\.|{_SHOR}ComparatorChoice\.)scratch',
+                            ('PolicySubmission',)),
+    # The comparator framework's other two defaults: an approximate CT that cuts nothing (Lean's
+    # `HybridApproxCT.canon` reads it as exact CT) and route A of the a = -M transform. PhaseProduct board only, as above.
+    'submittedHybridApproxCT': (rf':[ \t]*{_SHOR}HybridApproxCT[ \t]*:=[ \t]*\{{[ \t]*\}}', ('PolicySubmission',)),
+    'submittedScaledCatalyticRoute': (rf':[ \t]*{_SHOR}ScaledCatalyticRoute[ \t]*:=[ \t]*'
+                                      rf'(?:\.|{_SHOR}ScaledCatalyticRoute\.)inPlaceMultiply', ('PolicySubmission',)),
 }
 _DEFAULT_DECL = {name: re.compile(rf'def[ \t]+{name}[ \t]*{form}[ \t]*(?:\n|\Z)') for name, (form, _) in _DEFAULT_FORMS.items()}
 # The MEASURED readout declaration, in the very same shipped form as the explicit default above and recognised by the
@@ -67,6 +84,25 @@ _MEASURED_FORMS = {
                         rf'|where[ \t]*\n[ \t]+readout[ \t]*:=[ \t]*\.semiclassical)', _BOARDS),
 }
 _MEASURED_DECL = {name: re.compile(rf'def[ \t]+{name}[ \t]*{form}[ \t]*(?:\n|\Z)') for name, (form, _) in _MEASURED_FORMS.items()}
+# The HRS-PP-hybrid comparator's declarations (priced by `evaluation/export_v2/comparator_overlay.py` from the
+# `hybrid` block the verifier prints), recognised in their shipped forms by the same walker under the same discipline as
+# the explicit defaults: one public `def` at column 0 directly inside `namespace PolicySubmission`, the repo's type,
+# the value on the statement's own line and nothing continuing it. The approximate CT is one structure literal that
+# names only cutoff slots, each `none` or a literal cutoff: `t1`/`t2`/`t5` take `some (.truncated t)` or
+# `some (.leadingBit t)`, the comparator's a = 1 members `wide`/`carry`/`accum`/`low` take `some t`. Lean decides
+# validity (`PolicyCheck`'s `Shor.OptIn` rules); recognition here is lexical only.
+_CUT = rf'some[ \t]*\([ \t]*(?:\.|{_SHOR}HybridCut\.)(?:truncated|leadingBit)[ \t]+\d+[ \t]*\)'
+_CT_SLOT = rf'(?:(?:t1|t2|t5)[ \t]*:=[ \t]*(?:none|{_CUT})|(?:wide|carry|accum|low)[ \t]*:=[ \t]*(?:none|some[ \t]+\d+))'
+_HYBRID_FORMS = {
+    'submittedComparator': (rf':[ \t]*{_SHOR}ComparatorChoice[ \t]*:=[ \t]*(?:\.|{_SHOR}ComparatorChoice\.)hrsPPHybrid',
+                            ('PolicySubmission',)),
+    'submittedHybridApproxCT': (rf':[ \t]*{_SHOR}HybridApproxCT[ \t]*:=[ \t]*\{{[ \t]*{_CT_SLOT}(?:[ \t]*,[ \t]*{_CT_SLOT})*[ \t]*\}}',
+                                ('PolicySubmission',)),
+    'submittedScaledCatalyticRoute': (rf':[ \t]*{_SHOR}ScaledCatalyticRoute[ \t]*:=[ \t]*'
+                                      rf'(?:\.|{_SHOR}ScaledCatalyticRoute\.)(?:leafY|extendedHalf|partialProductKicks)',
+                                      ('PolicySubmission',)),
+}
+_HYBRID_DECL = {name: re.compile(rf'def[ \t]+{name}[ \t]*{form}[ \t]*(?:\n|\Z)') for name, (form, _) in _HYBRID_FORMS.items()}
 _COMMAND_START = re.compile(r'(?:end|def|abbrev|theorem|lemma|example|namespace|open|section|variable|universe|structure|inductive)\b')
 _MODIFIER_LINE = re.compile(r'(?:@\[|private\b|protected\b|noncomputable\b|unsafe\b|partial\b|nonrec\b|scoped\b|local\b)')
 _NAMESPACE = re.compile(r'namespace[ \t]+([A-Za-z_][\w.]*)[ \t]*$')
@@ -142,6 +178,29 @@ MEASURED_READOUT_FORM = 'def submittedDesign : Shor.SubmissionDesign := { readou
 #: there are, must be an approved template module, and every `import` must be in the header. The leading clause
 #: ("imports must be the approved template modules") is the anchor other code matches on and is unchanged.
 IMPORT_REFUSAL = 'Policy.lean imports must be the approved template modules, in the file\'s header'
+SHIPPED_COMPARATOR_FORM = 'def submittedComparator : Shor.ComparatorChoice := .scratch'
+#: The leading sentence of every comparator source refusal; the cause follows it after a colon.
+COMPARATOR_REFUSAL = 'submittedComparator is not accepted as written'
+#: The HRS-PP-hybrid comparator's one shipped declaration (accepted, and priced by the comparator overlay).
+SHIPPED_HYBRID_FORM = 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid'
+_HYBRID_FORM_RULE = ('one public `def` at column 0 directly inside `namespace PolicySubmission`, with the repo type, the '
+                     'value on the same line, nothing continuing it on the next line, no attribute or modifier line '
+                     'before it, and declared exactly once')
+#: Why a non-default comparator value is refused: the hybrid is accepted in its shipped form only, on the PhaseProduct
+#: board (PhaseTripleProduct has no comparator option).
+COMPARATOR_SHIPPED_ONLY = (f'the HRS-PP-hybrid comparator is accepted only in its shipped form `{SHIPPED_HYBRID_FORM}` '
+                           f'({_HYBRID_FORM_RULE}), on the PhaseProduct board')
+SHIPPED_ROUTE_FORM = 'def submittedScaledCatalyticRoute : Shor.ScaledCatalyticRoute := .inPlaceMultiply'
+#: Why a non-default catalytic a = -M route is refused: it is offered only with the hybrid, in its shipped form.
+ROUTE_SHIPPED_ONLY = ('a non-default route (`.leafY`, `.extendedHalf`, `.partialProductKicks`) is accepted only beside '
+                      f'`{SHIPPED_HYBRID_FORM}` (and Lean requires a catalytic `comparator` QFT family), as '
+                      f'{_HYBRID_FORM_RULE}')
+#: Why a cutting approximate CT is refused when it is not the recognised literal, or not beside the hybrid.
+APPROX_CT_SHIPPED_ONLY = ('`submittedHybridApproxCT` is accepted only beside '
+                          f'`{SHIPPED_HYBRID_FORM}`, as one structure literal on the line of its declaration that sets '
+                          'only cutoff slots -- `t1`, `t2`, `t5` to `some (.truncated t)` or `some (.leadingBit t)`, '
+                          '`wide`, `carry`, `accum`, `low` to `some t` (each may be `none`) -- with t a numeral, as '
+                          f'{_HYBRID_FORM_RULE}')
 
 #: Per selector: the shipped declaration, the noun for a non-default value, the noun for the default, the route that
 #: does qualify it, and the pattern that recognises the default VALUE. `evaluation/intake_v2.py` classifies
@@ -163,6 +222,10 @@ _SELECTOR_CAUSES = {
                         f'readout `{MEASURED_READOUT_FORM}` (or the `where` form of either), as one public `def` at '
                         'column 0 directly inside the board\'s namespace, declared once',
                         re.compile(r"(?:\.|(?:Shor\.)?Readout\.)coherent(?![\w'])")),
+    'submittedComparator': (SHIPPED_COMPARATOR_FORM, 'comparator', 'scratch comparator', COMPARATOR_SHIPPED_ONLY,
+                            re.compile(rf"(?:\.|{_SHOR}ComparatorChoice\.)scratch(?![\w'])")),
+    'submittedScaledCatalyticRoute': (SHIPPED_ROUTE_FORM, 'catalytic a = -M route', 'route A', ROUTE_SHIPPED_ONLY,
+                                      re.compile(rf"(?:\.|{_SHOR}ScaledCatalyticRoute\.)inPlaceMultiply(?![\w'])")),
 }
 _SELECTOR_TOKEN = {name: re.compile(rf"(?<![\w']){name}(?![\w'])") for name in _SELECTOR_CAUSES}
 _SELECTOR_DECLARATION = {name: re.compile(
@@ -286,17 +349,23 @@ _REFUSED_AXES = (
     ('fallback|selectiveKick', 'a rotation or phase-step backend'),
     ('exponent', 'the `exponent` QFT family (the semiclassical readout replaces that QFT by measured phases)'),
 )
+#: The `comparator` QFT family names the HRS-PP-hybrid's comparator transforms, so it is refused BY NAME unless the
+#: hybrid is declared in its shipped form (Lean then decides the family's value, `Shor.OptIn`).
+_COMPARATOR_AXIS = ('comparator', 'the `comparator` QFT family (it names the HRS-PP-hybrid comparator transforms, and '
+                                  f'is accepted only beside `{SHIPPED_HYBRID_FORM}`)')
 
 
 #: The fields of `Shor.FullRunDesign` a full-run design may set: the three QFT families the reference topology has and
 #: the four phase-product steps (each admitted above only as catalytic or the explicit default). Every other field
 #: (`multiplier`, the `*Rotations`, `exponent`) is outside what the verifier serializes.
 _DESIGN_FIELDS = ('data', 'work', 'scratch', 'step1', 'step2', 'step4', 'step5')
+#: Beside the HRS-PP-hybrid, a design may also set the `comparator` family.
+_HYBRID_DESIGN_FIELDS = _DESIGN_FIELDS + ('comparator',)
 _OPEN = {'(': ')', '[': ']', '{': '}', '⟨': '⟩'}
 _CLOSE = frozenset(_OPEN.values())
 
 
-def _design_literal_problem(value, where):
+def _design_literal_problem(value, where, fields=_DESIGN_FIELDS):
     """Why `value` (a design declaration's value, whitespace-collapsed) is not a plain structure literal that sets only the QFT
     families -- `{ data := .., work := .., scratch := .. }`, or `where` and the same fields -- or None when it is one.
 
@@ -328,8 +397,9 @@ def _design_literal_problem(value, where):
     if re.search(r"(?<![\w'.])with(?![\w'.])", flat):
         return 'it copies another record with `with`, whose fields this gate cannot read'
     names = re.findall(r"(?<![\w'.])([A-Za-z_][\w'.]*)[ \t]*:=", flat)
-    if (unknown := next((n for n in names if n not in _DESIGN_FIELDS), None)) is not None:
-        return f'it sets the field `{unknown}`, which is not one of the QFT families `data`, `work`, `scratch`'
+    if (unknown := next((n for n in names if n not in fields), None)) is not None:
+        return (f'it sets the field `{unknown}`, which is not one of the QFT families '
+                + ', '.join(f'`{f}`' for f in fields))
     if not names:
         return 'it sets no field'
     return None
@@ -365,7 +435,8 @@ def check_full_run_selector(text):
             or _SELECTOR_CAUSES['submittedFullRunDesign'][4].search(value):
         # A bare mention (remove it) or the default written another way (rewrite it): the cause already says which.
         raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, {cause}')
-    for pattern, what in _REFUSED_AXES:
+    hybrid = hybrid_declared(text)
+    for pattern, what in _REFUSED_AXES + (() if hybrid else (_COMPARATOR_AXIS,)):
         if (hit := re.search(rf"(?<![\w'])(?:{pattern})(?![\w'])", value)):
             raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, this declaration selects the non-default full-run '
                              f'design `{value}`, which names {what} (`{hit[0]}`); a full-run design chooses only the '
@@ -375,7 +446,7 @@ def check_full_run_selector(text):
         raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, {cause}')
     first, end = _declaration_span(lines, index)
     where = re.search(r":=|(?<![\w'])where(?![\w'])", '\n'.join(lines[first:end]))[0] == 'where'
-    if (problem := _design_literal_problem(value, where)) is not None:
+    if (problem := _design_literal_problem(value, where, _HYBRID_DESIGN_FIELDS if hybrid else _DESIGN_FIELDS)) is not None:
         raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, this declaration cannot be read as a design: {problem}; a full-run '
                          'design is written as one structure literal that sets only the QFT families, '
                          '`{ data := some ⟨..⟩, work := some ⟨..⟩, scratch := some ⟨..⟩ }` (or the same fields after `where`)')
@@ -406,6 +477,59 @@ def declared_full_run(source):
     return check_full_run_selector(strip_lean_comments(source))
 
 
+def hybrid_selectors(text):
+    """(`text` with the explicit defaults AND the hybrid's shipped declarations blanked, {selector: namespace} of the
+    hybrid's shipped declarations consumed) for comment-stripped source. Recognition only; refusals are
+    `check_comparator_selector`'s."""
+    return default_selectors(without_default_selectors(text), forms=_HYBRID_FORMS, declarations=_HYBRID_DECL)
+
+
+def hybrid_declared(text):
+    """True when comment-stripped `text` declares `.hrsPPHybrid` in its shipped form (whatever else it holds)."""
+    return 'submittedComparator' in hybrid_selectors(text)[1]
+
+
+def check_comparator_selector(text):
+    """The comparator selector gate, for comment-stripped source. Returns True when the source selects the
+    HRS-PP-hybrid comparator in its shipped form (the hosted intake binds and prices it through
+    `evaluation/export_v2/comparator_overlay.py`), False when it selects none (omitted, or the explicit default
+    `.scratch`, which is identical to omission). Raises `ValueError` with `COMPARATOR_REFUSAL` and the cause otherwise.
+
+    Every comparator declaration is consumed only in a recognised form (`default_selectors`, with `_DEFAULT_FORMS` or
+    `_HYBRID_FORMS`): one public `def` at column 0 directly inside `namespace PolicySubmission`, declared once, nothing
+    continuing it and no attribute or modifier line before it. Anything else that names `submittedComparator` is refused
+    by `selector_cause`'s three classes: a non-default value not in the shipped form (or on the PhaseTripleProduct
+    board), the default written another way (rewrite it), and a bare mention (delete it). A cutting
+    `submittedHybridApproxCT` and a non-default `submittedScaledCatalyticRoute` are accepted only in their shipped forms
+    and only beside the hybrid. The three are checked in that order and the first cause found is reported. Lean still
+    decides validity (`PolicyCheck`'s `Shor.OptIn` rules)."""
+    residual = without_default_selectors(text)
+    rest, consumed = hybrid_selectors(text)
+    hybrid = 'submittedComparator' in consumed
+    if COMPARATOR_SELECTOR.search(rest):
+        number, cause = selector_cause(rest, 'submittedComparator')
+        raise ValueError(f'{COMPARATOR_REFUSAL}: line {number}, {cause}')
+    if (found := APPROX_CT_SELECTOR.search(rest)) or ('submittedHybridApproxCT' in consumed and not hybrid):
+        where = rest if found else residual
+        found = found or APPROX_CT_SELECTOR.search(residual)
+        number = where.count('\n', 0, found.start()) + 1
+        raise ValueError(f'{COMPARATOR_REFUSAL}: line {number}, {APPROX_CT_SHIPPED_ONLY}')
+    if SCALED_ROUTE_SELECTOR.search(rest):
+        number, cause = selector_cause(rest, 'submittedScaledCatalyticRoute')
+        raise ValueError(f'{COMPARATOR_REFUSAL}: line {number}, {cause}')
+    if 'submittedScaledCatalyticRoute' in consumed and not hybrid:
+        found = SCALED_ROUTE_SELECTOR.search(residual)
+        number = residual.count('\n', 0, found.start()) + 1
+        raise ValueError(f'{COMPARATOR_REFUSAL}: line {number}, this declaration selects a non-default catalytic a = -M '
+                         f'route, and {ROUTE_SHIPPED_ONLY}')
+    return hybrid
+
+
+def declared_comparator(source):
+    """Whether `source` selects the HRS-PP-hybrid comparator (True), none (False), or is refused (ValueError)."""
+    return check_comparator_selector(strip_lean_comments(source))
+
+
 def validate(source, *, qualify_full_run=False):
     if len(source.encode('utf-8')) > MAX_BYTES:
         raise ValueError(f'Policy.lean exceeds {MAX_BYTES} bytes')
@@ -430,6 +554,8 @@ def validate(source, *, qualify_full_run=False):
         raise ValueError(f'Policy.lean line {line}: {found[0]} is outside the policy source rules')
     design_full_run = False if qualify_full_run else check_full_run_selector(text)
     default_full_run = design_full_run or 'submittedFullRunDesign' in default_selectors(text)[1]
+    hybrid = check_comparator_selector(text)
+    default_comparator = hybrid or any(name in default_selectors(text)[1] for name in COMPARATOR_SELECTORS)
     header = True
     for number, line in enumerate(text.splitlines(), 1):
         line = line.strip()
@@ -445,8 +571,13 @@ def validate(source, *, qualify_full_run=False):
                                  "belongs in the file's header, before the first command")
             if not modules:
                 raise ValueError(f'{IMPORT_REFUSAL}: line {number} is an `import` with no module name')
-            allowed = ALLOWED_IMPORTS | ({FULL_RUN_IMPORT} if qualify_full_run or default_full_run else set())
+            allowed = (ALLOWED_IMPORTS | ({FULL_RUN_IMPORT} if qualify_full_run or default_full_run else set())
+                       | ({COMPARATOR_IMPORT} if default_comparator else set()))
             if (unapproved := [m for m in modules if m not in allowed]):
+                if COMPARATOR_IMPORT in unapproved:
+                    raise ValueError(f'{IMPORT_REFUSAL}: line {number} imports {COMPARATOR_IMPORT}, which an ordinary '
+                                     f'submission may import only together with the explicit default '
+                                     f'`{SHIPPED_COMPARATOR_FORM}`')
                 if FULL_RUN_IMPORT in unapproved:
                     raise ValueError(f'{IMPORT_REFUSAL}: line {number} imports {FULL_RUN_IMPORT}, which an ordinary '
                                      f'submission may import only together with the explicit default '

@@ -445,5 +445,27 @@ class ReadoutQualification(unittest.TestCase):
             self.assertEqual(pv.submitted_readout(self.repo), policy_source.declared_readout(text))
 
 
+    def test_the_hybrid_asks_for_the_readout_build_whatever_its_readout(self):
+        # ForShor prints the HRS-PP-hybrid only with `--balanced --readout submitted`. Production change that would
+        # fail this: routing a coherent hybrid to the ordinary build (Lean's flag rule then refuses it).
+        hybrid = "def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n"
+        for text in (with_design(PP, hybrid), with_design(PP, MEASURED + hybrid)):
+            self.setUp()
+            code, result, argv = self.run_pv(text)
+            self.assertEqual((code, result["status"]), (0, "success"))
+            self.assertIn("--qualify-readout", argv)
+            self.assertTrue(pv.submitted_comparator(self.repo))
+        self.setUp()
+        (self.repo / pv.SUBMISSION).write_text(PP)
+        self.assertFalse(pv.submitted_comparator(self.repo))
+
+    def test_a_comparator_form_the_gate_refuses_refuses_before_anything_is_built(self):
+        code, result, argv = self.run_pv(with_design(PP, "def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n  |> id\n"))
+        self.assertEqual((code, result["status"]), (1, "failure"))
+        self.assertEqual(result["checks"][-1]["name"], "policy-source")
+        self.assertIn("submittedComparator", result["checks"][-1]["details"])
+        self.assertIsNone(argv, "no build was started")
+
+
 if __name__ == "__main__":
     unittest.main()

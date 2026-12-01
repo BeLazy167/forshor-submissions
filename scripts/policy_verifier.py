@@ -71,6 +71,16 @@ def submitted_readout(repo: Path) -> str:
     return declared_readout((Path(repo) / SUBMISSION).read_text(encoding="utf-8"))
 
 
+def submitted_comparator(repo: Path) -> bool:
+    """Whether the submission in `repo` selects the HRS-PP-hybrid comparator. ForShor prints the hybrid only with
+    `--balanced --readout submitted`, the readout route's build, so the hybrid takes `--qualify-readout` whatever its
+    readout. Same recogniser as the CI source gate (`policy_source.declared_comparator`); `ValueError` for a
+    comparator declaration it does not accept, and the verifier then refuses before Lean, as for `submitted_readout`."""
+    sys.path.insert(0, str(HERE.parent))
+    from scripts.ci.policy_source import declared_comparator
+    return declared_comparator((Path(repo) / SUBMISSION).read_text(encoding="utf-8"))
+
+
 def check(name: str, ok: bool, details: str) -> Dict[str, str]:
     return {"name": name, "status": "success" if ok else "failure", "details": details}
 
@@ -155,9 +165,10 @@ def _run(repo, out_dir, get_changed_files, env, intake, preflight, lock_fd):
     if all(c["status"] == "success" for c in checks) and not preflight:
         forshor = env.get("FORSHOR_TREE")
         sto = env.get("STO_TREE") or str(repo)
-        readout, unreadable = None, None
+        readout, unreadable, hybrid = None, None, False
         try:
             readout = submitted_readout(repo)
+            hybrid = submitted_comparator(repo)
         except ValueError as error:
             unreadable = str(error)
         except OSError as error:
@@ -172,7 +183,7 @@ def _run(repo, out_dir, get_changed_files, env, intake, preflight, lock_fd):
             cmd = intake or [env.get("ENGINE_PYTHON") or sys.executable, str(HERE.parent / "evaluation" / "intake_v2.py")]
             cmd = cmd + ["--lean-policy", str(repo / SUBMISSION), "--login", env.get("TABLE_GEN_LOGIN") or "local-check", "--no-publish", "--tree", sto, "--forshor-tree", forshor,
                          "--workdir", str(out_dir / "work"), "--verification-out", str(receipt_path), "--out", str(result_path)]
-            if readout == "semiclassical":
+            if readout == "semiclassical" or hybrid:
                 # The ONE conditional flag, and the one that makes the two-job flow able to carry a measured result:
                 # without it the build is coherent and the receipt has no `localReadoutQualification`, so the
                 # publisher has nothing to establish an origin for. A coherent submission adds nothing here and its
