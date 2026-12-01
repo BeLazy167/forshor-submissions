@@ -120,7 +120,7 @@ def test_every_hybrid_design_stays_inside_the_hybrids_synthesis_budget(ref, meth
     P, coh = ref
     base = co.project(P, coh, hc.bind_compiled_hybrid(P, S.doc("B"), verifier_pin=readout_overlay.VERIFIER_PIN,
                                                       lean_source=b"source"))
-    rotations = ({"step1": "direct", "step2": "fallback", "step4": "direct", "step5": "mixed_fallback",
+    rotations = ({"step1": "direct", "step2": "fallback", "step5": "mixed_fallback",
                   "global": "mixed_fallback"} if method == "steps" else {"comparator": method, "global": method})
     out = fo.project(base, fo.sites_of(coh, base, rotations, route="hybrid-measured"), route="hybrid-measured")
     eps = fo.exact_eps(base)

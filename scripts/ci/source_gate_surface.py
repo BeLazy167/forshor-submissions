@@ -108,7 +108,11 @@ KNOWN_DUPLICATE_COLUMNS = [('check_full_run_selector', 'check_legacy_full_run_so
 #: sources the only rows that moved are those of the one body that sets it (`fullrun/synthesis-hybrid-step`), which is
 #: now decided exactly as the hybrid's global-method body is: accepted where the hybrid is (6 sources), refused by the
 #: same header and board causes elsewhere.
-SURFACE_DIGEST = '0a2518c1a1c807ebacb51417722ea49b0b176fdce25102eca8c128d051d4b9af'
+#: Re-keyed when 160 corpus sources were renamed (eight bodies: the hybrid's lifted shipped forms `comparator/lifted-*`
+#: and the exponent family's `fullrun/exponent-*`, `comparator/hybrid-exponent-coherent`), bodies unchanged: every verdict
+#: and every message of every row is identical under the rename. The digests that read those names moved with them
+#: (`SURFACE_DIGEST`, `PRE_EXPONENT_DIGEST`, `PRE_CMA_DIGEST`, `PRE_SYNTHESIS_DIGEST`); the earlier ones read none of them.
+SURFACE_DIGEST = '27b375e76c5c270062c26e2b603a6dd8b72f8ebbd9a6624dbaf1247ab5b322d3'
 
 HEADERS = {
     'policy': f'import {POLICY_IMPORT}\n',
@@ -414,7 +418,7 @@ def pre_route_digest():
 #: All 11 earlier rows over the 1621 sources the corpus had before the exponent family beside the coherent readout (`SURFACE_DIGEST` then). `pre_exponent_digest`
 #: recomputes it with the CURRENT gate, so equality proves the coherent exponent design moved no verdict and no message
 #: on any earlier source.
-PRE_EXPONENT_DIGEST = '07f445c4035c6e52946e81cb89da133ae74de548771fabb92a8ec86aff14138a'
+PRE_EXPONENT_DIGEST = '515ccedf7b08f3aa843913dfd48ad8243b06896bcda4855fb6ed1dca1358955a'
 PRE_EXPONENT_ENTRY_POINTS = ENTRY_POINTS[:11]
 _EXPONENT_BODIES = ('fullrun/exponent-', 'comparator/hybrid-exponent-')
 
@@ -436,7 +440,7 @@ def pre_exponent_digest():
 #: `pre_cma_digest` recomputes the rows with the CURRENT gate, maps that one sentence back (`observe_pre_cma`), and
 #: compares; equality proves the step moved no verdict and no other message on any earlier source. Every earlier
 #: baseline above is recomputed through the same map.
-PRE_CMA_DIGEST = '6b76108356993b8ee94d5efc89f708c24e2294bccd7cd49049589db0aeb473bf'
+PRE_CMA_DIGEST = '540101e5e397c208bde069657ed9bdbaf7eaa391b1c1d22df8cb489acd89c6c0'
 PRE_CMA_ENTRY_POINTS = ENTRY_POINTS[:12]
 _CMA_BODIES = ('fullrun/design-catalytic-step', 'fullrun/design-step-route', 'fullrun/cma-')
 _CMA_SENTENCE = ('exact or approximate) and catalytic phase-product steps on the reference topology',
@@ -458,7 +462,7 @@ def observe_pre_cma(source):
 #: `pre_synthesis_digest` recomputes the rows with the CURRENT gate, maps the two moved messages back (`observe_pre_synthesis`), and
 #: compares; equality proves the methods moved no verdict and no other message on any earlier source. Every earlier
 #: baseline is recomputed through the same map.
-PRE_SYNTHESIS_DIGEST = '3a374e4e72ea7551af467bc4dbfa51272bb2f97eae7b236831adef5a448b4cf2'
+PRE_SYNTHESIS_DIGEST = '8dfdc1f35db7f9e9b719ca853d50d49c381e95f69cc6247faa6f25f8f66ebcb5'
 _SYNTHESIS_BODIES = ('fullrun/synthesis-',)
 _SYNTHESIS_SENTENCES = (('exact or approximate), catalytic phase-product steps and synthesis methods (fallback, mixedFallback, '
                   'direct) on the reference topology',

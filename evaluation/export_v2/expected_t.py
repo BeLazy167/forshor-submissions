@@ -1,9 +1,10 @@
 """The expected-T price of a full run: one shape for every method whose T is an expectation.
 
-Expected-T results are published,, labelled "expected T" and ranked by expected T. The methods
+Expected-T results are published, labelled "expected T" and ranked by expected T. The methods
 are the synthesis methods (`fallback_overlay`: KLMPP fallback and mixed fallback by the engine's laws, and certified
 Ross-Selinger words priced by their measured mean, at a site's rotations), the phase-step fallback (fallback words at a
-modular-multiplication step's phase sites) and adaptiveB3. Each producer hands this module
+modular-multiplication step's phase sites). adaptiveB3 is not built on full runs and is not one of them. Each producer
+hands this module
 its TERMS; `compose` adds them to the deterministic price the panel would otherwise rank and returns the block the panel
 carries as `fullRun.expected`. The site's contract (`results-v2.ts` `expectedTSchema`, `checkPanel`) is the same shape,
 key for key.
@@ -22,7 +23,7 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List
 
-METHODS = ("adaptive-b3", "phase-step-fallback", "rotation-direct", "rotation-fallback", "rotation-mixed-fallback")
+METHODS = ("phase-step-fallback", "rotation-direct", "rotation-fallback", "rotation-mixed-fallback")
 TKIND = "expected"
 KEYS = ("tKind", "T", "qubits", "baseT", "baseQubits", "methods", "terms")
 TERM_KEYS = ("method", "scope", "sites", "T", "qubits", "rule", "ruleSha256", "basis")

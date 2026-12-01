@@ -1,7 +1,8 @@
 """The exponent family beside the coherent readout: the emitter -> intake -> price seam on REAL exports (one seam check per emitter path).
 
-The two documents are `forshor_policy_submission --balanced --readout submitted` printed by a development build of ForShor on the shipped template policy with `submittedFullRunDesign := { exponent := .. }`
-beside the coherent readout (`forshor_policy_submission --balanced --readout coherent`): the reference multiplier
+The two documents are `forshor_policy_submission --balanced --readout submitted` printed by a development build of ForShor
+on the shipped template policy with `submittedFullRunDesign := { exponent := .. }` beside the coherent readout
+(`forshor_policy_submission --balanced --readout coherent`): the reference multiplier
 with catalytic/exact, and the HRS-PP-hybrid (export A's source) with catalytic/approximate 25e-5. Each is the design-free
 coherent export plus exactly the one key `submitted_full_run` (checked against the design-free documents' sha256 below,
 `design_free_coherent_submitted.json.gz`, the byte-identity harness's `policy_balanced_submitted` output, and the

@@ -20,7 +20,8 @@ WHAT IS CHECKED, IN ORDER (`bind_compiled_hybrid`)
    `Hybrid.hybridRows`), slot by slot. Families are attributed by SLOT, never by width (hazard H4).
 8. Pools, balanced capacities (pools - 1, hazard H3), the balanced-split record and the leaf-op skeleton equal the ports.
 9. The comparator selection (the intake binding): `submitted_hybrid_approx_ct` (`forshor.hybrid-approx-ct/v2`: per slot
-   `{"cut": "truncated" | "leading_bit", "t"}`; the block restates it), `submitted_scaled_catalytic_route` (absent = A),
+   `{"cut": "truncated" | "leading_bit" | "classic", "t"}`, the driver's `classic` on t1/t2/t5 only, `t` its order cutoff m; the
+   block restates it), `submitted_scaled_catalytic_route` (absent = A),
    `submitted_full_run` (its `comparator` family included). Comparator member cutoffs (`SiteProvider.withCmp`) give
    `approx_qft(t)` rows at the members' sites (wide x4, carry x2, accum x4, low x2); the a = -M member stays `scaled_qft`,
    exact. The block's `families.cmp*` restate them. When the intake passes its own
@@ -77,11 +78,13 @@ HYBRID_TEMPLATES = {
     "hybrid_round": (("a", "N", "rounds", "j", "yW", "workW", "pX", "pZ"), ("ctrl", "y", "work", "flag")),
     "shor_hybrid": (("a", "N", "xW", "yW", "workW", "pX", "pZ"), ("x", "y", "work", "flag")),
 }
+#: ApproxQFT's order-truncated plan (`classic_qft`, forshor_aqft's `classic m`), in a block only when a slot uses it.
+CLASSIC_TEMPLATE = {"classic_qft": (("w", "t"), ("r",))}
 #: Calls the walker records as sites (not descended into): the reference's and the hybrid's transforms and products.
 REFERENCE_SITES = ("phase_product", "cphase_product", "qft")
 BALANCED = ("balanced_phase_product", "balanced_cphase_product")
-HYBRID_SITES = ("scaled_qft", "approx_qft", "leading_qft", "phase_gradient")
-QFT_TEMPLATES = ("qft", "scaled_qft", "approx_qft", "leading_qft")
+HYBRID_SITES = ("scaled_qft", "approx_qft", "leading_qft", "classic_qft", "phase_gradient")
+QFT_TEMPLATES = ("qft", "scaled_qft", "approx_qft", "leading_qft", "classic_qft")
 PP_TEMPLATES = ("phase_product", "cphase_product") + BALANCED
 #: Retained reference templates that must equal the frozen reference document's (as `readout_overlay._reference_round`).
 RETAINED = ("qft", "naive_leaf", "naive_cleaf") + BALANCED
@@ -136,16 +139,16 @@ def check_valuation(v: int) -> None:
 #: The compiled approximate-CT slots (`forshor.hybrid-approx-ct/v2`, field-draft §6) and the cuts each takes: the work/data
 #: slots take the hybrid's truncated CT (`approx_qft`) or ApproxQFT's leading-bit plan (`leading_qft`); the comparator's
 #: a = 1 members take the truncated CT only; the a = -M member has no slot (exact only).
-CUT_SLOTS = {"t1": ("qft1", ("truncated", "leading_bit")), "t2": ("qft2", ("truncated", "leading_bit")),
-             "t5": ("qft5", ("truncated", "leading_bit")), "wide": ("cmpWide", ("truncated",)),
+CUT_SLOTS = {"t1": ("qft1", ("truncated", "leading_bit", "classic")), "t2": ("qft2", ("truncated", "leading_bit", "classic")),
+             "t5": ("qft5", ("truncated", "leading_bit", "classic")), "wide": ("cmpWide", ("truncated",)),
              "carry": ("cmpCarry", ("truncated",)), "accum": ("cmpAccum", ("truncated",)), "low": ("cmpLow", ("truncated",))}
-CUT_TEMPLATE = {"truncated": "approx_qft", "leading_bit": "leading_qft"}
+CUT_TEMPLATE = {"truncated": "approx_qft", "leading_bit": "leading_qft", "classic": "classic_qft"}
 
 
 @dataclass(frozen=True)
 class Cutoffs:
     """`HybridApproxCT` with per-slot optional cuts: a slot is None (exact), an int t (the truncated CT at t),
-    or a pair (cut, t) with cut "truncated" | "leading_bit"."""
+    or a pair (cut, t) with cut "truncated" | "leading_bit" | "classic" (work/data slots)."""
     t1: Any = None
     t2: Any = None
     t5: Any = None
@@ -249,7 +252,7 @@ def expected_sites(d, w, v=0, *, balanced: bool = True, cutoffs: Cutoffs = EXACT
     lowWork = w - v, accum = dataCarry = d + 1, wide = d + 2; products on grown widths. Balanced: roots R1/R2/R5
     and the Step 4 products P4 are `balanced_*` calls carrying the pool capacities (pools - 1); P3 and every transform
     stay unbalanced (hazard H2). A cut work/data slot replaces qft1/qft2/qft5 by `approx_qft(width, t)` (truncated) or
-    `leading_qft(width, t)` (leading-bit); a cut comparator member (wide, carry, accum, low; truncated only) becomes
+    `leading_qft(width, t)` (leading-bit) or `classic_qft(width, m)` (ApproxQFT's truncPlan); a cut comparator member (wide, carry, accum, low; truncated only) becomes
     `approx_qft(width, t)` at each of its sites; the a = -M member is never cut. Odd modulus only.
     `step3 = "flag_carry"` (`hybridRowsFlag`): Step 3 is `cmpWide, cmpWide†, cmpCarry, P3, cmpCarry†`."""
     need(step3 in STEP3_FORMS, "R:hybrid-step3", f"unknown Step 3 form {step3!r}")
@@ -422,6 +425,9 @@ def row_term(lp, row: Dict[str, Any]) -> int:
         # Direct CPhase gates (ApproxQFT's leadingPlan, no policy product): on the board a controlled phase is one And and
         # a phase on its target, so one temporary at a time (qft_overlay's max(native, 1) for a ladder).
         return 1 if a >= 2 else 0
+    if tmpl == "classic_qft":
+        # The same direct CPhase gates on the cross pairs of order <= t (truncPlan): none below t = 2.
+        return 1 if a >= 2 and int(row["t"]) >= 2 else 0
     if tmpl in ("qft", "scaled_qft"):
         return int(ppk.qft_peak(lp, a, _impl()))
     refuse("R:hybrid-census", f"no timeline rule for template {tmpl!r}")
@@ -540,6 +546,7 @@ def _walker_class():
                     key = {"scaled_qft": lambda: ("scaled_qft", wv[0], sp.Integer(0), None, None),
                            "approx_qft": lambda: ("approx_qft", wv[0], sp.Integer(0), wv[1], None),
                            "leading_qft": lambda: ("leading_qft", wv[0], sp.Integer(0), wv[1], None),
+                           "classic_qft": lambda: ("classic_qft", wv[0], sp.Integer(0), wv[1], None),
                            "phase_gradient": lambda: ("phase_gradient", wv[0], sp.Integer(0), None, None)}[name]()
                     c = sy.Census()
                     c.sites[key[:3] if key[3] is None else (key[0], key[1], key[3])] += 1
@@ -673,10 +680,12 @@ def port_binding(lp, *, readout: str, cutoffs: Cutoffs = EXACT, balanced: bool =
 
 def _check_templates(hdoc_json) -> None:
     names = [t.get("name") for t in hdoc_json.get("templates", [])]
-    need(sorted(names) == sorted(HYBRID_TEMPLATES) and len(names) == len(set(names)), "R:hybrid-ir",
-         f"the hybrid block must hold exactly the templates {sorted(HYBRID_TEMPLATES)}; got {names}")
+    built = {**HYBRID_TEMPLATES, **CLASSIC_TEMPLATE}
+    need(sorted(set(names) - set(CLASSIC_TEMPLATE)) == sorted(HYBRID_TEMPLATES) and len(names) == len(set(names)), "R:hybrid-ir",
+         f"the hybrid block must hold exactly the templates {sorted(HYBRID_TEMPLATES)} (and classic_qft when a slot uses "
+         f"it); got {names}")
     for t in hdoc_json["templates"]:
-        wp, rp = HYBRID_TEMPLATES[t["name"]]
+        wp, rp = built[t["name"]]
         need(tuple(t["wParams"]) == wp and tuple(t["rParams"]) == rp and not t["aParams"], "R:hybrid-ir",
              f"hybrid template {t['name']!r} has signature ({t['wParams']}, {t['aParams']}, {t['rParams']}), "
              f"expected ({list(wp)}, [], {list(rp)})")
@@ -843,6 +852,9 @@ def bind_compiled_hybrid(policy, document, *, verifier_pin, lean_source, selecti
 
         hir = block["ir"]
         _check_templates(hir)
+        uses_classic = any((c := cutoffs.cut(k)) is not None and c[0] == "classic" for k in CUT_SLOTS)
+        need(any(t.get("name") == "classic_qft" for t in hir["templates"]) == uses_classic, "R:hybrid-ir",
+             "the hybrid block carries classic_qft exactly when a slot takes the classic cut")
         entry = {"measured": "hybrid_round", "coherent": "shor_hybrid"}[readout]
         need(hir.get("entry") == entry and block["entry"]["template"] == entry, "R:hybrid-ir",
              f"the {readout} entry must be {entry!r}")

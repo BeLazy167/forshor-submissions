@@ -7,6 +7,8 @@ shared gradient and the one division of the pool, and the frame of its register 
 Every test names the production change that would fail it.
 """
 from fractions import Fraction
+import json
+from pathlib import Path
 
 import pytest
 
@@ -234,15 +236,96 @@ def test_a_compiled_hybrid_export_with_b2_prices_through_price_run(key):
 
 # --------------------------------------------------------------------------- adaptiveB3 stays off
 def test_adaptive_b3_is_refused_by_name_everywhere(ref):
+    """adaptiveB3 is not built on full runs. Fails if the reference run, the hybrid, the ranked price or the
+    expected composition prices it instead of refusing it by name."""
     P, full = ref
-    with pytest.raises(fbp.PrimitiveRefused, match="^R:exclusive"):
-        fbp.project_reference(P, full, B3)
-    h, _r, b = _hybrid("template", "measured")
+    for measured in (False, True):
+        with pytest.raises(fbp.PrimitiveRefused, match="^R:exclusive"):
+            fbp.project_reference(P, full, B3, measured=measured)
+    _h, _r, b = _hybrid("template", "measured")
     with pytest.raises(fbp.PrimitiveRefused, match="^R:exclusive"):
         fbp.project_hybrid(S.template_policy(), S.coherent_of("template"), b, B3)
-    expected = {"T": 1.0, "rankedTKind": "expectedAdaptive", "tExpectedAdaptive": 1.0, "tDeterministic": None}
+    with pytest.raises(fbp.PrimitiveRefused, match="^R:exclusive"):
+        pricing.price_views(P, "t", "1e-2", ["full"], measured=True, full_primitive=B3)
+    expected = {"T": 1.0, "tKind": "expectedAdaptive", "rankedTKind": "expectedAdaptive", "tExpectedAdaptive": 1.0,
+                "tDeterministic": None, "primitive": "adaptiveB3"}
     with pytest.raises(ValueError, match="R:exclusive"):
         mapping.ranked_price_of({"T": 2.0, "primitive": expected})
+    assert not hasattr(fbp, "divide_b3") and not Path(fbp.__file__).with_name("b3_atlases").exists()
+    from export_v2 import expected_t      # nor as a term of an expected full-run price
+    with pytest.raises(ValueError, match="is not one of"):
+        expected_t.term(method="adaptive-b3", scope="pp:leaves", sites=1, T=1.0, qubits=0, rule="r", ruleSha256="0" * 64,
+                        basis="b")
+
+
+def test_b2_with_a_rotation_fallback_is_one_composition(ref):
+    """Item 3: B2 (a fixed-T change) with an expected-T rotation fallback on `data`: the data QFT's rotations stay
+    rotations in the B2 projection (one method per site), the pool is divided once (B2's), and the fallback term is
+    priced on B2's own rate and tolerance. Fails if the data sites are kicked, the pool divided twice, or the term
+    priced on the plain readout's rate."""
+    from export_v2 import fallback_overlay as fo
+    eng = engine.load()
+    P = eng.library.sto_reference_policies()[eng.tables.PAIR]
+    v = pricing.price_views(P, "t", "1e-2", ["full"], measured=True, full_primitive=B2, fallback={"data": "fallback"})["full"]
+    prim, exp = v["full"]["primitive"], v["full"]["expected"]
+    assert prim["keptScopes"] == ["data"]
+    data_w = v["full"]["widths"]["yW"] + 1
+    assert all(p["xw"] != data_w for p in prim["sites"] if p["site"] == "qft")
+    data_rot = next(p["rotations"] for p in v["full"]["parts"] if p["site"] == "qft" and p["xw"] == data_w)
+    assert prim["rsRotations"] == 4094 + data_rot
+    assert exp["baseT"] == prim["T"] and exp["methods"] == ["rotation-fallback"]
+    fb = fo.fallback_rate(prim["eps"])
+    assert abs(exp["terms"][0]["T"] - data_rot * (fb - prim["tPerRotation"])) <= 1e-6 * abs(exp["terms"][0]["T"])
+    assert exp["qubits"] == prim["qubits"] + 1
+    f = mapping.full_run_of(v)
+    assert mapping.ranked_price_of(f)["T"] == exp["T"]
+    # one division: B2's ledger holds the kept rotations at its own eps
+    assert Fraction(prim["budget"]["ledger"]["synthesis"]) == prim["rsRotations"] * Fraction(prim["eps"])
+
+
+def test_b2_plus_fallback_on_a_scope_the_projection_did_not_keep_is_refused(ref):
+    eng = engine.load()
+    P = eng.library.sto_reference_policies()[eng.tables.PAIR].with_widths("exact")
+    full = eng.fullalg.price_full(P, 2048, 1e-2, detail=True)
+    view = {"primitive": fbp.project_reference(P, full, B2, measured=True), **{k: full[k] for k in ("T", "qubits_peak")}}
+    with pytest.raises(fbp.PrimitiveRefused, match="^R:primitive-expected"):
+        fbp.expected_with(P, full, view, {"data": "fallback"})
+
+
+def test_an_expected_t_is_ranked_as_one_and_never_collapsed():
+    """mapping.ranked_price_of reads a primitive block by its own kind: a deterministic one (B2) is a base, an expected one
+    is refused. Fails if an expected T is read as deterministic or both kinds are offered."""
+    det = {"T": 1.0, "tKind": "deterministic", "rankedTKind": "deterministic", "tDeterministic": 1.0, "tExpectedAdaptive": None}
+    assert mapping.ranked_price_of({"T": 2.0, "primitive": det}) is det
+    expected = {"T": 1.0, "tKind": "expectedAdaptive", "rankedTKind": "expectedAdaptive", "tExpectedAdaptive": 1.0,
+                "tDeterministic": None}
+    for bad in ({**det, "tExpectedAdaptive": 1.0}, {**det, "rankedTKind": "expectedAdaptive"},
+                {**expected, "tExpectedAdaptive": None}, {**expected, "tKind": "deterministic"}):
+        with pytest.raises(ValueError, match="kind"):
+            mapping.ranked_price_of({"T": 2.0, "primitive": bad})
+    with pytest.raises(ValueError, match="R:exclusive"):       # well-formed, but an expected T: not on full runs
+        mapping.ranked_price_of({"T": 2.0, "primitive": expected})
+
+
+def test_b2_reprices_the_phaseproduct_row_from_its_certified_preparation_words():
+    """The recorded certified preparation (`data/b2_preparation_template.json.gz`, b2_prep_driver at the
+    template policy's four (b, budget)) binds and prices the PhaseProduct row with B2; at 1e-2 it reproduces the
+    standalone qualification's recorded 26,478,500 T. A result for another b or budget, or another driver, is refused."""
+    import gzip
+    from export_v2 import b2_preparation as bp
+    P = S.template_policy()
+    result = json.loads(gzip.decompress((Path(__file__).parent / "data" / "b2_preparation_template.json.gz").read_bytes()))
+    words = bp.bind(result, P)
+    v = pricing.price_views(P, "t", "1e-2", ["pp"], primitive=B2, preparation=words["1e-2"])["pp"]
+    assert v["primitive"]["rankedT"] == 26478500 and v["primitive"]["tKind"] == "deterministic"
+    bad = json.loads(json.dumps(result))
+    bad["cases"]["1e-2"]["b"] = 27
+    with pytest.raises(bp.PreparationRefused, match="R:b2-preparation"):
+        bp.bind(bad, P)
+    bad = json.loads(json.dumps(result))
+    bad["provenance"]["driverSha256"] = "0" * 64
+    with pytest.raises(bp.PreparationRefused, match="another version"):
+        bp.bind(bad, P)
 
 
 @pytest.mark.parametrize("bad", [dict(B2, scope="ptp"), dict(B2, backend="other"), {**B2, "x": 1}, None])
@@ -279,3 +362,18 @@ def test_the_panel_carries_the_re_derivable_block_and_ranks_it(ref):
     assert set(block) == set(fbp.PANEL_KEYS) | {"catalyst", "budget", "timeline"}
     assert block["T"] == v["full"]["full"]["primitive"]["T"] and mapping.ranked_price_of(f) is block
     assert "primitive" not in mapping.full_run_of(pricing.price_views(P, "t", "1e-2", ["full"], measured=True)["full"])
+
+
+def test_a_step2_fallback_beside_b2_is_priced_at_the_b2_projections_tolerance():
+    """Step 2's sites stay rotations in the B2 projection, so its term is the law at B2's eps less B2's own rate. Fails
+    if the plain readout's eps is used."""
+    from export_v2 import fallback_overlay
+    P = S.template_policy()
+    eng = engine.load()
+    full = eng.fullalg.price_full(P.with_widths("exact"), 2048, 1e-2, detail=True)
+    v = pricing.price_views(P, "t", "1e-2", ["full"], measured=True, full_primitive=B2, fallback={"step2": "fallback"})
+    b2, exp = v["full"]["full"]["primitive"], v["full"]["full"]["expected"]
+    sites = fallback_overlay._step_parts(full)["step2"]
+    assert b2["keptScopes"] == ["step2"] and b2["eps"] != readout_overlay.project(P, full)["eps"]
+    assert exp["terms"][0]["T"] == pytest.approx(
+        sites * (fallback_overlay.fallback_rate(float(b2["eps"])) - float(b2["tPerRotation"])), rel=1e-9)

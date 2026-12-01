@@ -21,6 +21,9 @@ FULL_RUN_IMPORT = 'ForShor.ShorVerification.Framework.FullRunDesign'
 #: beside one of its declarations in a recognised form: an explicit default (`.scratch`, an approximate CT that cuts
 #: nothing `{}`, route A `.inPlaceMultiply`) or the HRS-PP-hybrid's own shipped forms (`_HYBRID_FORMS`).
 COMPARATOR_IMPORT = 'ForShor.ShorVerification.Framework.ComparatorChoice'
+#: The approximate-QFT driver framework (`Shor.AqftDriver`). Imported only beside a `submittedAqftDriver` declaration
+#: in its recognised form (`_AQFT_FORMS`).
+AQFT_IMPORT = 'ForShor.ShorVerification.Framework.AqftDriver'
 ALLOWED_IMPORTS = {
     'ForShor.ShorVerification.Framework.Policy',
     'ForShor.ShorVerification.Framework.PrimitiveSynthesis',
@@ -111,6 +114,27 @@ _HYBRID_FORMS = {
                              ('PolicySubmission',)),
 }
 _HYBRID_DECL = {name: re.compile(rf'def[ \t]+{name}[ \t]*{form}[ \t]*(?:\n|\Z)') for name, (form, _) in _HYBRID_FORMS.items()}
+# The approximate-QFT driver's declaration, under the same discipline: one public `def` at column 0 directly inside
+# `namespace PolicySubmission`, the repo's type, one structure literal on the declaration's own line that sets only roles
+# (`work`, `dataCarry`, `scratch`), each to `.exact` or a constructor with a numeral (`.classic m`, `.directCT t`,
+# `.arithmeticCT t`). `{ }` is the all-exact driver, identical to omission. Lean decides validity (`R:aqft-*`).
+AQFT_SELECTOR = re.compile(r"(?<![\w'])submittedAqftDriver(?![\w'])")
+_AQFT_CHOICE = rf'(?:\.|{_SHOR}AqftChoice\.)(?:exact|(?:classic|directCT|arithmeticCT)[ \t]+\d+)'
+_AQFT_ROLE = rf'(?:work|dataCarry|scratch)[ \t]*:=[ \t]*{_AQFT_CHOICE}'
+_AQFT_FORMS = {
+    'submittedAqftDriver': (rf':[ \t]*{_SHOR}AqftDriver[ \t]*:=[ \t]*\{{[ \t]*(?:{_AQFT_ROLE}(?:[ \t]*,[ \t]*{_AQFT_ROLE})*)?[ \t]*\}}',
+                            ('PolicySubmission',)),
+}
+_AQFT_DECL = {name: re.compile(rf'def[ \t]+{name}[ \t]*{form}[ \t]*(?:\n|\Z)') for name, (form, _) in _AQFT_FORMS.items()}
+_AQFT_EXACT = re.compile(rf'def[ \t]+submittedAqftDriver[ \t]*:[ \t]*{_SHOR}AqftDriver[ \t]*:=[ \t]*\{{[ \t]*'
+                         rf'(?:(?:work|dataCarry|scratch)[ \t]*:=[ \t]*(?:\.|{_SHOR}AqftChoice\.)exact[ \t]*,?[ \t]*)*\}}')
+#: The leading sentence of every driver source refusal; the cause follows it after a colon.
+AQFT_REFUSAL = 'submittedAqftDriver is not accepted as written'
+AQFT_SHIPPED_ONLY = ('the approximate-QFT driver is accepted only as one public `def submittedAqftDriver : Shor.AqftDriver := '
+                     '{ ... }` at column 0 directly inside `namespace PolicySubmission`, the structure literal on the line '
+                     'of its declaration setting only `work`, `dataCarry`, `scratch` to `.exact`, `.classic m`, '
+                     '`.directCT t` or `.arithmeticCT t` with a numeral, nothing continuing it, no attribute or modifier '
+                     'line before it, declared exactly once')
 _COMMAND_START = re.compile(r'(?:end|def|abbrev|theorem|lemma|example|namespace|open|section|variable|universe|structure|inductive)\b')
 _MODIFIER_LINE = re.compile(r'(?:@\[|private\b|protected\b|noncomputable\b|unsafe\b|partial\b|nonrec\b|scoped\b|local\b)')
 _NAMESPACE = re.compile(r'namespace[ \t]+([A-Za-z_][\w.]*)[ \t]*$')
@@ -405,6 +429,30 @@ def _synthesis_assignment(families, hybrid):
     return re.compile("|".join(f"(?:{p})" for p in parts))
 
 
+def _synthesis_method(families, value):
+    """The first assignment in `value` that names a synthesis method (the explicit Ross-Selinger default is not one), or
+    None."""
+    return next((m for m in _synthesis_assignment(families, False).finditer(value)
+                 if not m[0].rstrip().endswith('rossSelinger')), None)
+
+
+#: The full-board primitive's one published form (`intake_v2.FULL_BOARD_PRIMITIVE_FORM`): catalyticB2, beside which a
+#: global synthesis method (Lean's `Shor.OptIn.primitiveGlobalSynthesis`) and an approximate-QFT driver (Lean's
+#: `Shor.OptIn.aqftExclusive`) are refused by name.
+_FULL_BOARD_B2 = re.compile(rf"^def[ \t]+submittedPrimitive[ \t]*:[ \t]*{_SHOR}PrimitiveSynthesis[ \t]*:=[ \t]*"
+                            rf"(?:\.|{_SHOR}PrimitiveSynthesis\.)catalyticB2[ \t]*$", re.M)
+
+
+def full_board_b2_declared(text):
+    """Whether comment-stripped `text` declares `submittedPrimitive := .catalyticB2` in its one published form."""
+    return _FULL_BOARD_B2.search(text) is not None
+
+
+#: A Step 4 synthesis method, which beside the HRS-PP-hybrid names a product the hybrid removes (Lean's
+#: `Shor.OptIn.comparatorStep4Method`).
+_STEP4_METHOD = re.compile(rf"(?<![\w'.])step4[ \t]*:=[ \t]*some[ \t]*(?:\.|{_SHOR}PhaseBackend\.)(?:fallback|mixedFallback|direct)(?![\w'])")
+
+
 #: The fields of `Shor.FullRunDesign` a full-run design may set: the three QFT families the reference topology has, the
 #: four phase-product steps (each admitted above only as catalytic, a synthesis method or the explicit default) and the
 #: global `synthesis` method. Every other field (`multiplier`, `exponent`) is outside what the verifier serializes; the
@@ -534,6 +582,29 @@ def check_full_run_selector(text):
             raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, this declaration sets a catalytic phase-product step '
                              f'(`{step[0]}`) together with a synthesis method (`{rotation[0]}`), and the two are '
                              'not priced together; remove one of them')
+    if full_board_b2_declared(text) and (method := next((m for m in _GLOBAL_SYNTHESIS.finditer(value)
+                                                         if not m[0].rstrip().endswith('rossSelinger')), None)):
+        raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, this declaration sets a global synthesis method '
+                         f'(`{method[0]}`) beside `submittedPrimitive := .catalyticB2`; the primitive re-synthesises '
+                         'every phase-product leaf rotation of the run and the global method names every other '
+                         'rotation, so the two are not priced together (Lean\'s primitiveGlobalSynthesis); name the QFT '
+                         'families and phase-product steps instead')
+    if hybrid and (step4 := _STEP4_METHOD.search(value)):
+        raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, this declaration sets a synthesis method on Step 4 '
+                         f'(`{step4[0]}`) beside `{SHIPPED_HYBRID_FORM}`; a Step 4 method names the scratch '
+                         "comparator's work x scratch product, which the hybrid removes, so beside the hybrid step "
+                         'methods take Steps 1, 2 and 5')
+    if check_aqft_selector(text):
+        if (step := _CATALYTIC_STEP.search(value)):
+            raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, this declaration sets a catalytic phase-product step '
+                             f'(`{step[0]}`) beside an approximate-QFT driver (`submittedAqftDriver`); each divides the '
+                             "run's synthesis pool by its own rule, and the two are not priced together "
+                             '(R:aqft-catalytic-step, `Shor.OptIn.aqftCatalyticStep`)')
+        if (method := _synthesis_method(rotation_families, value)):
+            raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, this declaration sets a synthesis method '
+                             f'(`{method[0]}`) beside an approximate-QFT driver (`submittedAqftDriver`); the driver\'s '
+                             'transforms have their own rotation inventory and division of the pool, and the two are '
+                             'not priced together (R:aqft-synthesis, `Shor.OptIn.aqftSynthesis`)')
     if not _measured_readout_declared(text) and not coherent:
         raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, {cause}')
     first, end = _declaration_span(lines, index)
@@ -656,6 +727,30 @@ def check_comparator_selector(text):
     return hybrid
 
 
+def check_aqft_selector(text):
+    """The driver's selector gate, for comment-stripped source. Returns True when the source declares a driver that
+    approximates some role, False when it declares none or the all-exact driver (identical to omission). Raises
+    `ValueError` with `AQFT_REFUSAL` and the line otherwise. Recognition is lexical; Lean decides validity."""
+    rest, consumed = default_selectors(text, forms=_AQFT_FORMS, declarations=_AQFT_DECL)
+    if (found := AQFT_SELECTOR.search(rest)):
+        number = rest.count('\n', 0, found.start()) + 1
+        raise ValueError(f'{AQFT_REFUSAL}: line {number}, {AQFT_SHIPPED_ONLY}')
+    if 'submittedAqftDriver' not in consumed:
+        return False
+    line = next(l for l in text.split('\n') if re.match(r'def[ \t]+submittedAqftDriver\b', l))
+    return _AQFT_EXACT.match(line) is None
+
+
+def aqft_mentioned(text):
+    """Whether comment-stripped `text` declares the driver in its recognised form (all-exact included)."""
+    return 'submittedAqftDriver' in default_selectors(text, forms=_AQFT_FORMS, declarations=_AQFT_DECL)[1]
+
+
+def declared_aqft(source):
+    """Whether `source` declares an approximating driver (True), none or the all-exact one (False), or is refused."""
+    return check_aqft_selector(strip_lean_comments(source))
+
+
 def declared_comparator(source):
     """Whether `source` selects the HRS-PP-hybrid comparator (True), none (False), or is refused (ValueError)."""
     return check_comparator_selector(strip_lean_comments(source))
@@ -687,6 +782,12 @@ def validate(source, *, qualify_full_run=False):
     default_full_run = design_full_run or 'submittedFullRunDesign' in default_selectors(text)[1]
     hybrid = check_comparator_selector(text)
     default_comparator = hybrid or any(name in default_selectors(text)[1] for name in COMPARATOR_SELECTORS)
+    if check_aqft_selector(text) and full_board_b2_declared(text):
+        number = text[:_FULL_BOARD_B2.search(text).start()].count('\n') + 1
+        raise ValueError(f'{AQFT_REFUSAL}: line {number}, `submittedPrimitive := .catalyticB2` is declared beside an '
+                         'approximate-QFT driver (`submittedAqftDriver`), and that pair is not qualified (Lean\'s '
+                         'aqftExclusive); remove one of them')
+    aqft = aqft_mentioned(text)
     header = True
     for number, line in enumerate(text.splitlines(), 1):
         line = line.strip()
@@ -703,12 +804,16 @@ def validate(source, *, qualify_full_run=False):
             if not modules:
                 raise ValueError(f'{IMPORT_REFUSAL}: line {number} is an `import` with no module name')
             allowed = (ALLOWED_IMPORTS | ({FULL_RUN_IMPORT} if qualify_full_run or default_full_run else set())
-                       | ({COMPARATOR_IMPORT} if default_comparator else set()))
+                       | ({COMPARATOR_IMPORT} if default_comparator else set())
+                       | ({AQFT_IMPORT} if aqft else set()))
             if (unapproved := [m for m in modules if m not in allowed]):
                 if COMPARATOR_IMPORT in unapproved:
                     raise ValueError(f'{IMPORT_REFUSAL}: line {number} imports {COMPARATOR_IMPORT}, which an ordinary '
                                      f'submission may import only together with the explicit default '
                                      f'`{SHIPPED_COMPARATOR_FORM}`')
+                if AQFT_IMPORT in unapproved:
+                    raise ValueError(f'{IMPORT_REFUSAL}: line {number} imports {AQFT_IMPORT}, which a submission may '
+                                     'import only together with a `submittedAqftDriver` declaration')
                 if FULL_RUN_IMPORT in unapproved:
                     raise ValueError(f'{IMPORT_REFUSAL}: line {number} imports {FULL_RUN_IMPORT}, which an ordinary '
                                      f'submission may import only together with the explicit default '

@@ -131,16 +131,22 @@ def test_the_verifiers_synthesis_bodies_split_to_the_methods_they_declare(name):
 
 
 def test_every_hybrid_site_takes_every_method_its_steps_included():
-    """The hybrid's sites take fallback, mixed fallback and direct: the comparator family, the global field, and a
-    step's own field, which beside the hybrid names the hybrid's own step products. Production change that would fail
-    this: refusing a method at any of the hybrid's sites."""
+    """The hybrid's sites take fallback, mixed fallback and direct: the comparator family, the global field, and the
+    fields of Steps 1, 2 and 5, which beside the hybrid name the hybrid's own step products; a Step 4 method beside the
+    hybrid is refused by name (the hybrid removes the work x scratch product it names). Production change that would
+    fail this: refusing a method at any other of the hybrid's sites, or admitting the Step 4 one."""
     for m in ("fallback", "mixed_fallback", "direct"):
         _, rot = fo.split_rotations(selection({"qft": {"comparator": {"rotation_backend": m}}, "synthesis": {"global": m}}),
                                     hybrid=True)
         assert rot == {"comparator": m, "global": m}
-        _, rot = fo.split_rotations(selection({"qft": {}, "phase_product": {s: {"backend": m} for s in fo.STEPS}}),
+        steps = ("step1", "step2", "step5")
+        _, rot = fo.split_rotations(selection({"qft": {}, "phase_product": {s: {"backend": m} for s in steps}}),
                                     hybrid=True)
-        assert rot == {s: m for s in fo.STEPS}
+        assert rot == {s: m for s in steps}
+        with pytest.raises(fo.FallbackRefused) as refused:
+            fo.split_rotations(selection({"qft": {}, "phase_product": {"step4": {"backend": m}}}), hybrid=True)
+        assert refused.value.cls == "R:cmp-step4-method"
+        assert fo.split_rotations(selection({"qft": {}, "phase_product": {"step4": {"backend": m}}}))[1] == {"step4": m}
     assert "R:cmp-synthesis-step" not in fo.REFUSAL_CLASSES
     # an explicit Ross-Selinger step beside the hybrid is the default and is dropped
     assert fo.split_rotations(selection({"qft": {}, "phase_product": {"step2": {"backend": "ross_selinger"}}}),

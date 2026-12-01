@@ -11,6 +11,8 @@ Per round, `core = sum over census rows of perRound * cost(row) + ops`, every ro
 
   qft(w), scaled_qft(w)   split(PolicyQFT(w)); the a = -M member has the census of qft(w) (lemma 10s, census_scaledQFTLowering)
   approx_qft(w, t)        sum over the split nodes of split(PolicyPhaseProduct(min(l,t)+1, min(r,t)+1)); swaps and H Clifford
+  classic_qft(w, m)       ApproxQFT's truncPlan (forshor_aqft's classic m): the cross pairs of order <= m, the same
+                          direct CPhase rule as leading_qft (`aqft_overlay.classic_cost`); bound truncBound(w, m)
   leading_qft(w, t)       ApproxQFT's leadingPlan: per node min(l,t) min(r,t) direct CPhase gates, each priced as the
                           board's banded ladder prices a controlled phase (one And; +1 T at denominator 4; +1 rotation beyond)
   (c)phase_product        split(site_bloq); a balanced call is expanded through the frozen reference's balanced body at the
@@ -169,18 +171,27 @@ def ct_bound(n: int, t: Optional[int]) -> Fraction:
     return Fraction(0) if t is None else min(Fraction(2), PI_UP_RATIONAL * ct_tail(int(n), int(t)))
 
 
-CUT_TEMPLATES = ("approx_qft", "leading_qft")
+CUT_TEMPLATES = ("approx_qft", "leading_qft", "classic_qft")
 
 
 def row_cut(row) -> bool:
-    """A row of a cut slot (truncated `approx_qft` or leading-bit `leading_qft`)."""
+    """A row of a cut slot (truncated `approx_qft`, leading-bit `leading_qft` or the driver's `classic_qft`)."""
     return row["template"] in CUT_TEMPLATES
 
 
+def row_bound(row) -> Fraction:
+    """A cut row's operator-norm bound per call: `ctBound(w, t)` for the CT cuts, `truncBound(w, m)` for `classic_qft`
+    (Lean `classicSlot_qftErrorOn`, forshor_aqft's `FourierChoice.bound`)."""
+    if row["template"] == "classic_qft":
+        from . import aqft_overlay
+        return aqft_overlay.trunc_bound(int(row["xw"]), int(row["t"]))
+    return ct_bound(row["xw"], row["t"])
+
+
 def row_truncated(row) -> bool:
-    """A cut row whose bound is positive (t < ceil(w/2)); at t >= ceil(w/2) both cuts are the exact transform (15c,
-    `leadingPlan_full`)."""
-    return row_cut(row) and ct_bound(row["xw"], row["t"]) > 0
+    """A CT-cut row whose bound is positive (t < ceil(w/2)); at t >= ceil(w/2) both cuts are the exact transform (15c,
+    `leadingPlan_full`). `classic_qft` has no leading-bit residual floor and is not counted here."""
+    return row["template"] in ("approx_qft", "leading_qft") and ct_bound(row["xw"], row["t"]) > 0
 
 
 def ct_allowance(rows) -> Fraction:
@@ -188,7 +199,7 @@ def ct_allowance(rows) -> Fraction:
     ctBound(w,t5) on the emitted census). Both cuts carry ctBound: the truncated CT by `approxCTWith_qftErrorOn`, the
     leading-bit plan by `aqftSlot_qftErrorOn` (ProviderInstances.lean:631, `QFTErrorOn … (ctBound (regSize r) t)`; per
     node `leadingMiddle_error`, 44/7 phaseResidual). Re-derived from the census rows, never from a printed number."""
-    return sum((r["perRound"] * ct_bound(r["xw"], r["t"]) for r in rows if row_cut(r) and not r["slot"].startswith("cmp")),
+    return sum((r["perRound"] * row_bound(r) for r in rows if row_cut(r) and not r["slot"].startswith("cmp")),
                Fraction(0))
 
 
@@ -276,6 +287,9 @@ def row_cost(lp, row, negate: str) -> Tuple[int, int]:
         return _approx_split(lp, a, int(row["t"]), negate)
     if tmpl == "leading_qft":
         return leading_cost(a, int(row["t"]))
+    if tmpl == "classic_qft":
+        from . import aqft_overlay
+        return aqft_overlay.classic_cost(a, int(row["t"]))
     if tmpl in ("phase_product", "cphase_product"):
         return _split(lp, (tmpl, a, b), negate)
     if tmpl in hc.BALANCED:

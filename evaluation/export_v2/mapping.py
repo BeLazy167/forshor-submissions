@@ -120,6 +120,11 @@ def _full_primitive_block(result: Raw) -> Raw:
     return panel_block(result)
 
 
+def _aqft_block(result: Raw) -> Raw:
+    from .aqft_overlay import panel_block
+    return panel_block(result)
+
+
 def full_run_of(view: Raw, lean_peak: Any = False) -> Raw:
     f = view["full"]
     cc = f["cross_checks"]
@@ -145,6 +150,9 @@ def full_run_of(view: Raw, lean_peak: Any = False) -> Raw:
         # catalyticB2 on the full board (`full_board_primitive.panel_block`), present only when `price_views` was
         # given `full_primitive`; the ranked price when present (`ranked_price_of`).
         **({"primitive": _full_primitive_block(f["primitive"])} if "primitive" in f else {}),
+        # forshor_aqft's driver on the reference multiplication (`aqft_overlay.panel_block`), present only when
+        # `price_views` was given `aqft`; beside the `readout` block it starts from, and the ranked price (`ranked_price_of`).
+        **({"aqft": _aqft_block(f["aqft"])} if "aqft" in f else {}),
         "toffoli": f["toffoli"], "clifford": f["clifford"], "cnot": f["cnot"],
         "qubits": f["qubits_peak"], "qubitsLayout": f["qubits_layout"], "peakExtra": f["peak_extra"],
         "qubitsLabel": peak_label(lean_peak), "qubitsRule": peak_rule(lean_peak),
@@ -264,6 +272,16 @@ def trust_of(verification: Raw) -> Raw:
             "cost": "python-not-proved-in-lean"}
 
 
+def _aqft_phase_steps(full: Raw) -> bool:
+    """Whether a driver panel carries catalytic phase-product steps where the driver route would put them: in its own
+    design block (`fullRun.aqft.design`: the catalyst's `phaseSteps`, the budget's `phaseAllowances`), or a composed
+    `readoutQft.phaseSteps` beside it."""
+    design = (full.get("aqft") or {}).get("design") or {}
+    return bool(design.get("phaseSteps") or (design.get("catalyst") or {}).get("phaseSteps")
+                or (design.get("budget") or {}).get("phaseAllowances")
+                or (full.get("readoutQft") or {}).get("phaseSteps"))
+
+
 def ranked_price_of(full: Raw) -> Raw:
     """The numbers a full-run board shows: the overlay's price when a panel carries one, the engine's own otherwise.
 
@@ -294,20 +312,54 @@ def ranked_price_of(full: Raw) -> Raw:
     qubits, so it replaces both outright, as `readout` does. It holds its own design and is never beside `qft` or
     `readoutQft`; a measured hybrid starts from the measured `readout` block beside it, and a coherent one has none.
 
-    AN EXPECTED PRICE (`fullRun.expected`, rotation fallback, phase-step fallback, adaptiveB3; `expected_t`) is
+    AN EXPECTED PRICE (`fullRun.expected`: the synthesis methods; `expected_t`) is
     ranked before everything: it starts from the deterministic price the rest of this function would rank and adds its
-    terms, and it replaces T and qubits outright. It is checked against that base here, and `row_of` marks the row's T
-    `tKind: "expected"` exactly when it is ranked."""
-    if "expected" in full and "primitive" in full:
-        raise ValueError("a full-board primitive price and an expected price are never on one panel: no "
-                         "route of this pipeline composes catalyticB2 with an expected-T method")
+    terms, and it replaces T and qubits outright. It is checked against that base here (the site re-derives every
+    term from its law and the panel's census), and `row_of` marks the row's T `tKind: "expected"` exactly when it is
+    ranked."""
+    if "aqft" in full and ("primitive" in full or "expected" in full):
+        raise ValueError("an aqft driver price is never on one panel with a full-board primitive or an expected price (a "
+                         "synthesis method): no route of this pipeline composes them")
+    if "aqft" in full and _aqft_phase_steps(full):
+        raise ValueError("R:aqft-catalytic-step: an aqft driver price never carries catalytic phase-product steps: "
+                         "`aqft_overlay.design_plan` refuses them, so no route of this pipeline composes them")
     if "expected" in full:
         from . import expected_t
-        base = ranked_price_of({k: v for k, v in full.items() if k != "expected"})
+        base = _deterministic_price_of({k: v for k, v in full.items() if k != "expected"})
         return expected_t.check(full["expected"], base)
-    if "hybrid" in full and "primitive" in full:
-        raise ValueError("an HRS-PP-hybrid price and a full-board primitive price are never on one panel: the hybrid "
-                         "with catalyticB2 is priced by `full_board_primitive.project_hybrid` as one projection")
+    return _deterministic_price_of(full, ranked=True)
+
+
+def _deterministic_price_of(full: Raw, *, ranked: bool = False) -> Raw:
+    """The deterministic price a full run ranks without `fullRun.expected`: the full-board primitive (catalyticB2, the
+    only one built on full runs) first, then the hybrid, the composed readout + design, the readout, the
+    design, the run's own."""
+    if "primitive" in full:
+        # The full-board primitive projection composes the readout, the design and the hybrid (one census, one
+        # division of the pool, one gradient). Its T says which kind of number it is: `tDeterministic`, equal to T,
+        # named by `rankedTKind`; an expected T is never a full-board primitive (adaptiveB3 is refused).
+        result = full["primitive"]
+        kind = result.get("rankedTKind")
+        priced = {"deterministic": result.get("tDeterministic"), "expectedAdaptive": result.get("tExpectedAdaptive")}
+        if kind not in priced or priced[kind] != result.get("T") or result.get("tKind") != kind \
+                or any(v is not None for k, v in priced.items() if k != kind):
+            raise ValueError("a full-board primitive price must name its T's kind and price exactly that one: a "
+                             "deterministic T and an expected T are never read as the same number")
+        if kind != "deterministic" or result.get("primitive", "catalyticB2") != "catalyticB2":
+            raise ValueError("R:exclusive: an expected-T primitive (adaptiveB3) is not built on full runs; "
+                             "only catalyticB2's deterministic T is a full-board primitive price")
+        if "hybrid" in full and not str(result.get("mode", "")).startswith("full-board-primitive-hybrid-"):
+            raise ValueError("a full-board primitive beside a hybrid must be the hybrid's own projection")
+        return result
+    if "aqft" in full:
+        # The driver's price composes the measured readout (one census patch, one division of the pool), so it
+        # replaces T and qubits outright, and it sits beside the `readout` block it starts from, never beside a design
+        # projection or a hybrid (on the hybrid the driver is the hybrid's cuts).
+        measured = full["aqft"].get("mode") == "semiclassical-readout-with-aqft-driver"
+        if measured != ("readout" in full) or any(k in full for k in ("qft", "readoutQft", "hybrid")):
+            raise ValueError("an aqft driver price sits beside the readout block it starts from (a coherent one beside "
+                             "none), and never beside a QFT design projection or a hybrid")
+        return full["aqft"]
     if "hybrid" in full:
         hybrid = full["hybrid"]
         if "qft" in full or "readoutQft" in full:
@@ -317,16 +369,6 @@ def ranked_price_of(full: Raw) -> Raw:
             raise ValueError("a measured HRS-PP-hybrid price sits beside the readout block it starts from, a coherent "
                              "one never does")
         return hybrid
-    if "primitive" in full:
-        # The full-board catalyticB2 projection already composes the readout and the design (one census, one
-        # division of the pool, one gradient), so it replaces T and qubits outright. A ranked board takes deterministic
-        # T only: an expected count is refused here, whatever produced it.
-        result = full["primitive"]
-        if result.get("rankedTKind") != "deterministic" or result.get("tDeterministic") != result.get("T") \
-                or result.get("tExpectedAdaptive") is not None:
-            raise ValueError("R:exclusive: a full-board primitive price must be a deterministic T; "
-                             "an expected count is not ranked")
-        return result
     if "readoutQft" in full:
         if "readout" not in full or "qft" in full:
             raise ValueError("a composed readout + QFT design price must sit beside the readout-only `readout` block "

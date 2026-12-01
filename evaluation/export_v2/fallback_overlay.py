@@ -113,7 +113,7 @@ ASSUMPTIONS = (
 )
 REFUSAL_CLASSES = ("R:fallback-value", "R:fallback-family", "R:fallback-exponent", "R:fallback-catalytic",
                    "R:fallback-route", "R:fallback-census", "R:cmp-scratch-family",
-                   "R:fallback-catalytic-step", "R:synthesis-malformed", "R:synthesis-table")
+                   "R:fallback-catalytic-step", "R:synthesis-malformed", "R:synthesis-table", "R:cmp-step4-method")
 
 
 class FallbackRefused(qft_overlay.QftOverlayRefused):
@@ -157,7 +157,7 @@ def split_rotations(selection, *, hybrid: bool = False) -> Tuple[Any, Dict[str, 
     own converter. A selection whose every method is `ross_selinger` returns `{}` (with the fields stripped). Refuses, by
     name: an unknown method (`R:fallback-value`), the exponent family (`R:fallback-exponent`), a family the route has no
     rotation of (`R:fallback-family`; `scratch` beside the hybrid is `R:cmp-scratch-family`), a method on a catalytic
-    family (`R:fallback-catalytic`) and a malformed
+    family (`R:fallback-catalytic`), a Step 4 method beside the hybrid (`R:cmp-step4-method`) and a malformed
     `synthesis` object (`R:synthesis-malformed`)."""
     if not _mapping(selection) or "design" not in selection or not _mapping(selection["design"]):
         return selection, {}
@@ -182,6 +182,10 @@ def split_rotations(selection, *, hybrid: bool = False) -> Tuple[Any, Dict[str, 
                 continue
             need(set(value) == {"backend"} and step in STEPS, "R:synthesis-malformed",
                  f"phase-product {step!r}: a synthesis method is a step's `backend` alone ({sorted(value)})")
+            need(not (hybrid and step == "step4" and value["backend"] != DEFAULT), "R:cmp-step4-method",
+                 f"phase-product 'step4' {value['backend']!r} beside the HRS-PP-hybrid: a Step 4 method names the scratch "
+                 "comparator's work x scratch product, which the hybrid removes; beside the hybrid, step methods take "
+                 "Steps 1, 2 and 5")
             rotations[step] = value["backend"]
             del sbody["phase_product"][step]
             touched = True
@@ -360,15 +364,20 @@ def method_rates(methods, eps: Fraction) -> Dict[str, Dict[str, Any]]:
     return out
 
 
-def _step_parts(coherent) -> Dict[str, int]:
-    """{step: rotations} of the reference multiplier's four phase-product steps, off the frozen coherent parts."""
+def reference_step_of(coherent, part) -> Optional[str]:
+    """The reference multiplier's phase-product step a frozen coherent part belongs to (by its site and shape), or None."""
     w = coherent["widths"]
     y, work, scratch = w["yW"], w["workW"], w["scratchW"]
     shape = {("balanced_cphase_product", y + 1, work + 1): "step1", ("balanced_cphase_product", y + 2, work + 1): "step5",
              ("balanced_phase_product", work + 1, y + 2): "step2", ("balanced_phase_product", work + 1, scratch + 1): "step4"}
+    return shape.get((part["site"], part.get("xw"), part.get("zw")))
+
+
+def _step_parts(coherent) -> Dict[str, int]:
+    """{step: rotations} of the reference multiplier's four phase-product steps, off the frozen coherent parts."""
     out = {s: 0 for s in STEPS}
     for part in coherent["parts"]:
-        step = shape.get((part["site"], part.get("xw"), part.get("zw")))
+        step = reference_step_of(coherent, part)
         if step is not None:
             out[step] += int(part["rotations"])
     return out

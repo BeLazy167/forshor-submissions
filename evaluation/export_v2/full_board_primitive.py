@@ -11,8 +11,9 @@ The module is `primitive_overlay`'s catalyticB2 (judgment discharged by `pytests
 not re-run): one phase-site rotation `Phase(t)` on a product bit is realised as a b-bit kick into a phase-gradient
 catalyst, rounded to b bits (operator norm <= pi / 2^b per site), at a DETERMINISTIC worst-case T of
 `AND_T (b - 3) + 1` (the full-width carry path; the three coarsest bits are Clifford + T), with b - 3 carry
-temporaries while it runs. Its T is not an expectation, so it ranks; adaptiveB3's is, so it is refused here by name
-(`R:exclusive`), as Lean's `Shor.OptIn.exclusive` / `comparatorExclusive` refuse it.
+temporaries while it runs. Its T is not an expectation, so it ranks. adaptiveB3 (a repeat-until-success probe atlas)
+is not built on full runs: it is refused here by name (`R:exclusive`), as Lean's
+`Shor.OptIn.exclusive` / `comparatorExclusive` refuse it.
 
 The seam is where the module plugs into a full run:
 
@@ -61,7 +62,7 @@ from __future__ import annotations
 from fractions import Fraction
 from hashlib import sha256
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from . import engine, epoch, qft_overlay
 from .canon import epoch_of
@@ -138,8 +139,8 @@ def primitive_of(selection) -> str:
     backend = selection["backend"]
     if backend == "adaptive-b3":
         refuse("R:exclusive", "adaptiveB3 on the full order-finding board: its T is an expected count "
-                              "(tExpectedAdaptive), and the ranked full board takes deterministic T only ("
-                              "Lean's Shor.OptIn.exclusive / comparatorExclusive). It stays a standalone-board primitive")
+                              "(tExpectedAdaptive), and it is not built on full runs (Lean's "
+                              "Shor.OptIn.exclusive / comparatorExclusive). It stays a standalone-board primitive")
     need(backend == "catalytic-b2", "R:primitive-selector",
          f"unknown primitive backend {backend!r}; only 'catalytic-b2' is priced on the full board")
     return "catalyticB2"
@@ -215,7 +216,30 @@ def _check(fa, coherent) -> None:
 
 
 # ============================================================================ the reference run
-def project_reference(policy, coherent, selection, *, design=None, measured: bool = False) -> Dict[str, Any]:
+#: The scopes a primitive projection keeps as rotations (`keep_rs`): the QFT families a synthesis method takes, and the
+#: phase-product steps (`stepN`: the reference multiplier's step parts, `fallback_overlay.reference_step_of`; on the
+#: hybrid its own Steps 1, 2 and 5, `fallback_overlay.HYBRID_STEP_SLOTS`).
+REFERENCE_STEPS = ("step1", "step2", "step4", "step5")
+HYBRID_STEPS = ("step1", "step2", "step5")
+
+
+def project_reference(policy, coherent, selection, *, design=None, measured: bool = False,
+                      keep_rs=()) -> Dict[str, Any]:
+    """The primitive on the reference run; `keep_rs` names the scopes an expected-T method takes: QFT families and steps
+    `stepN` (`REFERENCE_STEPS`)."""
+    return {**_project_reference(policy, coherent, selection, design=design, measured=measured, keep_rs=keep_rs),
+            "keptScopes": sorted(keep_rs)}
+
+
+def project_hybrid(policy, coherent, bound, selection, *, design=None, scaled_route=None, keep_rs=()) -> Dict[str, Any]:
+    """The primitive on the HRS-PP-hybrid run; `keep_rs` names the hybrid QFT families and the steps (`HYBRID_STEPS`) an
+    expected-T method takes."""
+    return {**_project_hybrid(policy, coherent, bound, selection, design=design, scaled_route=scaled_route,
+                              keep_rs=keep_rs), "keptScopes": sorted(keep_rs)}
+
+
+def _project_reference(policy, coherent, selection, *, design=None, measured: bool = False,
+                       keep_rs=()) -> Dict[str, Any]:
     """catalyticB2 on the reference run (coherent, or measured with `measured=True`), with or without a QFT design.
     The design's census patch is `qft_overlay.price_design`'s (from the readout's patched census when measured); its own
     division of the pool is discarded and the pool is divided once here."""
@@ -251,16 +275,30 @@ def project_reference(policy, coherent, selection, *, design=None, measured: boo
 
     widths = coherent["widths"]
     designed_widths = {int(qft_overlay.FAMILY_WIDTH[f](widths)): f for f in designed}
+    # Scopes an expected-T method re-synthesises (`keep_rs`: QFT families, steps `stepN`): their rotations stay rotations
+    # at the run's tolerance, so they are not primitive sites (one method per site); the method's own term prices them on
+    # top of this projection from its law at this projection's eps (`expected_with`). A designed (banded) family's
+    # rotations are not B2 sites in the first place (the design replaced its native template), so nothing moves for it.
+    from . import fallback_overlay as fo
+    kept = set(keep_rs)
+    need(kept <= set(qft_overlay.FAMILY_WIDTH) | set(REFERENCE_STEPS), "R:primitive-expected",
+         f"the expected-T scopes {sorted(kept)} must be QFT families or the steps {list(REFERENCE_STEPS)}")
+    kept_widths = {int(qft_overlay.FAMILY_WIDTH[f](widths)) for f in kept if f in qft_overlay.FAMILY_WIDTH and f not in designed}
+    kept_steps = {f for f in kept if f in REFERENCE_STEPS}
+    kept_rotations = 0
     sites, rows = 0, []
     for p in coherent["parts"]:
+        if (p["site"] == "qft" and int(p["xw"]) in kept_widths) or fo.reference_step_of(coherent, p) in kept_steps:
+            kept_rotations += int(p["rotations"])
+            continue
         if p["site"] in REFERENCE_PP_SITES or (p["site"] == "qft" and int(p["xw"]) not in designed_widths
                                                and int(p["xw"]) != skip):
             sites += int(p["rotations"])
             rows.append({"part": p["part"], "site": p["site"], "xw": p["xw"], "count": p["count"],
                          "b2Sites": int(p["rotations"])})
     rs = rotations - sites
-    expected_rs = (skip - 1 if measured else 0) + sum(int(e.get("bandedRotations", 0)) * int(e["count"])
-                                                      for e in j["families"].values() if e.get("construction") == "banded")
+    expected_rs = (skip - 1 if measured else 0) + kept_rotations + sum(
+        int(e.get("bandedRotations", 0)) * int(e["count"]) for e in j["families"].values() if e.get("construction") == "banded")
     need(rs == expected_rs, "R:primitive-sites",
          f"the census's Ross-Selinger remainder {rs} is not the feed-forward and banded rotations {expected_rs}")
 
@@ -298,7 +336,7 @@ def project_reference(policy, coherent, selection, *, design=None, measured: boo
 
 
 # ============================================================================ the hybrid
-def project_hybrid(policy, coherent, bound, selection, *, design=None, scaled_route=None) -> Dict[str, Any]:
+def _project_hybrid(policy, coherent, bound, selection, *, design=None, scaled_route=None, keep_rs=()) -> Dict[str, Any]:
     """catalyticB2 on the HRS-PP-hybrid run. The census (with its design, cuts and route) is `comparator_overlay`'s own
     projection; its pool division is discarded and the pool is divided once here, b_CT and b_cmp kept as claims."""
     from . import comparator_overlay as co
@@ -310,7 +348,19 @@ def project_hybrid(policy, coherent, bound, selection, *, design=None, scaled_ro
     except co.ComparatorRefused as error:
         refuse(error.cls, str(error).split(": ", 1)[1])
     R = bound.rounds
-    designed_slots = {m["slot"] for e in h["families"].values() for m in e["members"]}
+    from . import hybrid_census as hc
+    from . import fallback_overlay as fo
+    kept = set(keep_rs)
+    need("step4" not in kept, "R:cmp-step4-method",
+         "a Step 4 synthesis method names the scratch comparator's work x scratch product, which the hybrid removes")
+    need(kept <= {"data", "work", "comparator"} | set(HYBRID_STEPS), "R:primitive-expected",
+         f"the expected-T scopes {sorted(kept)} must be hybrid QFT families or the steps {list(HYBRID_STEPS)}")
+    # A family's every slot (a designed family's banded members are not sites already; its other slots are), and a step's
+    # census slots (`fallback_overlay.HYBRID_STEP_SLOTS`).
+    kept_slots = {s for f in kept if not f.startswith("step")
+                  for s in hc.QFT_FAMILY_SLOTS[f] + (hc.QFT_FAMILY_SLOTS["cmpScaled"] if f == "comparator" else ())}
+    kept_slots |= {s for f in kept if f in HYBRID_STEPS for s in fo.HYBRID_STEP_SLOTS[f]}
+    designed_slots = {m["slot"] for e in h["families"].values() for m in e["members"]} | kept_slots
     sites_core, rows = 0, []
     for r in h["census"]:
         if r["template"] in HYBRID_B2_TEMPLATES and r["slot"] not in designed_slots:
@@ -407,3 +457,54 @@ def panel_block(result: Dict[str, Any]) -> Dict[str, Any]:
                      "ledger": {k: b["ledger"][k] for k in ("b2Rounding", "gradientPrepare", "synthesis", "total")}}
     out["timeline"] = {"peakExtra": result["timeline"]["peakExtra"], "newPeakExtra": result["timeline"]["newPeakExtra"]}
     return out
+
+
+# ============================================================================ composition with synthesis methods
+def kept_scopes(rotations) -> list:
+    """The scopes a primitive projection keeps as rotations for the synthesis methods `rotations`
+    (`fallback_overlay.split_rotations`' map): every family and step that names a method other than Ross-Selinger."""
+    from . import fallback_overlay as fo
+    return sorted(k for k, v in (rotations or {}).items() if k != fo.GLOBAL and v != fo.DEFAULT)
+
+
+def expected_with(policy, coherent, view_full, rotations) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """(`fullRun.expected`, `fullRun.synthesis`) for a full run whose primitive projection is `view_full["primitive"]`,
+    with synthesis methods on QFT families and steps (`rotations`, `fallback_overlay.split_rotations`' map).
+
+    THE COMPOSITION (one census, one pool division, one gradient):
+    * the B2 projection was priced with every scope a method names KEPT as rotations (`keep_rs`): one method per site,
+      the pool divided ONCE over B2's rounding, the kept and the other Ross-Selinger rotations, at one per-site eps;
+    * catalyticB2 is a fixed-T change, so B2's projection is the deterministic base;
+    * every term is priced by `fallback_overlay.project` on that base: the methods' laws (or the pinned table, for
+      direct) at the B2 projection's own eps, less its Ross-Selinger rate, over the scope's rotations read off the run's
+      census. The error ledger is B2's, unchanged (each kept rotation keeps eps_B2); one measured ancilla while a channel
+      method is in flight.
+    The global method is refused: B2 re-synthesises every phase-product leaf rotation, and a method on every other
+    rotation of the run is not composed with it."""
+    from . import expected_t, fallback_overlay as fo
+    prim = view_full["primitive"]
+    rotations = dict(rotations or {})
+    need(prim["primitive"] == "catalyticB2", "R:primitive-expected", "only catalyticB2 is a full-board primitive")
+    need(rotations.get(fo.GLOBAL, fo.DEFAULT) == fo.DEFAULT, "R:primitive-global-synthesis",
+         "the global synthesis method beside catalyticB2: the primitive re-synthesises every phase-product leaf rotation, "
+         "so a method on every other rotation of the run is not priced with it; name the families and steps instead")
+    need(kept_scopes(rotations) == list(prim.get("keptScopes", [])), "R:primitive-expected",
+         f"the synthesis scopes {kept_scopes(rotations)} are not the ones the primitive projection kept as rotations "
+         f"({prim.get('keptScopes')})")
+    hybrid = "hybrid" in view_full
+    route = "hybrid-measured" if hybrid else "reference-measured"
+    census = view_full["hybrid"] if hybrid else (view_full.get("readoutQft") or view_full.get("readout"))
+    need(census is not None, "R:fallback-route", "a full-run design is offered beside the semiclassical readout only")
+    named = {k: v for k, v in rotations.items() if k != fo.GLOBAL}
+    counts = fo.sites_of(coherent, census, named, route=route)
+    base = {"T": prim["T"], "qubits": prim["qubits"], "rotations": prim["rsRotations"],
+            "tPerRotation": prim["tPerRotation"], "eps": prim["eps"], "budget": prim["budget"], "mode": prim["mode"]}
+    kept = sum(int(c["rotations"]) for c in counts.values() if c["method"] != fo.DEFAULT)
+    need(kept <= int(prim["rsRotations"]), "R:primitive-expected",
+         f"the synthesis scopes' {kept} rotations are not among the primitive projection's {prim['rsRotations']} "
+         "Ross-Selinger rotations")
+    detail = fo.project(base, counts, route=route)
+    block = expected_t.compose({"T": base["T"], "qubits": base["qubits"]}, fo.terms(detail))
+    need(abs(block["T"] - detail["tExpected"]) <= 1e-9 * detail["tExpected"] and block["qubits"] == detail["qubits"],
+         "R:fallback-census", "the published terms do not reproduce the priced expected T")
+    return block, fo.synthesis_of(detail, rotations)

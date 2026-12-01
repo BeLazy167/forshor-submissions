@@ -614,7 +614,10 @@ class AdmittedDesign(unittest.TestCase):
         for value in ('{ scratchRotations := some .fallback }',
                       '{ data := some ⟨.rossSelinger, .exact⟩, dataRotations := some .fallback }',
                       '{ work := some ⟨.rossSelinger, .approximate ⟨25, 5, by decide, by decide, by decide⟩⟩,\n'
-                      '    workRotations := some Shor.RotationBackend.fallback, dataRotations := some .fallback }'):
+                      '    workRotations := some Shor.RotationBackend.fallback, dataRotations := some .fallback }',
+                      '{ step2 := some .fallback }', '{ scratchRotations := some .fallback, step2 := some Shor.PhaseBackend.fallback }',
+                      '{ step1 := some .fallback, step2 := some .fallback, step4 := some .fallback, step5 := some .fallback }',
+                      '{ dataRotations := some .mixedFallback, step2 := some .mixedFallback, step4 := some Shor.PhaseBackend.mixedFallback }'):
             with self.subTest(value=value):
                 text = source(MEASURED, f'def submittedFullRunDesign : Shor.FullRunDesign :=\n  {value}', imports=FULL_IMPORT)
                 validate(text)
