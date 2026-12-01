@@ -1,7 +1,7 @@
 """Run from evaluation/: python -m pytest export_v2/pytests -q
 
 The four locally qualified standalone primitive receipts (catalyticB2 and adaptiveB3, each on the PhaseProduct
-and PhaseTripleProduct boards, verifier 3a2b878c, the operational pin) are the oracle: the overlay must reprice the compiled export
+and PhaseTripleProduct boards, recorded at verifier 3a2b878c, re-printed byte for byte at the later pins) are the oracle: the overlay must reprice the compiled export
 to the recorded T, qubits and error ledger without touching the default price. Nothing here publishes.
 """
 from fractions import Fraction
@@ -40,6 +40,16 @@ BASELINE_CASES = {
     "ptp/3e-4": "e975efc5981ea3a35f5166d7099d120bf7153b554616b1e097abcd7f39c3b794",
     "ptp/1e-4": "20f948a05475c2ab5be72779088a4050ba7fca955eb4004dbc9fb0a355904002",
     "ptp/1e-6": "c52ff555718c1395575b476e8fbd17a1d2c6bcd62cc9f430eab5909894575eb0",
+}
+
+
+#: The pin the four receipts were recorded at, and the sha256 of each compiled document as the interim pin 96a6058 re-printed it.
+RECORDED_AT = "3a2b878c7e6194e182e10ad9bc06dec90e027a06"
+REPRODUCED_AT_CURRENT_PIN = {
+    "b2-pp": "00f711fa45641903458b00107c11c96b547afbd5792db297fed777b3894253a7",
+    "b2-ptp": "501aa21890c19fc289282cb6085a913c55ebe2b42f5f4edd7cd3643ab0f77997",
+    "b3-pp": "684394f96c76aae7814047ce39c517a7438bf27556173da225b12fcb501e8425",
+    "b3-ptp": "5d6f9f6e5e1fbaf0c70fa297f27b330d70bfd22ae9394ed5fb154f6658ebe7fd",
 }
 
 
@@ -109,7 +119,11 @@ def test_the_pinned_b3_atlas_is_the_recorded_one(receipts):
 def test_the_receipt_fixture_is_the_recorded_local_qualification(receipts):
     for name, board, _ in CASES:
         receipt = receipts[name]["receipt"]
-        assert receipt["epoch"] == overlay.EPOCH and receipt["verifier"]["base"] == overlay.VERIFIER_PIN
+        # Recorded at the earlier operational pin 3a2b878. the comparator change moved VERIFIER_PIN to ForShor C (96a6058); C prints these
+        # four compiled documents byte for byte (equal objects and
+        # equal `compiledDocumentSha256`), so the receipts' oracle still holds at the new pin.
+        assert receipt["epoch"] == overlay.EPOCH and receipt["verifier"]["base"] == RECORDED_AT
+        assert sha256_hex(receipts[name]["compiled"]) == REPRODUCED_AT_CURRENT_PIN[name]
         # The committed tree of 3a2b878 (`verifier_snapshot` of a clean checkout), not a local dirty byte lock.
         assert receipt["verifier"]["tree_sha256"] == "3a9bd7bd54d8deb16d90f3c4d652834f1fc8a55dbf133b8472dc2ccb2a03ca36"
         assert receipt["engineRevision"] == "677cc2e05ab178afff8dc632ff56058a8196a116"
@@ -123,7 +137,7 @@ def test_the_primitive_verifier_pin_is_the_operational_pin():
     (`intake_v2._pinned_verifier_or_refused`), and the verifier checkout is provisioned at the operational pin. While
     the two differed every primitive qualification was refused against the shipped checkout."""
     trees = json.loads((Path(__file__).resolve().parents[2] / "policy-trees.json").read_text())
-    assert overlay.VERIFIER_PIN == trees["forshor"]["ref"] == "3a2b878c7e6194e182e10ad9bc06dec90e027a06"
+    assert overlay.VERIFIER_PIN == trees["forshor"]["ref"] == "96a6058bfa6a26003b484bbdbb069c27fe761960"
 
 
 # --------------------------------------------------------------------- the four recorded prices

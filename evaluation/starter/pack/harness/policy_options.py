@@ -3,6 +3,9 @@
 DESIGN_KEYS = {"readout", "submittedDesign", "submitted_design", "submitted_readout", "qft", "modmul",
                "submittedPrimitive", "submitted_primitive",
                "submittedFullRunDesign", "submitted_full_run",
+               "submittedComparator", "submitted_comparator",
+               "submittedHybridApproxCT", "submitted_hybrid_approx_ct",
+               "submittedScaledCatalyticRoute", "submitted_scaled_catalytic_route",
                "phase_product", "synthesis", "synthesis_backend"}
 
 
@@ -16,6 +19,23 @@ QUALIFIED_READOUTS = ("semiclassical",)
 FULL_RUN_ROUTE = "compiled submitted_full_run is accepted only together with the semiclassical readout declaration"
 #: The only selection object shape the gates below will let through.
 FULL_RUN_SELECTION_SCHEMA = "forshor.full-run-selection/v1"
+
+
+#: The top-level keys a compiled export declares the comparator selection in. The defaults (`.scratch`, exact CT, route A)
+#: stamp none of them, so a document without them is the default on every route.
+COMPARATOR_KEYS = ("submitted_comparator", "submitted_hybrid_approx_ct", "submitted_scaled_catalytic_route")
+#: The leading sentence every export gate below raises for a comparator selection. These gates price the scratch
+#: comparator only; the HRS-PP-hybrid is bound and priced by the hosted intake's comparator overlay
+#: (`evaluation/export_v2/comparator_overlay.py`), which hands these gates the document without the hybrid's keys.
+COMPARATOR_ROUTE = ("compiled comparator selection is not admitted by this pricing route: the HRS-PP-hybrid comparator "
+                    "is priced by the intake's comparator overlay")
+
+
+def check_no_comparator_export(document):
+    """Every export gate: a compiled comparator selection is refused on PRESENCE, whatever it holds, so it is never
+    priced as the scratch comparator it is not. Absence (the default) is accepted."""
+    if isinstance(document, dict) and (present := [k for k in COMPARATOR_KEYS if k in document]):
+        raise ValueError(f"{COMPARATOR_ROUTE} (the export carries {', '.join(present)})")
 
 
 def _full_run_selection(document):
@@ -32,6 +52,7 @@ def check_no_full_run_export(document):
     `check_measured_full_run_export` below instead, and the local full-run check uses
     `allow_qualified_full_run_export`; they are separate functions so that no other route can reach the looser
     tests by accident."""
+    check_no_comparator_export(document)
     present, selected = _full_run_selection(document)
     if present:
         profile = selected.get("profile") if isinstance(selected, dict) else None
@@ -47,6 +68,7 @@ def allow_qualified_full_run_export(document):
     conversion, which refuses by name everything it cannot price. `null`, a wrong schema, a missing or empty profile
     and a non-dict selection stay refused here. Absence is accepted, exactly as the default gate accepts it: a policy
     with no selection is an ordinary policy."""
+    check_no_comparator_export(document)
     present, selected = _full_run_selection(document)
     if present and not (isinstance(selected, dict) and selected.get("schema") == FULL_RUN_SELECTION_SCHEMA
                         and isinstance(selected.get("profile"), str) and selected["profile"]):
@@ -71,6 +93,7 @@ def check_measured_full_run_export(document):
     conversion only on such an export, and only as a well-formed `forshor.full-run-selection/v1` object naming
     exactly one of a non-empty `profile` or an explicit `design` body. The conversion that follows refuses by name
     everything it does not price. Absence is accepted: a policy with no selection is priced exactly as before."""
+    check_no_comparator_export(document)
     present, selected = _full_run_selection(document)
     if not present:
         return

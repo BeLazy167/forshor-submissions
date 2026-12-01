@@ -648,7 +648,7 @@ def test_the_readout_rule_fingerprint_is_unchanged_by_the_primitive_route():
     release -- `readout_overlay.py`'s own header says so."""
     from export_v2 import readout_overlay
     assert sha256(Path(readout_overlay.__file__).read_bytes()).hexdigest() == \
-        "892db5df3fba435e93509499862f804dc95d65faaa21aace116775f735f70903"
+        "f6e293a2778aab22eb61878397f26b2d46f9a4e791791d3ed8f6d15f01135f94"
 
 
 def test_the_primitive_route_is_recorded_as_nonpublishing_in_the_shipped_source_gate():

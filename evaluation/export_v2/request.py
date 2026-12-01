@@ -37,14 +37,18 @@ def build_request(policy_json: Dict[str, Any], *, model: Dict[str, Any], store: 
 
 
 def build_measured_request(policy_json: Dict[str, Any], *, compiled, verifier_pin, lean_source, model,
-                           primitive_from=None, **request_args) -> Dict[str, Any]:
+                           primitive_from=None, stored_evidence=None, **request_args) -> Dict[str, Any]:
     """The measured request: `publish_verification` prices a qualified measured receipt through this entry point.
 
     A compiled full-run selection is admitted here, and only here: the verifier emits one
     only beside a saved semiclassical readout. It must be well formed (`check_measured_full_run_export`), bound to
     the submitted source (`check_full_run_binding`), and convert through `readout_qft_overlay.design_of_measured`,
     which refuses by name a non-reference topology, a named profile, a rotation or phase-step backend and the
-    `exponent` family. The design is then priced TOGETHER with the readout (`readout_qft_overlay.project`)."""
+    `exponent` family. The design is then priced TOGETHER with the readout (`readout_qft_overlay.project`).
+
+    `stored_evidence` is a stored receipt's evidence recorded under an earlier verifier pin (`readout_pins`, ruling
+    the stored-receipt rule): it is admitted against the evidence re-derived here, and the request then carries the pair it was recorded
+    under, as it did before the pin move."""
     from intake_v2 import Refused, check_full_run_binding
     from policy_options import check_measured_full_run_export
     from .readout_overlay import EPOCH, bind_compiled_readout
@@ -62,6 +66,9 @@ def build_measured_request(policy_json: Dict[str, Any], *, compiled, verifier_pi
     if policy.mode != eng.tables.PAIR or epoch_of(model) != EPOCH:
         raise ValueError("measured pricing supports only PhaseProduct under the current epoch")
     evidence = bind_compiled_readout(policy, compiled, verifier_pin=verifier_pin, lean_source=lean_source)
+    if stored_evidence is not None:
+        from .readout_pins import admit
+        evidence = admit(stored_evidence, evidence, stored_evidence=True)
     return _build_request(policy_json, model=model, readout=evidence, full_run=selection,
                           primitive_from=primitive_from, **request_args)
 
@@ -241,6 +248,16 @@ def _build_request(policy_json, *, model, store, head_sha, pull_number, github_l
                                     # so a default request's bytes cannot move.
                                     **({"primitive": primitive,
                                         "preparation": (preparation or {}).get(delta)} if primitive else {}))
+        if readout and "readoutQft" in views.get("full", {}).get("full", {}):
+            from .readout_pins import current_pair, is_recorded
+            rules = views["full"]["full"]["readoutQft"]["componentRules"]
+            if is_recorded(readout):
+                # Stored evidence recorded under an earlier pin: the composed price names the readout rule
+                # the evidence was bound under, as the panel published before the move did. The rule's bytes differ
+                # from that one only in the pin literal (`readout_pins`, condition 4).
+                if rules["readout"] != current_pair()[1]:
+                    raise ValueError("the composed readout rule is not the current readout rule")
+                rules["readout"] = readout["ruleSha256"]
         for board in boards:
             log(f"priced {board} {delta}")
             detail = mapping.panel_path(epoch, head_sha, board, delta)

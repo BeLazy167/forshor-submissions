@@ -11,7 +11,11 @@ import policy_source as ps
 import source_gate_surface as sgs
 
 
-CORPUS_SIZE = 829      # 2 boards x 9 headers x 46 bodies, + 1 edge source. Read off the axes, not chosen.
+CORPUS_SIZE = 1661     # 2 boards x 10 headers x 83 bodies, + 1 edge source. Read off the axes, not chosen.
+PRE_COMPARATOR_SIZE = 793   # the corpus before the comparator selector: 2 x 9 x 44 + 1
+PRE_P2_SIZE = 1181          # the corpus of the first comparator draft: 2 x 10 x 59 + 1
+PRE_HYBRID_LIFT_SIZE = 1361         # the 1541 earlier sources, minus the 180 with a body the comparator change moves (2 x 10 x 9)
+PRE_CMA_SIZE = 1621         # the corpus before the catalytic phase-product step: 2 x 10 x 81 + 1
 
 
 class Corpus(unittest.TestCase):
@@ -70,9 +74,13 @@ class Coverage(unittest.TestCase):
         observed = sgs.observations()
         differing = [n for n, r in observed.items() if r['validate'] != r['validate_qfr']]
         self.assertTrue(differing, 'validate_qfr must observe a branch the plain row does not')
-        # 345 of 739 before the three admitted-design bodies were added; 390 of 793 with them; 417 of 829 with the two
-        # phase-product step bodies.
-        self.assertEqual(len(differing), 417, 'the two rows differ on a known 417 of 829 sources')
+        # 345 of 739 before the three admitted-design bodies were added; 390 of 793 with them; 445 of 1181 with the
+        # comparator header and bodies (the new sources that differ are the full-run ones the new header multiplies);
+        # 480 of 1541 with the cut-and-route bodies (the 35 new ones are the kick-parameter design body's); 496 of 1621 with the
+        # the comparator change bodies (the hybrid's design body is a full-run body, and the accepted hybrid forms take the full-run import
+        # under qualification like every other accepted body).
+        # The two catalytic phase-product step bodies add 30 of their 40, as full-run bodies do.
+        self.assertEqual(len(differing), 526, 'the two rows differ on a known 526 of 1661 sources')
 
     def test_selector_cause_is_actually_called_for_every_selector(self):
         # The second half of the defect: a documented row that was never invoked.
@@ -83,13 +91,14 @@ class Coverage(unittest.TestCase):
         self.assertEqual(causes['submittedPrimitive'], ('absent', ''))
         reached = {s for _, text in sgs.sources()
                    for s, v in sgs._selector_causes(ps.strip_lean_comments(text)).items() if v[0] == 'ok'}
-        self.assertEqual(reached, {'submittedFullRunDesign', 'submittedPrimitive', 'submittedDesign'})
+        self.assertEqual(reached, {'submittedFullRunDesign', 'submittedPrimitive', 'submittedDesign', 'submittedComparator',
+                                   'submittedScaledCatalyticRoute'})
 
     def test_every_declared_entry_point_has_a_row(self):
         rows = sgs.observe('namespace PolicySubmission\nend PolicySubmission\n')
         self.assertEqual(tuple(rows), sgs.ENTRY_POINTS)
-        self.assertEqual(len(sgs.ENTRY_POINTS), 9)
-        self.assertEqual(len(set(sgs.ENTRY_POINTS)), 9)
+        self.assertEqual(len(sgs.ENTRY_POINTS), 11)
+        self.assertEqual(len(set(sgs.ENTRY_POINTS)), 11)
 
 
 class Digest(unittest.TestCase):
@@ -108,6 +117,95 @@ class Digest(unittest.TestCase):
     def test_the_pinned_digest_holds(self):
         self.assertEqual(sgs.digest(sgs.ENTRY_POINTS), sgs.SURFACE_DIGEST)
 
+    def test_the_comparator_selector_moved_nothing_on_the_earlier_corpus(self):
+        # Default preservation on the gate: the nine earlier rows, recomputed by the CURRENT gate over exactly the 793
+        # earlier sources, reproduce the earlier pinned baseline byte for byte. Fails if the comparator gate, its import
+        # rule, its `_REFUSED_AXES` entry or its intake refusal changes any verdict or message on a source that does not
+        # mention the comparator.
+        digest, count = sgs.pre_comparator_digest()
+        self.assertEqual(count, PRE_COMPARATOR_SIZE)
+        self.assertEqual(digest, sgs.PRE_COMPARATOR_DIGEST)
+
+    def test_the_pre_comparator_check_can_fail(self):
+        # The check above is not vacuous: perturbing one earlier source's verdict moves the digest.
+        observed = {n: sgs.observe(t) for n, t in sgs.sources() if sgs._pre_comparator_source(n)}
+        name = next(iter(observed))
+        observed[name]['validate'] = ('ValueError', 'injected')
+        self.assertNotEqual(sgs.digest(sgs.PRE_COMPARATOR_ENTRY_POINTS, observed), sgs.PRE_COMPARATOR_DIGEST)
+
+    def test_the_first_comparator_draft_moved_only_where_the_lift_moves(self):
+        # `PRE_ROUTE_DIGEST` (the comparator framework's cut and route rules moved nothing on the first draft's 1181 sources) held until the comparator change, which moves
+        # the hybrid's own forms on purpose; it is superseded by `PRE_HYBRID_LIFT_DIGEST` below, computed by the earlier gate.
+        # What remains checkable: the first draft's sources are exactly those PRE_HYBRID_LIFT_DIGEST covers plus the moved ones.
+        digest, count = sgs.pre_route_digest()
+        self.assertEqual(count, PRE_P2_SIZE)
+        self.assertNotEqual(digest, sgs.PRE_ROUTE_DIGEST)
+        p2 = {n for n, _ in sgs.sources() if sgs._pre_route_source(n)}
+        self.assertEqual(len([n for n in p2 if sgs._pre_hybrid_lift_source(n)]), PRE_P2_SIZE - 2 * 10 * 4)
+
+    def test_the_catalytic_step_moved_only_the_full_run_closing_sentence_on_the_earlier_corpus(self):
+        # The 11 earlier rows, recomputed by the CURRENT gate over the 1621 sources the corpus had before the catalytic
+        # phase-product step, reproduce that corpus's pinned digest once the full-run refusal's closing sentence is
+        # mapped back; without the map they do not.
+        digest, count = sgs.pre_cma_digest()
+        self.assertEqual(count, PRE_CMA_SIZE)
+        self.assertEqual(digest, sgs.PRE_CMA_DIGEST)
+        observed = {n: sgs.observe(t) for n, t in sgs.sources() if sgs._pre_cma_source(n)}
+        self.assertNotEqual(sgs.digest(sgs.PRE_CMA_ENTRY_POINTS, observed), sgs.PRE_CMA_DIGEST)
+
+    def test_the_lift_moved_nothing_outside_the_hybrid_forms(self):
+        # Default preservation for the comparator change (R:cmp-unpriced lifted): all 11 rows of the gate as it was before the comparator change, recomputed
+        # by the CURRENT gate over the 1361 earlier sources that carry no `_HYBRID_LIFT_MOVED_BODIES` body, reproduce the digest
+        # the earlier gate (1e629e7) computed over them byte for byte. Fails if the hybrid's shipped forms, the
+        # `comparator` design family beside it, or the intake's `comparator_declared` move any verdict or message on a
+        # source that does not select the hybrid, a cutting approximate CT, a non-default route or the comparator family.
+        digest, count = sgs.pre_hybrid_lift_digest()
+        self.assertEqual(count, PRE_HYBRID_LIFT_SIZE)
+        self.assertEqual(digest, sgs.PRE_HYBRID_LIFT_DIGEST)
+
+    def test_the_pre_lift_check_can_fail(self):
+        observed = {n: sgs._as_pre_hybrid_lift(sgs.observe(t)) for n, t in sgs.sources() if sgs._pre_hybrid_lift_source(n)}
+        for rows in observed.values():
+            rows['refuse_unpriced_comparator'] = ('ok', 'perturbed')
+            break
+        self.assertNotEqual(sgs.digest(sgs.PRE_HYBRID_LIFT_ENTRY_POINTS, observed), sgs.PRE_HYBRID_LIFT_DIGEST)
+
+    def test_the_lift_accepts_the_hybrid_only_in_its_shipped_forms_on_the_phaseproduct_board(self):
+        # The lift itself: the shipped hybrid forms pass the gate (and the intake reports True) on PhaseProduct under the
+        # headers that admit them; on PhaseTripleProduct, and for the near-misses, they stay refused by name.
+        for name, rows in sgs.observations().items():
+            parts = name.split('|')
+            if len(parts) != 3 or not parts[2].startswith(('comparator/lifted-', 'comparator/non-default')):
+                continue
+            board, header, body = parts
+            # The header oracle is the corpus itself: the hybrid forms are admitted under exactly the headers that admit
+            # the three comparator defaults (`comparator/all-defaults`), or, for the design body, a design beside the
+            # readout (`fullrun/design-beside-readout`).
+            # (the union of the two for the design body: it carries both the comparator import's and the design's reason).
+            oracles = (('comparator/all-defaults', 'fullrun/design-beside-readout')
+                       if body == 'comparator/lifted-hybrid-route-design' else ('comparator/all-defaults',))
+            admitted = (board == 'PolicySubmission' and body not in ('comparator/lifted-hybrid-ct-multiline',
+                                                                     'comparator/lifted-hybrid-ct-name')
+                        and any(sgs.observe(next(t for n, t in sgs.sources() if n == f'{board}|{header}|{o}'))['validate'][0]
+                                == 'ok' for o in oracles))
+            with self.subTest(source=name):
+                if admitted:
+                    self.assertEqual(rows['validate'], ('ok', 'None'))
+                    self.assertEqual(rows['check_comparator_selector'], ('ok', 'True'))
+                    self.assertEqual(rows['comparator_declared'], ('ok', 'True'))
+                else:
+                    self.assertEqual(rows['validate'][0], 'ValueError')
+
+    def test_the_comparator_gate_and_its_intake_refusal_agree(self):
+        # Same sources refused by `check_comparator_selector` and by `comparator_declared`, same message text, same answer.
+        for name, rows in sgs.observations().items():
+            gate, intake = rows['check_comparator_selector'], rows['comparator_declared']
+            with self.subTest(source=name):
+                if gate[0] == 'ok':
+                    self.assertEqual(intake, gate)
+                else:
+                    self.assertEqual(intake, ('Refused', f'format: {gate[1]}'))
+
     def test_no_row_is_a_byte_copy_of_another_beyond_the_known_delegation(self):
         # The harness's self-check, and the whole point of the harness: a row wired up wrongly becomes a duplicate of
         # its neighbour and inflates the claimed coverage silently. Fails the moment a NEW duplicate appears.
@@ -122,7 +220,7 @@ class Digest(unittest.TestCase):
 
     def test_the_claimed_behaviour_count_matches_the_rows_minus_the_duplicates(self):
         # The honest coverage number, asserted rather than asserted-about in prose.
-        self.assertEqual(len(sgs.ENTRY_POINTS) - len(sgs.duplicate_columns()), 8)
+        self.assertEqual(len(sgs.ENTRY_POINTS) - len(sgs.duplicate_columns()), 10)
 
 
 class QualifyFullRun(unittest.TestCase):
@@ -158,7 +256,7 @@ class QualifyFullRun(unittest.TestCase):
         # Qualification relaxes the full-run rules and nothing else.
         banned = [n for n, _ in sgs.sources() if n.endswith('plain/banned')]
         observed = sgs.observations()
-        self.assertEqual(len(banned), 18)
+        self.assertEqual(len(banned), 20)
         for name in banned:
             self.assertEqual(observed[name]['validate'][0], 'ValueError')
             self.assertEqual(observed[name]['validate_qfr'][0], 'ValueError')
@@ -166,21 +264,38 @@ class QualifyFullRun(unittest.TestCase):
     def test_the_audit_partitions_the_whole_corpus(self):
         self.assertEqual(sum(len(v) for v in self.report.values()), CORPUS_SIZE)
         # Three full-run bodies were added (an admitted design beside the readout, the same design alone, and a
-        # topology beside the readout): 261/84/394 over 739 sources became 286/104/403 over 793. The two phase-product
-        # step bodies (a catalytic step beside the readout, a step naming another route) made it 301/116/412 over 829.
-        self.assertEqual(len(self.report['accepts_more']), 301)
-        self.assertEqual(len(self.report['cause_changed']), 116)
-        self.assertEqual(len(self.report['identical']), 412)
+        # topology beside the readout): 261/84/394 over 739 sources became 286/104/403 over 793. The comparator
+        # header and bodies made it 305/140/736 over 1181: the new header is a header fault for every non-comparator
+        # body (its import needs the comparator default), so it pre-empts the full-run cause like `unapproved` does.
+        # The the cut and route rules bodies made it 330/150/1061 over 1541: the kick-parameter design body is a full-run body like the
+        # others (accepted under qualification where the header allows it), and the route forms are refused or accepted
+        # alike on both paths.
+        # the comparator change made it 336/160/1125 over 1621: the accepted hybrid forms join `accepts_more` under the full-run import
+        # like the other accepted bodies (+6), and the hybrid's design body on PhaseTripleProduct is refused on both
+        # paths with the cause pre-empted the other way round (+10, see the next test).
+        # The two catalytic phase-product step bodies made it 351/175/1135 over 1661.
+        self.assertEqual(len(self.report['accepts_more']), 351)
+        self.assertEqual(len(self.report['cause_changed']), 175)
+        self.assertEqual(len(self.report['identical']), 1135)
 
     def test_the_cause_differs_only_where_a_header_refusal_pre_empts_the_selector_refusal(self):
         # Both paths REFUSE; only the stated cause differs. It is participant-facing text, so it is pinned rather
         # than left to drift. The mechanism is ordering: the plain path runs `check_full_run_selector` BEFORE
         # the header/import loop, so it blames the selector; under qualification that check is skipped and the
         # same source is blamed on the structural problem it also has. Every such source is refused either way.
-        headers = {case['source'].split('|')[1] for case in self.report['cause_changed']}
-        self.assertEqual(headers, {'misplaced', 'unapproved', 'empty-import', 'no-header'},
+        # the comparator change adds one more mechanism, also ordering: the hybrid's design body on the PhaseTripleProduct board, where the
+        # plain path blames the `comparator` family (full-run gate first) and qualification blames the comparator itself.
+        lifted = [c for c in self.report['cause_changed'] if c['source'].endswith('|comparator/lifted-hybrid-route-design')]
+        self.assertEqual(len(lifted), 10)
+        for case in lifted:
+            self.assertTrue(case['source'].startswith('PTPPolicySubmission|'), case['source'])
+            self.assertIn(ps.FULL_RUN_REFUSAL, case['plain'])
+            self.assertTrue(case['qualified'].startswith(ps.COMPARATOR_REFUSAL), case['qualified'])
+        rest = [c for c in self.report['cause_changed'] if c not in lifted]
+        headers = {case['source'].split('|')[1] for case in rest}
+        self.assertEqual(headers, {'misplaced', 'unapproved', 'empty-import', 'no-header', 'policy+comparator'},
                          'only headers that are independently malformed may change the cause')
-        for case in self.report['cause_changed']:
+        for case in rest:
             self.assertIn(ps.FULL_RUN_REFUSAL, case['plain'])
             self.assertTrue(
                 case['qualified'].startswith(ps.IMPORT_REFUSAL)
