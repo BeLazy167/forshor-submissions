@@ -96,9 +96,10 @@ KNOWN_DUPLICATE_COLUMNS = [('check_full_run_selector', 'check_legacy_full_run_so
 #: And again when the catalytic phase-product step was merged beside them (`6b761083...` before, now `PRE_CMA_DIGEST`):
 #: over the 1701 sources the corpus had then, NO verdict moved and only one message did, the full-run refusal's closing
 #: sentence, which now names catalytic phase-product steps (440 observations on 110 sources; re-checked by
-#: `pre_cma_digest`, which maps that sentence back). The corpus gained two bodies (1741 sources): a catalytic step
-#: beside the readout, admitted, and a step naming another route, refused by name.
-SURFACE_DIGEST = 'd739124104e0301137d0c8650372d3c9b140016b05eb8e53c2ac5c337457eab4'
+#: `pre_cma_digest`, which maps that sentence back). The corpus gained four bodies (1781 sources): a catalytic step
+#: beside the readout, admitted; a step naming another route, refused by name; and a catalytic step beside the
+#: HRS-PP-hybrid and beside a rotation-fallback backend, each refused by name.
+SURFACE_DIGEST = '3a374e4e72ea7551af467bc4dbfa51272bb2f97eae7b236831adef5a448b4cf2'
 
 HEADERS = {
     'policy': f'import {POLICY_IMPORT}\n',
@@ -214,6 +215,12 @@ BODIES = (
        ('fullrun/exponent-exponent-and-data', _DESIGN.format('exponent := some ⟨.catalytic, .exact⟩, data := some ⟨.rossSelinger, .exact⟩')),
        ('comparator/hybrid-exponent-coherent', 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n'
         + _DESIGN.format('exponent := some ⟨.rossSelinger, .approximate ⟨25, 5, by decide, by decide, by decide⟩⟩'))]
+    # The catalytic phase-product step beside the HRS-PP-hybrid and beside a rotation-fallback backend: each pair is
+    # refused by name (Lean's `Shor.OptIn.comparatorCatalyticStep`; `FullRunDesign.body?` has no body for the second).
+    + [('fullrun/cma-hybrid-catalytic-step', _MEASURED + 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n'
+        + _DESIGN.format('step2 := some (.catalytic ⟨1, 3, by decide, by decide, by decide⟩)')),
+       ('fullrun/cma-catalytic-step-and-rotation', _MEASURED + _DESIGN.format(
+           'step2 := some (.catalytic ⟨1, 3, by decide, by decide, by decide⟩), dataRotations := some .fallback'))]
     + [('plain/data', 'def points := #[1, 2, 3]'),
        ('plain/empty', ''),
        ('plain/banned', 'def p := by native_decide'),
@@ -409,7 +416,7 @@ def pre_exponent_digest():
 #: baseline above is recomputed through the same map.
 PRE_CMA_DIGEST = '6b76108356993b8ee94d5efc89f708c24e2294bccd7cd49049589db0aeb473bf'
 PRE_CMA_ENTRY_POINTS = ENTRY_POINTS[:12]
-_CMA_BODIES = ('fullrun/design-catalytic-step', 'fullrun/design-step-route')
+_CMA_BODIES = ('fullrun/design-catalytic-step', 'fullrun/design-step-route', 'fullrun/cma-')
 _CMA_SENTENCE = ('exact or approximate) and catalytic phase-product steps on the reference topology',
                  'exact or approximate) on the reference topology')
 

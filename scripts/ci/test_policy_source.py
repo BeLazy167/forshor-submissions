@@ -969,6 +969,26 @@ class ComparatorSelector(unittest.TestCase):
         self.assertIn('the `comparator` QFT family', self.refusal(
             self.src(measured + f'def submittedFullRunDesign : Shor.FullRunDesign :=\n  {alone}', head=plain)))
 
+    def test_a_catalytic_phase_product_step_is_refused_beside_the_hybrid_and_beside_a_rotation_fallback(self):
+        # Fails if the gate admits a catalytic step beside the shipped hybrid (Lean's `comparatorCatalyticStep`) or beside
+        # a rotation-fallback backend (Lean's `body?` has none), or refuses the explicit default step beside the hybrid.
+        measured = 'def submittedDesign : Shor.SubmissionDesign := { readout := .semiclassical }\n'
+        head = (f'import ForShor.ShorVerification.Framework.Policy\nimport {self.ps.COMPARATOR_IMPORT}\n'
+                'import ForShor.ShorVerification.Framework.FullRunDesign\n')
+        plain = 'import ForShor.ShorVerification.Framework.Policy\nimport ForShor.ShorVerification.Framework.FullRunDesign\n'
+        step = 'step2 := some (.catalytic ⟨1, 3, by decide, by decide, by decide⟩)'
+        design = 'def submittedFullRunDesign : Shor.FullRunDesign :=\n  {{ {} }}'
+        reason = self.refusal(self.src(measured + self.HYBRID + '\n' + design.format(step), head=head))
+        self.assertIn('sets a catalytic phase-product step (`step2`) beside `' + self.HYBRID + '`', reason)
+        for rotation in ('dataRotations := some .fallback', 'scratchRotations := some Shor.RotationBackend.fallback'):
+            with self.subTest(rotation=rotation):
+                reason = self.refusal(self.src(measured + design.format(f'{step}, {rotation}'), head=plain))
+                self.assertIn('together with a rotation-fallback backend', reason)
+        self.assertTrue(self.ps.declared_full_run(self.src(
+            measured + design.format(step), head=plain)))
+        self.assertTrue(self.ps.declared_full_run(self.src(
+            measured + self.HYBRID + '\n' + design.format('comparator := some ⟨.catalytic, .exact⟩, step2 := some .rossSelinger'),
+            head=head)))
 
     def test_the_comparator_qft_family_is_refused_by_name_in_a_design(self):
         # Fails if a design naming the `comparator` family WITHOUT the hybrid reaches the design-literal check (and is

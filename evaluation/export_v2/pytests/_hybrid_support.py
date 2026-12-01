@@ -42,8 +42,9 @@ DOC_SHA256 = {"A": "9cceca94666cff9c941f9fb7e22f231d30b475931299f69b430ed232b2fe
               "H": "abdc082d18737fe66672fcac9ec8c8cbc1c4a6e5c050714e729a45897c260355"}
 EXPLICIT_SCRATCH_SHA256 = "b28e1912b7c071d724893662c6b0c77a433e32e731a1e27597fb1c9865457961"
 
-REFMODEL_DIR = Path(os.environ.get("HRS_REFMODEL_DIR",
-                                   "/nonexistent-hrs-refmodel"))
+#: The frozen reference model lives outside this repository; it is named only by its environment variable, and the
+#: cross-checks against it skip by name when the variable is unset.
+REFMODEL_DIR = Path(os.environ.get("HRS_REFMODEL_DIR", "/nonexistent-hrs-refmodel"))
 #: The reference model must be byte-identical to its frozen record (file name -> sha256).
 REFMODEL_FROZEN = {"refmodel.py": "d7cce7b6a23b5377731439a74b6735ceadc694423518882f53c1c778b1f07562",
                    "test_refmodel.py": "cfa0043358b800bff4094ae83b132cef8879d8259e7d56d9dfd85dc9d8560079",
@@ -121,7 +122,7 @@ def coherent_of(name: str, delta: float = 1e-2):
 def refmodel():
     """The frozen reference model, imported read-only (no bytecode), against THIS tree's engine. Skips when absent."""
     if not (REFMODEL_DIR / "refmodel.py").exists():
-        pytest.skip(f"the frozen reference model is not at {REFMODEL_DIR}")
+        pytest.skip(f"the frozen reference model is not at {REFMODEL_DIR} (set HRS_REFMODEL_DIR to run these checks)")
     for name, want in REFMODEL_FROZEN.items():
         got = hashlib.sha256((REFMODEL_DIR / name).read_bytes()).hexdigest()
         assert got == want, f"{name} is not the frozen reference model ({got})"

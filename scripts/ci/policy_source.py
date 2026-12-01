@@ -391,7 +391,8 @@ def _fallback_rotation(families):
 #: the four phase-product steps (each admitted above only as catalytic or the explicit default). Every other field
 #: (`multiplier`, the `*Rotations`, `exponent`) is outside what the verifier serializes.
 _DESIGN_FIELDS = ('data', 'work', 'scratch', 'step1', 'step2', 'step4', 'step5')
-#: Beside the HRS-PP-hybrid, a design may also set the `comparator` family.
+#: Beside the HRS-PP-hybrid, a design may also set the `comparator` family. A catalytic phase-product step is refused
+#: beside the hybrid by name in `check_full_run_selector` (`_CATALYTIC_STEP`), so only the explicit default step remains.
 _HYBRID_DESIGN_FIELDS = _DESIGN_FIELDS + ('comparator',)
 #: Beside the COHERENT readout (no `submittedDesign`, or its explicit default) the one design offered is the
 #: `exponent` QFT family alone -- the coherent run keeps its exponent IQFT -- for the reference multiplier and the hybrid
@@ -399,6 +400,11 @@ _HYBRID_DESIGN_FIELDS = _DESIGN_FIELDS + ('comparator',)
 _COHERENT_DESIGN_FIELDS = ('exponent',)
 #: The `exponent` axis of `_REFUSED_AXES`, which the coherent readout lifts.
 _EXPONENT_AXIS = _REFUSED_AXES[-1]
+#: A phase-product step set to the catalytic route. It is priced on the reference multiplier's Step 1/2/4/5 products, so
+#: it is refused by name beside the HRS-PP-hybrid (Lean's `Shor.OptIn.comparatorCatalyticStep`) and beside a
+#: rotation-fallback backend (Lean's `FullRunDesign.body?` has no body for the two together).
+_CATALYTIC_STEP = re.compile(rf"(?<![\w'])(?:step1|step2|step4|step5)(?=[ \t]*:=[ \t]*some[ \t]*\([ \t]*"
+                             rf"(?:(?:Shor\.)?PhaseBackend)?\.catalytic(?![\w']))")
 _OPEN = {'(': ')', '[': ']', '{': '}', '⟨': '⟩'}
 _CLOSE = frozenset(_OPEN.values())
 
@@ -498,6 +504,16 @@ def check_full_run_selector(text):
                              f'design `{value}`, which names {what} (`{hit[0]}`); a full-run design chooses only the '
                              'data, work and scratch QFT families (Ross-Selinger or catalytic, exact or approximate) and '
                              'catalytic phase-product steps on the reference topology')
+    if (step := _CATALYTIC_STEP.search(value)):
+        if hybrid:
+            raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, this declaration sets a catalytic phase-product step '
+                             f'(`{step[0]}`) beside `{SHIPPED_HYBRID_FORM}`; a catalytic step is priced on the reference '
+                             "multiplier's Step 1, 2, 4 and 5 products, and the HRS streamed comparator builds its own, so "
+                             'remove the step or keep the scratch comparator')
+        if (rotation := _fallback_rotation(rotation_families).search(value)):
+            raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, this declaration sets a catalytic phase-product step '
+                             f'(`{step[0]}`) together with a rotation-fallback backend (`{rotation[0]}`), and the two are '
+                             'not priced together; remove one of them')
     if not _measured_readout_declared(text) and not coherent:
         raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, {cause}')
     first, end = _declaration_span(lines, index)

@@ -87,6 +87,42 @@ def is_recorded(evidence: Any) -> bool:
     return pair_of(evidence) in RECORDED_READOUT_PAIRS
 
 
+#: The QFT design rule and the composed readout rule, each with the rule-file sha256, as every receipt recorded under a
+#: recorded pair was published with them. The catalytic phase-product step moved both labels and both files' bytes, and
+#: no number: a stored receipt republishes with these original values, a freshly priced design carries the current ones.
+RECORDED_DESIGN_RULES: Dict[str, Tuple[str, str]] = {
+    "qft": ("qft-design-axis-v4", "bd0a5b1fbccf408f16a388389ae7928d6201de69a6d46d40eed38af2dd29f465"),
+    "composed": ("readout-qft-compose-v3", "1ade694346e2954fdecc22bc552d7886f14a97644f14750b368759a17e71f879"),
+}
+#: Why a stored receipt's view cannot be given its recorded design labels.
+NOT_RECORDED_DESIGN = ("a stored receipt recorded under an earlier verifier pin cannot carry a catalytic phase-product step: "
+                       "no publisher before the step priced one")
+
+
+def as_recorded_design(views: Any) -> Any:
+    """`views` (a stored receipt's priced views) with the design rule labels it was published under.
+
+    Exactly four values are mapped back: the current QFT design and composed readout rule ids and their rule-file sha256
+    (`RECORDED_DESIGN_RULES`). Everything else, every number included, is untouched; the views are priced by the current
+    rules, which price a design without phase-product steps exactly as the recorded ones did. A view that carries
+    phase-product steps is refused (`NOT_RECORDED_DESIGN`) rather than relabelled."""
+    from . import qft_overlay, readout_qft_overlay
+    back = {qft_overlay.RULE: RECORDED_DESIGN_RULES["qft"][0],
+            qft_overlay.rule_fingerprint(): RECORDED_DESIGN_RULES["qft"][1],
+            readout_qft_overlay.RULE: RECORDED_DESIGN_RULES["composed"][0],
+            readout_qft_overlay.rule_fingerprint(): RECORDED_DESIGN_RULES["composed"][1]}
+
+    def walk(o):
+        if isinstance(o, dict):
+            if o.get("phaseSteps"):
+                raise ValueError(NOT_RECORDED_DESIGN)
+            return {k: walk(v) for k, v in o.items()}
+        if isinstance(o, list):
+            return [walk(v) for v in o]
+        return back.get(o, o) if isinstance(o, str) else o
+    return walk(views)
+
+
 def evidence_sha256(evidence: Dict[str, Any]) -> str:
     return sha256(canonical_json(evidence).encode()).hexdigest()
 

@@ -248,6 +248,11 @@ def price_reference(policy, coherent, selection) -> Dict[str, Any]:
     stripped, rotations = split_rotations(selection)
     need(rotations, "R:fallback-family", "the selection names no rotation fallback")
     design = readout_qft_overlay.design_of_measured(stripped)
+    from .phase_overlay import STEPS as PHASE_STEPS, is_catalytic_step
+    steps = sorted(k for k, v in (design or {}).items() if k in PHASE_STEPS and is_catalytic_step(v))
+    need(not steps, "R:fallback-catalytic-step",
+         f"a rotation fallback with the catalytic phase-product step(s) {steps}: the two are not priced together (Lean's "
+         "`FullRunDesign.body?` has no body for them)")
     if design is not None:
         base = readout_qft_overlay.project(policy, coherent, design)
     else:

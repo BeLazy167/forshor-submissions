@@ -393,6 +393,9 @@ def _build_request(policy_json, *, model, store, head_sha, pull_number, github_l
                 if rules["readout"] != current_pair()[1]:
                     raise ValueError("the composed readout rule is not the current readout rule")
                 rules["readout"] = readout["ruleSha256"]
+                # It also keeps the design rule labels it was published under (`readout_pins.as_recorded_design`).
+                from .readout_pins import as_recorded_design
+                views = as_recorded_design(views)
         for board in boards:
             log(f"priced {board} {delta}")
             detail = mapping.panel_path(epoch, head_sha, board, delta)

@@ -127,7 +127,7 @@ an option**, because the three are not degrees of the same thing:
    per transform: `t1`, `t5` on `work`, `t2` on `data`, each `.truncated t` or ApproxQFT's `.leadingBit t`, and `wide`,
    `carry`, `accum`, `low` on the comparator's a = 1 members), a catalytic a = −M route other than A (`.leafY`,
    `.extendedHalf`, `.partialProductKicks`) and a `comparator` family in `submittedFullRunDesign` are **verified and
-   priced by hosted intake** (draft) and published on the full board (draft): a design and its route at
+   priced by hosted intake** and published on the full board: a design and its route at
    `1e-2` only, the design-free hybrid of the same selection at the other three deltas, as for a reference design. The
    source gate accepts them only in their shipped
    forms beside `def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid` (each one public `def` at column 0
@@ -390,8 +390,9 @@ totals), and leaves drawn from those roots, opened. The publisher re-derives eve
 rounds of Steps 1 and 5; the browser checks the openings.
 
 **What hosted intake refuses** beyond the QFT design's list: any step route other than `.catalytic` (or the default); a step
-in a file whose multiplier is not the reference one; a step without the semiclassical readout; an allowance too small for
-any width, or whose cheapest width is on the edge of the range.
+in a file whose multiplier is not the reference one; a step without the semiclassical readout; a step beside
+`.hrsPPHybrid` (the HRS streamed comparator builds its own phase products), beside a rotation-fallback backend, or beside a
+non-default `submittedPrimitive`; an allowance too small for any width, or whose cheapest width is on the edge of the range.
 
 #### Local only; does not publish
 

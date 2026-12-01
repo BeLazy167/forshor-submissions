@@ -11,7 +11,7 @@ import policy_source as ps
 import source_gate_surface as sgs
 
 
-CORPUS_SIZE = 1741     # 2 boards x 10 headers x 87 bodies, + 1 edge source. Read off the axes, not chosen.
+CORPUS_SIZE = 1781     # 2 boards x 10 headers x 89 bodies, + 1 edge source. Read off the axes, not chosen.
 PRE_CMA_SIZE = 1701         # the corpus before the catalytic phase-product step: 2 x 10 x 85 + 1
 PRE_EXPONENT_SIZE = 1621         # the corpus before the exponent family beside the coherent readout: 2 x 10 x 81 + 1
 PRE_COMPARATOR_SIZE = 793   # the corpus before the comparator selector: 2 x 9 x 44 + 1
@@ -82,8 +82,8 @@ class Coverage(unittest.TestCase):
         # under qualification like every other accepted body).
         # the exponent family beside the coherent readout adds 60 of its 80: the exponent design bodies are full-run bodies, decided alike on both paths only where
         # the plain path already accepts (beside the coherent readout) or both refuse with the same cause.
-        # The two catalytic phase-product step bodies add 30 of their 40, as full-run bodies do.
-        self.assertEqual(len(differing), 586, 'the two rows differ on a known 586 of 1741 sources')
+        # The four catalytic phase-product step bodies add 70 of their 80, as full-run bodies do.
+        self.assertEqual(len(differing), 626, 'the two rows differ on a known 626 of 1781 sources')
 
     def test_selector_cause_is_actually_called_for_every_selector(self):
         # The second half of the defect: a documented row that was never invoked.
@@ -189,7 +189,9 @@ class Digest(unittest.TestCase):
                 self.assertEqual(rows['validate'][0], 'ok' if oracle else 'ValueError', name)
             elif oracle:
                 self.assertEqual(rows['validate'][0], 'ValueError', name)
-                want = {'fullrun/design-step-route': 'names a phase-product step backend'}[body]
+                want = {'fullrun/design-step-route': 'names a phase-product step backend',
+                        'fullrun/cma-hybrid-catalytic-step': 'beside `def submittedComparator',
+                        'fullrun/cma-catalytic-step-and-rotation': 'together with a rotation-fallback backend'}[body]
                 self.assertIn(want, rows['validate'][1], name)
 
     def test_the_pre_exponent_check_can_fail(self):
@@ -337,11 +339,11 @@ class QualifyFullRun(unittest.TestCase):
         # the exponent family beside the coherent readout made it 361/195/1145 over 1701: its refused design bodies are accepted under qualification where the header
         # allows (+25), its hybrid body on PhaseTripleProduct is pre-empted the other way round as the comparator change's is (+10), and
         # the rest of its refusals change cause under the malformed headers like every full-run body (+25).
-        # The two catalytic phase-product step bodies made it 376/210/1155 over 1741: like the other full-run bodies,
-        # accepted under qualification where the header allows (+15) or refused with the cause changed under the
-        # malformed headers (+15), and alike on both paths elsewhere (+10).
-        self.assertEqual(len(self.report['accepts_more']), 376)
-        self.assertEqual(len(self.report['cause_changed']), 210)
+        # The four catalytic phase-product step bodies made it 392/234/1155 over 1781: like the other full-run bodies,
+        # accepted under qualification where the header allows (+31) or refused with the cause changed under the
+        # malformed headers (+39), and alike on both paths elsewhere (+10).
+        self.assertEqual(len(self.report['accepts_more']), 392)
+        self.assertEqual(len(self.report['cause_changed']), 234)
         self.assertEqual(len(self.report['identical']), 1155)
 
     def test_the_cause_differs_only_where_a_header_refusal_pre_empts_the_selector_refusal(self):
@@ -351,9 +353,12 @@ class QualifyFullRun(unittest.TestCase):
         # same source is blamed on the structural problem it also has. Every such source is refused either way.
         # the comparator change adds one more mechanism, also ordering: the hybrid's design body on the PhaseTripleProduct board, where the
         # plain path blames the `comparator` family (full-run gate first) and qualification blames the comparator itself.
+        # The hybrid's catalytic-step body (refused by name beside the hybrid) is pre-empted the same way.
         lifted = [c for c in self.report['cause_changed'] if c['source'].endswith(('|comparator/lifted-hybrid-route-design',
-                                                                                 '|comparator/hybrid-exponent-coherent'))]
-        self.assertEqual(len(lifted), 20)
+                                                                                 '|comparator/hybrid-exponent-coherent'))
+               or c['source'].startswith('PTPPolicySubmission|')
+               and c['source'].endswith('|fullrun/cma-hybrid-catalytic-step')]
+        self.assertEqual(len(lifted), 30)
         for case in lifted:
             self.assertTrue(case['source'].startswith('PTPPolicySubmission|'), case['source'])
             self.assertIn(ps.FULL_RUN_REFUSAL, case['plain'])

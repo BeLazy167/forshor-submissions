@@ -32,6 +32,63 @@ NEW = ("96a6058bfa6a26003b484bbdbb069c27fe761960", "f6e293a2778aab22eb61878397f2
 #: publisher (forshor-submissions 471ba21 at ForShor 3a2b878) priced it offline (its recorded pricing of head
 #: 7ad16dbe4eaf): the archived receipt must still price to exactly these bytes.
 PRE_E10_PRICED_SHA256 = "26da4de9bc1af2618697cc4e5e80a1a4af03f384062f279c7d3ab1359d3d727b"
+#: The catalytic phase-product step moved the QFT design rule (qft-design-axis-v4 -> v5) and the composed readout rule
+#: (readout-qft-compose-v3 -> v4) and both files' bytes, and no number. A stored receipt republishes with the original
+#: two ids and two file hashes (`readout_pins.as_recorded_design`), so the byte-identity checks below compare the request
+#: as published, with no mapping. Transcribed by hand from the earlier publisher, independently of the module.
+PRE_CMA_RULES = {"qft": ("qft-design-axis-v4", "bd0a5b1fbccf408f16a388389ae7928d6201de69a6d46d40eed38af2dd29f465"),
+                 "composed": ("readout-qft-compose-v3", "1ade694346e2954fdecc22bc552d7886f14a97644f14750b368759a17e71f879")}
+
+
+def labels_of(priced):
+    """Every design rule id and rule-file sha256 string in `priced`."""
+    from export_v2 import qft_overlay, readout_qft_overlay
+    known = {qft_overlay.RULE, qft_overlay.rule_fingerprint(), readout_qft_overlay.RULE, readout_qft_overlay.rule_fingerprint(),
+             *[v for pair in PRE_CMA_RULES.values() for v in pair]}
+    out = set()
+
+    def walk(o):
+        if isinstance(o, dict):
+            [walk(v) for v in o.values()]
+        elif isinstance(o, list):
+            [walk(v) for v in o]
+        elif isinstance(o, str) and o in known:
+            out.add(o)
+    walk(priced)
+    return out
+
+
+def test_the_recorded_design_rules_are_the_earlier_publishers():
+    # Fails if the module's record of the earlier labels drifts from the hand transcription, or names the current rules.
+    from export_v2 import qft_overlay, readout_qft_overlay
+    assert readout_pins.RECORDED_DESIGN_RULES == PRE_CMA_RULES
+    assert PRE_CMA_RULES["qft"][0] != qft_overlay.RULE and PRE_CMA_RULES["composed"][0] != readout_qft_overlay.RULE
+    assert PRE_CMA_RULES["qft"][1] != qft_overlay.rule_fingerprint()
+    assert PRE_CMA_RULES["composed"][1] != readout_qft_overlay.rule_fingerprint()
+
+
+def test_as_recorded_design_maps_exactly_the_four_values():
+    # Fails if the relabelling touches anything but the two current rule ids and their two file hashes.
+    from export_v2 import qft_overlay, readout_qft_overlay
+    view = {"full": {"full": {"readoutQft": {"pricingRule": readout_qft_overlay.RULE,
+                                             "ruleSha256": readout_qft_overlay.rule_fingerprint(), "T": 1.5,
+                                             "design": {"pricingRule": qft_overlay.RULE,
+                                                        "ruleSha256": qft_overlay.rule_fingerprint(),
+                                                        "families": ["data", qft_overlay.RULE]}}}}}
+    out = readout_pins.as_recorded_design(view)
+    rq = out["full"]["full"]["readoutQft"]
+    assert (rq["pricingRule"], rq["ruleSha256"]) == PRE_CMA_RULES["composed"]
+    assert (rq["design"]["pricingRule"], rq["design"]["ruleSha256"]) == PRE_CMA_RULES["qft"]
+    assert rq["T"] == 1.5 and rq["design"]["families"] == ["data", PRE_CMA_RULES["qft"][0]]
+    assert view["full"]["full"]["readoutQft"]["pricingRule"] == readout_qft_overlay.RULE   # the input is not mutated
+
+
+def test_a_stored_receipt_with_phase_steps_is_refused_not_relabelled():
+    # Fails if a view carrying catalytic phase-product steps (which no earlier publisher priced) is given the old labels.
+    with pytest.raises(ValueError, match="catalytic phase-product step"):
+        readout_pins.as_recorded_design({"full": {"full": {"readoutQft": {"phaseSteps": {"step2": {}}}}}})
+
+
 #: The ledger as first read at 9904f4a (8 objects): the receipts below were archived after it and are refused by it.
 R2_LEDGER_9904F4A = frozenset({
     "45d5d241b8e3d8f207fde310b34b3b2d6eb538056e6f605864cd506417096568", "5fcea3e451e737ec9e8eda0bcd6dca1195fe6378f0c3471ef67700806da21910",
@@ -179,7 +236,10 @@ def test_the_archived_receipt_prices_byte_identically_to_the_pre_e10_publisher(a
                                          verifier_pin=readout_overlay.VERIFIER_PIN, stored_evidence=readout,
                                          lean_source=archived["leanSource"].encode("utf-8"), **common)
     priced = json.loads(json.dumps(req["priced"], default=str))
+    # Byte-identical as published: the original design labels, no mapping.
     assert hashlib.sha256(canonical_json(priced).encode()).hexdigest() == PRE_E10_PRICED_SHA256
+    recorded = {v for pair in PRE_CMA_RULES.values() for v in pair}
+    assert labels_of(priced) <= recorded and PRE_CMA_RULES["composed"][0] in labels_of(priced)   # no current label
     full = [p for p in priced if p["board"] == "full" and p["delta"] == "1e-2"][0]["panel"]
     assert full["fullRun"]["readoutQft"]["componentRules"]["readout"] == OLD[1]
     assert readout_pins.pair_of(full["verification"]["readout"]) == OLD
@@ -250,6 +310,9 @@ def test_a_later_receipt_prices_byte_identically_to_the_pre_e10_publisher(later)
                                          lean_source=v["leanSource"].encode("utf-8"), **common)
     priced = json.loads(json.dumps(req["priced"], default=str))
     assert hashlib.sha256(canonical_json(priced).encode()).hexdigest() == pre_e10
+    recorded = {v for pair in PRE_CMA_RULES.values() for v in pair}
+    assert labels_of(priced) <= recorded                                   # no current label on a stored receipt
+    assert (PRE_CMA_RULES["composed"][0] in labels_of(priced)) == full_run
     panels = [p["panel"] for p in priced]
     assert {readout_pins.pair_of(p["verification"]["readout"]) for p in panels} == {OLD}
     rules = {p["fullRun"]["readoutQft"]["componentRules"]["readout"] for p in panels if (p.get("fullRun") or {}).get("readoutQft")}
