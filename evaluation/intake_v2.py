@@ -46,6 +46,7 @@ sys.path.insert(0, str(HERE / "starter" / "pack" / "harness"))
 from publish import RetryPublication, request_json  # noqa: E402  (v1 helpers, unchanged)
 from publish_v2 import ModelMismatch, ReservedHandle, policy_name, publish_v2_with_recovery  # noqa: E402
 from export_v2.attempt import AttemptBusy, exclusive_attempt  # noqa: E402
+from export_v2.point_rule import GENERAL as GENERAL_POINTS  # noqa: E402
 import summary_tex  # noqa: E402  (the shared rules for the optional summary.tex)
 from policy_options import check_coherent_export, check_measured_full_run_export, check_no_full_run_export  # noqa: E402
 
@@ -146,6 +147,108 @@ def forshor_record(eng, P, doc: Dict[str, Any], pin: str) -> Dict[str, Any]:
     if not ir_agrees:
         raise Refused("forshor", f"ForShor's own IR prices to {t_document!r} T, the policy to {t_policy!r} T")
     return {"verified": True, "bandsAgree": True, "irPriceAgrees": True, "claim": FORSHOR_CLAIM, "forshorCommit": pin}
+
+
+#: Why a policy on non-dyadic points needs ForShor's build (`export_v2.point_rule`, the `general-kernel` path).
+POINTS_NEED_KERNEL = ("a table with a point other than 0, infinity or a signed power of two or its reciprocal is admitted "
+                      "by ForShor's kernel check of the tables (and the STO contract without its point clause)")
+
+
+def general_points_planned(policy_json: Dict[str, Any], printed: Any, forshor_tree: Optional[Path]) -> Optional[str]:
+    """Before the mirror: None when the policy takes the STO path or ForShor's kernel check has run or will run on it;
+    otherwise why the general path cannot admit it. A PhaseTripleProduct policy is not asked here: it keeps the STO
+    path, whose (and ForShor's) contract keeps the point clause."""
+    from export_v2 import point_rule
+    if policy_json.get("mode") != "PhaseProduct" or point_rule.policy_rule(policy_json) != point_rule.GENERAL:
+        return None
+    if printed is not None or (forshor_tree and max(b["k"] for b in policy_json["bands"]) <= MAX_FORSHOR_K):
+        return None
+    bad = point_rule.non_dyadic_points(policy_json["bands"])
+    return (f"{'; '.join(bad[:6])}{' (and more)' if len(bad) > 6 else ''}: {POINTS_NEED_KERNEL}, and this run has no "
+            f"ForShor build (submit the Lean file, or give a ForShor checkout and 2 <= k <= {MAX_FORSHOR_K})")
+
+
+def require_kernel_checked_points(eng, P, printed: Any) -> None:
+    """The `general-kernel` path: the verification must carry the PhaseProduct document ForShor printed, for exactly
+    these bands (thresholds, arities and tables). Raises Refused."""
+    if not isinstance(printed, dict) or not isinstance(printed.get("bands"), list) or str(printed.get("schema", "")).startswith("forshor.ptp-"):
+        raise Refused("points", f"{POINTS_NEED_KERNEL}, and the verification carries no PhaseProduct document ForShor printed")
+    try:
+        kernel = [(b.threshold, b.table.k, b.table.digest) for b in policy_from_document(eng, printed).bands]
+    except Exception as error:  # noqa: BLE001
+        raise Refused("points", f"{POINTS_NEED_KERNEL}, and the document ForShor printed does not read as a policy: {error}") from error
+    if kernel != [(b.threshold, b.table.k, b.table.digest) for b in P.bands]:
+        raise Refused("points", f"{POINTS_NEED_KERNEL}, and the bands ForShor printed are not the submitted bands")
+
+
+def require_general_kernel(eng, P, printed: Any, kernel: Dict[str, Any]) -> None:
+    """At publication, for the `general-kernel` path: the printed document is ForShor's for exactly these bands and its
+    `board_check` names the theorem and the ladder the evidence's kernel record carries. Raises Refused."""
+    from export_v2 import point_rule
+    require_kernel_checked_points(eng, P, printed)
+    try:
+        printed_kernel = point_rule.kernel_block(printed.get("board_check"), kernel.get("forshorCommit"))
+    except point_rule.PointRuleError as error:
+        raise Refused("points", f"{POINTS_NEED_KERNEL}: {error}") from error
+    if printed_kernel["exactLadder"] != kernel.get("exactLadder"):
+        raise Refused("points", f"{POINTS_NEED_KERNEL}, and the document's board_check is not the evidence's kernel record")
+
+
+#: The refusal when ForShor's build of a policy on non-dyadic points fails at `board_check`.
+BOARD_CHECK_FAILED = ("ForShor's kernel check of the board's contract failed (PolicySubmission.board_check: "
+                      "Shor.Board.obligation): a table fails STO's per-table contract without its point clause, or the "
+                      "exact-width threshold rule fails at width 2048. ")
+
+
+def general_kernel_envelope(policy_json: Dict[str, Any], printed: Any, forshor_tree: Path, workdir: Path, tree: Path,
+                            timeout: int = 7200, log: Callable[[str], None] = lambda s: None) -> Dict[str, Any]:
+    """The `general-kernel` path's evidence. ForShor's build of the submission has kernel-checked `board_check` (every
+    band's contract without `validPoint?`, the threshold rule, the widths) and printed it; here `lean_lib
+    PolicyBoardLadder` is built in the same ForShor copy with the exact ladder as a literal (`board_ladder`, decided by
+    the kernel), and the Python cross-check (`point_rule.check_policy`) must agree with both. The verdict is the
+    kernel's: a missing kernel record is a refusal at `points`, a disagreement is `Incomplete("unverified")`."""
+    from export_v2 import evidence, point_rule
+    from export_v2.readout_overlay import VERIFIER_PIN
+    actual = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=forshor_tree, text=True).strip()
+    dirty = subprocess.check_output(["git", "status", "--porcelain"], cwd=forshor_tree, text=True)
+    if actual != VERIFIER_PIN or dirty:
+        raise Refused("points", f"{POINTS_NEED_KERNEL}: it is compiled in the pinned verifier (ForShor {VERIFIER_PIN[:7]}), "
+                                f"and this checkout is {actual[:7]}{' with local changes' if dirty else ''}")
+    try:
+        kernel = point_rule.kernel_block(printed.get("board_check") if isinstance(printed, dict) else None, actual)
+    except point_rule.PointRuleError as error:
+        raise Refused("points", f"{POINTS_NEED_KERNEL}: {error}") from error
+    cross = point_rule.check_policy(policy_json, point_rule.BOARD_WIDTH)
+    if cross["verdict"] != "accepted" or cross["exact_ladder"] != kernel["exactLadder"]:
+        rej = cross.get("rejection") or {}
+        raise Incomplete("unverified", "ForShor's kernel accepted the policy, but the Python cross-check "
+                         + (f"refused it at {rej.get('stage')}: {rej.get('reason')}" if cross["verdict"] != "accepted"
+                            else f"computes the ladder {cross['exact_ladder']}, not the kernel's {kernel['exactLadder']}"))
+    built_tree = Path(workdir).resolve() / "forshor-tree"
+    module = built_tree / "ForShor" / "ShorVerification" / "Submission" / "PolicyBoardLadder.lean"
+    if not module.parent.is_dir():
+        raise RuntimeError("the ForShor build's copy is missing; the exact ladder cannot be kernel-checked")
+    source = point_rule.ladder_module(kernel["exactLadder"])
+    module.unlink(missing_ok=True)
+    module.write_text(source)
+    board_log = Path(workdir).resolve() / "forshor-board.log"
+    log("  ForShor's kernel: the exact ladder (lake build PolicyBoardLadder) ...")
+    with exclusive_attempt(Path(workdir).resolve() / ".forshor-build.lock") as lock_fd:
+        try:
+            with open(board_log, "w") as out:
+                built = subprocess.run(["lake", "build", "PolicyBoardLadder"], cwd=built_tree, stdout=out,
+                                       stderr=subprocess.STDOUT, timeout=timeout, pass_fds=(lock_fd,))
+        except subprocess.TimeoutExpired:
+            raise Incomplete("timeout", f"the kernel check of the exact ladder reached its {timeout:g}s time limit") from None
+    if built.returncode != 0:
+        raise Incomplete("unverified", "ForShor's kernel did not confirm the exact ladder that its document and the Python "
+                                       "cross-check agree on: " + lean_build_errors(board_log.read_text()))
+    kernel["theorems"] = list(point_rule.KERNEL_THEOREMS)
+    kernel["ladderModuleSha256"] = hashlib.sha256(source.encode()).hexdigest()
+    try:
+        return evidence.general_envelope(policy_json, tree, Path(workdir) / "evidence", kernel)
+    except evidence.Unverified as error:
+        raise Incomplete("unverified", str(error)) from None
 
 
 #: What ForShor builds for each kind of Lean submission: the file's name in ForShor's tree, the targets, the executable and its arguments.
@@ -1085,7 +1188,10 @@ def _forshor_build(forshor_tree, template, workdir, timeout, kind, qualify_reado
     except subprocess.TimeoutExpired:
         raise Incomplete("timeout", f"ForShor's Lean build reached its {timeout:g}s time limit") from None
     if built.returncode != 0:
-        raise Refused("forshor", BUILD_FAILED + lean_build_errors(log.read_text()))
+        text = log.read_text()
+        if kind == "pp" and "board_check" in lean_build_errors(text):
+            raise Refused("check", BOARD_CHECK_FAILED + lean_build_errors(text))
+        raise Refused("forshor", BUILD_FAILED + lean_build_errors(text))
     try:
         printed = subprocess.run(["lake", "exe", *exe], cwd=tree, capture_output=True, text=True, timeout=timeout, pass_fds=(lock_fd,))
     except subprocess.TimeoutExpired:
@@ -1346,10 +1452,26 @@ def _verify_submission(policy_doc, lean_policy, summary, login, url, token, tree
         comparator_bound = bind_comparator(P, fallback_rotations(without_primitive(printed), hybrid=True)[0], lean_policy)
         check_hybrid_pool(P, comparator_bound, printed)
         comparator = comparator_bound.evidence
+    from export_v2 import point_rule
+    general = board == "pp" and point_rule.policy_rule(policy_json) == GENERAL_POINTS
+    if general:
+        # A table on a non-dyadic point is not the STO mirror's (its contract has `validPoint?`): ForShor's kernel
+        # checks it in the submission's own build (`board_check`), and `board_ladder` pins the ladder.
+        no_kernel = general_points_planned(policy_json, printed, forshor_tree)
+        if no_kernel is not None:
+            raise Refused("points", no_kernel)
+        if printed is None:
+            import policy_to_template as ptt
+            log("ForShor's build and printed document (its kernel checks the non-dyadic tables) ...")
+            printed = forshor_build(Path(forshor_tree), ptt.template_text(P, "ForShor"), workdir)
+        log(f"policy {digest[:12]} ({policy_json['mode']}, {len(policy_json['bands'])} bands): ForShor's kernel check on "
+            "non-dyadic points, with the Python cross-check ...")
+        envelope = general_kernel_envelope(policy_json, printed, Path(forshor_tree), workdir, tree, log=log)
+    else:
+        log(f"policy {digest[:12]} ({policy_json['mode']}, {len(policy_json['bands'])} bands): the Lean mirror at exact widths ...")
+        envelope = _run_mirror_or_incomplete(run_mirror_fn or run_mirror, policy_json, board, tree, workdir / "evidence",
+                                             timeout=mirror_timeout, python=python, stage_timeout=stage_timeout, fast=True)   # `fast`: skip the interpreted report stage, see run_mirror
     aqft = compiled_aqft(printed) if qualify_readout else None
-    log(f"policy {digest[:12]} ({policy_json['mode']}, {len(policy_json['bands'])} bands): the Lean mirror at exact widths ...")
-    envelope = _run_mirror_or_incomplete(run_mirror_fn or run_mirror, policy_json, board, tree, workdir / "evidence",
-                                         timeout=mirror_timeout, python=python, stage_timeout=stage_timeout, fast=True)   # `fast`: skip the interpreted report stage, see run_mirror
     mirror, why = stomirror_from_envelope(envelope, policy_json, model, board)
     if mirror is None:
         rec = envelope.get("record", {})
@@ -1359,7 +1481,10 @@ def _verify_submission(policy_doc, lean_policy, summary, login, url, token, tree
         if stage in INCOMPLETE_STAGES:
             raise Incomplete(stage, reason)
         raise Refused(stage, reason)
-    log("  accepted by the STO mirror")
+    if general != (mirror.get("pointRule") == GENERAL_POINTS):
+        raise RuntimeError("the evidence's point rule is not the policy's")
+    log("  accepted by ForShor's kernel (board_check, board_ladder); the Python cross-check agrees" if general
+        else "  accepted by the STO mirror")
 
     if readout is not None:
         forshor = None
@@ -1391,8 +1516,12 @@ def _verify_submission(policy_doc, lean_policy, summary, login, url, token, tree
         log("no ForShor check (" + ("PhaseTripleProduct" if P.mode != eng.tables.PAIR else "no ForShor checkout given" if not forshor_tree else f"k above {MAX_FORSHOR_K}") + ")")
     if comparator is not None:
         log(f"  bound the compiled HRS-PP-hybrid census ({comparator['verdict']}) through the comparator overlay")
+    if general:
+        require_general_kernel(eng, P, printed, mirror["kernel"])
     out = {"schema": VERIFICATION_SCHEMA, "digest": digest, "mode": policy_json["mode"], "board": board, "policy": policy_json, "printed": printed,
            "envelope": envelope, "forshor": forshor, "model": model, "login": login, "createdAt": _now()}
+    if general:
+        out["pointRule"] = GENERAL_POINTS
     if qualify_readout:
         out["localReadoutQualification"] = {"mode": selected, "evidence": readout}
     if comparator is not None:
@@ -1683,6 +1812,8 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
     mirror, why = store.stomirror(policy_json, model, board)
     if mirror is None:
         raise Refused("mirror", f"the mirror evidence does not hold for this policy: {why}")
+    if mirror.get("pointRule") == GENERAL_POINTS:
+        require_general_kernel(eng, eng.tables.Policy.from_json(policy_json), printed, mirror["kernel"])
     ev = workdir / "evidence"
     ev.mkdir(parents=True, exist_ok=True)
     with exclusive_attempt(ev / ".mirror.lock"):
@@ -2041,6 +2172,8 @@ def _run_args(a, ap, verification_path):
             write_receipt(verification_path, v)
             result = {"verified": True, "verification": str(verification_path), "policy": {"digest": v["digest"], "mode": v["mode"], "bands": len(v["policy"]["bands"]),
                       "stoMirror": True, "forshorPolicy": bool(v["forshor"]), "forshorChecked": v["printed"] is not None}}
+            if v.get("pointRule") is not None:                  # absent: every point is dyadic, the STO mirror's path
+                result["policy"]["pointRule"] = v["pointRule"]
         else:
             result = run_intake(json.loads(a.policy.read_text()) if a.policy else None, lean_policy=a.lean_policy.read_bytes().decode("utf-8") if a.lean_policy else None, summary=summary_text, login=a.login,
                                 pull=a.pull, url=a.publisher_url, token=token, tree=a.tree, workdir=a.workdir, head_sha=a.head_sha, run_id=a.run_id, forshor_tree=a.forshor_tree,
