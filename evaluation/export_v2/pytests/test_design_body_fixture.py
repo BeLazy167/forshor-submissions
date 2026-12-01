@@ -109,9 +109,10 @@ def test_a_design_without_the_readout_declaration_is_refused_by_name():
     ("{ exponent := some ⟨.rossSelinger, .exact⟩ }", "`exponent` QFT family"),
     ("{ multiplier := .quotientStream, data := some ⟨.rossSelinger, .exact⟩ }", "multiplier topology"),
     (".quotientExact", "names a profile"),
-    # the rotation fallback admits `dataRotations := some .fallback` (priced locally, `fallback_overlay`); any other value stays refused
-    ("{ data := some ⟨.rossSelinger, .exact⟩, dataRotations := some .rossSelinger }", "per-family rotation backend"),
-    ("{ data := some ⟨.rossSelinger, .exact⟩, step2 := some .fallback }", "phase-product step backend"),
+    # a family's synthesis method (fallback, mixedFallback, direct, rossSelinger) is admitted; the exponent family's
+    # rotations and a selective kick stay refused
+    ("{ data := some ⟨.rossSelinger, .exact⟩, exponentRotations := some .fallback }", "per-family rotation backend"),
+    ("{ data := some ⟨.rossSelinger, .exact⟩, step2 := some .selectiveKick }", "phase-product step backend"),
 ])
 def test_a_declaration_outside_the_reference_qft_axis_is_refused_by_name_before_any_build(value, named):
     """Kept refusals, at the source: a topology, a named profile, a rotation or phase-step backend, or the exponent
@@ -127,8 +128,8 @@ def test_a_declaration_outside_the_reference_qft_axis_is_refused_by_name_before_
 @pytest.mark.parametrize("body,named", [
     ({"exponent": {"backend": "ross_selinger", "target": "exact"}}, "'exponent'"),
     ({"data": {"backend": "ross_selinger", "target": "exact"}, "exponent": None}, "'exponent'"),
-    # "fallback" is split off and admitted (`fallback_overlay.split_rotations`); any other value is refused by name
-    ({"data": {"backend": "ross_selinger", "target": "exact", "rotation_backend": "ross_selinger"}}, "rotation_backend"),
+    # a synthesis method is split off and admitted (`fallback_overlay.split_rotations`); any other value is refused by name
+    ({"data": {"backend": "ross_selinger", "target": "exact", "rotation_backend": "adaptive_b3"}}, "rotation_backend"),
 ])
 def test_a_compiled_body_the_readout_cannot_honour_is_refused_by_name(body, named):
     """The same refusals on the compiled side, on the RAW body: `{"exponent": exact}` would otherwise collapse to "no
@@ -138,6 +139,19 @@ def test_a_compiled_body_the_readout_cannot_honour_is_refused_by_name(body, name
         "schema": full_run_design.SELECTION_SCHEMA, "design": {"schema": full_run_design.DESIGN_SCHEMA, "qft": body}}}
     with pytest.raises(intake_v2.Refused, match=named):
         intake_v2.compiled_full_run(document, measured=True)
+
+
+@pytest.mark.parametrize("value", [
+    "{ data := some ⟨.rossSelinger, .exact⟩, dataRotations := some .rossSelinger }",
+    "{ synthesis := some .mixedFallback, step2 := some .direct }",
+    "{ data := some ⟨.rossSelinger, .approximate ⟨25, 5, by decide, by decide, by decide⟩⟩, scratchRotations := some .direct, step1 := some .fallback }",
+])
+def test_a_synthesis_design_is_admitted_at_the_source(value):
+    """The synthesis fields (the global `synthesis`, the families' rotation backends, the steps' methods) pass the source
+    gate beside the semiclassical readout; Lean then decides validity. Production change that would fail this: refusing
+    a field the verifier serializes as its synthesis body."""
+    body = "{ data := some ⟨.rossSelinger, .approximate ⟨25, 5, by decide, by decide, by decide⟩⟩ }"
+    policy_source.validate(RECORD["source"].replace(body, value))
 
 
 def test_a_document_whose_selection_its_source_does_not_declare_is_refused():

@@ -317,7 +317,8 @@ def rehearse_qualified_request(receipt, *, source: bytes, compiled_sha256, index
 def _build_request(policy_json, *, model, store, head_sha, pull_number, github_login, run_id, submitted_at, evaluated_at,
                    archive_commit, accepted_ids, evaluation_key, base_generation, number, forshor=None,
                    readout=None, full_run=None, primitive_from=None, primitive=None, preparation=None,
-                   primitive_evidence=None, hybrid=None, hybrid_free=None, fallback=None, log=lambda s: None):
+                   primitive_evidence=None, hybrid=None, hybrid_free=None, fallback=None,
+                   log=lambda s: None):
     # First, before any evidence lookup or any pricing: a compiled selection this pipeline cannot convert is
     # reported, never priced as the default, and no part of a request is built for it. A selection that DOES
     # convert is threaded to the pricing loop below, at `mapping.DESIGN_DELTA` and nowhere else: the QFT design

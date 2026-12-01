@@ -365,7 +365,8 @@ _REFUSED_AXES = (
     ('quotient\\w*|split\\w*', 'a profile'),
     ('dataRotations|workRotations|scratchRotations|exponentRotations', 'a per-family rotation backend'),
     (rf"(?:step1|step2|step4|step5)(?![ \t]*:=[ \t]*{_STEP_ADMITTED})", 'a phase-product step backend'),
-    ('fallback|selectiveKick', 'a rotation or phase-step backend'),
+    ('synthesis', 'a synthesis method other than fallback, mixedFallback, direct or rossSelinger'),
+    ('fallback|mixedFallback|direct|selectiveKick', 'a rotation or phase-step backend'),
     ('exponent', 'the `exponent` QFT family (the semiclassical readout replaces that QFT by measured phases)'),
 )
 #: The `comparator` QFT family names the HRS-PP-hybrid's comparator transforms, so it is refused BY NAME unless the
@@ -373,24 +374,42 @@ _REFUSED_AXES = (
 #: (`comparatorRotations`) likewise.
 _COMPARATOR_AXIS = ('comparator|comparatorRotations', 'the `comparator` QFT family (it names the HRS-PP-hybrid '
                                                       f'comparator transforms, and is accepted only beside `{SHIPPED_HYBRID_FORM}`)')
-#: A QFT family's rotations may take the fallback backend, written `<family>Rotations := some .fallback` inside the
-#: design literal (`data`, `work`, `scratch`; also `comparator` beside the hybrid, where Lean refuses `scratch` by name). Only that value is admitted: the field set to
-#: anything else, `exponentRotations`, and `fallback` anywhere else stay refused by `_REFUSED_AXES`, because the gate blanks
-#: only these exact field assignments before reading the axes. Lean decides the rest (`Shor.OptIn.fallbackNotCatalytic`,
-#: `comparatorScratchFamily`, `comparatorFamilyNeedsHybrid`), and the consumer prices it locally (`fallback_overlay`).
+#: Synthesis methods: a QFT family's rotations may take a method, written `<family>Rotations := some .<method>` inside
+#: the design literal (`data`, `work`, `scratch`; also `comparator` beside the hybrid, where Lean refuses `scratch` by
+#: name); so may every site, `synthesis := some .<method>`, and a phase-product step, `stepN := some .<method>` (beside
+#: the hybrid it names the hybrid's own step products). The methods are `fallback`, `mixedFallback`, `direct` and the
+#: explicit default `rossSelinger`. Only these exact field assignments are blanked before the axes are read, so the same names anywhere
+#: else (and `exponentRotations`) stay refused by `_REFUSED_AXES`. Lean decides the rest (`Shor.OptIn.fallbackNotCatalytic`,
+#: `comparatorScratchFamily`, `comparatorFamilyNeedsHybrid`), and the consumer prices it
+#: (`fallback_overlay`).
 _FALLBACK_FAMILIES = ('data', 'work', 'scratch')
 _HYBRID_FALLBACK_FAMILIES = ('data', 'work', 'scratch', 'comparator')   # scratch: Lean refuses it by name
+_SYNTHESIS_METHODS = r"(?:fallback|mixedFallback|direct|rossSelinger)"
 
 
 def _fallback_rotation(families):
     return re.compile(rf"(?<![\w'.])(?:{'|'.join(families)})Rotations[ \t]*:=[ \t]*some[ \t]*"
-                      rf"(?:\.|{_SHOR}RotationBackend\.)fallback(?![\w'])")
+                      rf"(?:\.|{_SHOR}RotationBackend\.){_SYNTHESIS_METHODS}(?![\w'])")
 
 
-#: The fields of `Shor.FullRunDesign` a full-run design may set: the three QFT families the reference topology has and
-#: the four phase-product steps (each admitted above only as catalytic or the explicit default). Every other field
-#: (`multiplier`, the `*Rotations`, `exponent`) is outside what the verifier serializes.
-_DESIGN_FIELDS = ('data', 'work', 'scratch', 'step1', 'step2', 'step4', 'step5')
+#: The global method and a step's method, blanked like a family's.
+_GLOBAL_SYNTHESIS = re.compile(rf"(?<![\w'.])synthesis[ \t]*:=[ \t]*some[ \t]*(?:\.|{_SHOR}RotationBackend\.)"
+                               rf"{_SYNTHESIS_METHODS}(?![\w'])")
+_STEP_SYNTHESIS = re.compile(rf"(?<![\w'.])(?:step1|step2|step4|step5)[ \t]*:=[ \t]*some[ \t]*"
+                             rf"(?:\.|{_SHOR}PhaseBackend\.)(?:fallback|mixedFallback|direct)(?![\w'])")
+
+
+def _synthesis_assignment(families, hybrid):
+    """The synthesis-method field assignments the gate admits, as one pattern."""
+    parts = [_fallback_rotation(families).pattern, _GLOBAL_SYNTHESIS.pattern, _STEP_SYNTHESIS.pattern]
+    return re.compile("|".join(f"(?:{p})" for p in parts))
+
+
+#: The fields of `Shor.FullRunDesign` a full-run design may set: the three QFT families the reference topology has, the
+#: four phase-product steps (each admitted above only as catalytic, a synthesis method or the explicit default) and the
+#: global `synthesis` method. Every other field (`multiplier`, `exponent`) is outside what the verifier serializes; the
+#: `*Rotations` are admitted only as the synthesis assignments above.
+_DESIGN_FIELDS = ('data', 'work', 'scratch', 'step1', 'step2', 'step4', 'step5', 'synthesis')
 #: Beside the HRS-PP-hybrid, a design may also set the `comparator` family. A catalytic phase-product step is refused
 #: beside the hybrid by name in `check_full_run_selector` (`_CATALYTIC_STEP`), so only the explicit default step remains.
 _HYBRID_DESIGN_FIELDS = _DESIGN_FIELDS + ('comparator',)
@@ -492,9 +511,9 @@ def check_full_run_selector(text):
     # design is ruled on exactly as before.
     coherent = _coherent_readout_declared(text) and bool(re.search(rf"(?<![\w'])(?:{_EXPONENT_AXIS[0]})(?![\w'])", value))
     refused = tuple(a for a in _REFUSED_AXES if not (coherent and a is _EXPONENT_AXIS))
-    # The rotation-fallback values of the families that may take one are set aside before the axis rule.
+    # The synthesis-method assignments the gate admits are set aside before the axis rule.
     rotation_families = _HYBRID_FALLBACK_FAMILIES if hybrid else _FALLBACK_FAMILIES
-    axes = _fallback_rotation(rotation_families).sub(' ', value)
+    axes = _synthesis_assignment(rotation_families, hybrid).sub(' ', value)
     # `comparatorRotations` is named before the rotation-value rule so that, without the hybrid, it is refused as the
     # comparator family it is, not as an anonymous `fallback`.
     for pattern, what in (() if hybrid else (('comparatorRotations', _COMPARATOR_AXIS[1]),)) + refused + \
@@ -502,17 +521,18 @@ def check_full_run_selector(text):
         if (hit := re.search(rf"(?<![\w'])(?:{pattern})(?![\w'])", axes)):
             raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, this declaration selects the non-default full-run '
                              f'design `{value}`, which names {what} (`{hit[0]}`); a full-run design chooses only the '
-                             'data, work and scratch QFT families (Ross-Selinger or catalytic, exact or approximate) and '
-                             'catalytic phase-product steps on the reference topology')
+                             'data, work and scratch QFT families (Ross-Selinger or catalytic, exact or approximate), '
+                             'catalytic phase-product steps and synthesis methods (fallback, mixedFallback, direct) on the '
+                             'reference topology')
     if (step := _CATALYTIC_STEP.search(value)):
         if hybrid:
             raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, this declaration sets a catalytic phase-product step '
                              f'(`{step[0]}`) beside `{SHIPPED_HYBRID_FORM}`; a catalytic step is priced on the reference '
                              "multiplier's Step 1, 2, 4 and 5 products, and the HRS streamed comparator builds its own, so "
                              'remove the step or keep the scratch comparator')
-        if (rotation := _fallback_rotation(rotation_families).search(value)):
+        if (rotation := _synthesis_assignment(rotation_families, hybrid).search(value)):
             raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, this declaration sets a catalytic phase-product step '
-                             f'(`{step[0]}`) together with a rotation-fallback backend (`{rotation[0]}`), and the two are '
+                             f'(`{step[0]}`) together with a synthesis method (`{rotation[0]}`), and the two are '
                              'not priced together; remove one of them')
     if not _measured_readout_declared(text) and not coherent:
         raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, {cause}')

@@ -76,14 +76,12 @@ def test_the_old_converter_still_refuses_a_rotation_backend():
 
 
 @pytest.mark.parametrize("sel,hybrid,cls", [
-    (selection({"data": {"rotation_backend": "ross_selinger"}}), False, "R:fallback-value"),
+    (selection({"data": {"rotation_backend": "adaptive_b3"}}), False, "R:fallback-value"),
     (selection({"exponent": {"rotation_backend": "fallback"}}), False, "R:fallback-exponent"),
     (selection({"comparator": {"rotation_backend": "fallback"}}), False, "R:fallback-family"),
     (selection({"scratch": {"rotation_backend": "fallback"}}), True, "R:cmp-scratch-family"),
     (selection({"data": {"backend": "catalytic", "target": "exact", "rotation_backend": "fallback"}}), False,
      "R:fallback-catalytic"),
-    (selection({"data": {"rotation_backend": "fallback"}}, phase_product={"step2": {"backend": "fallback"}}), False,
-     "R:fallback-step"),
 ])
 def test_refused_by_name(sel, hybrid, cls):
     with pytest.raises(fo.FallbackRefused) as e:

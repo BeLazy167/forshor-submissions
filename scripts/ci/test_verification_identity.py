@@ -68,6 +68,32 @@ class VerificationIdentityTests(unittest.TestCase):
             git("commit", "-q", "--no-gpg-sign", "-m", "Update only the imported guard")
             self.assertNotEqual(identity(root, "a" * 40)["fingerprint"], before["fingerprint"])
 
+    def test_the_pinned_synthesis_table_controls_receipt_reuse(self):
+        # Production change that would fail this: dropping the pinned direct-synthesis table or its pin from the
+        # verification identity. A new table moves every direct price, so it must re-verify already-verified heads.
+        from verification_identity import INPUTS
+        self.assertIn("evaluation/export_v2/data/synthesis", INPUTS)
+        with tempfile.TemporaryDirectory(prefix="receipt-identity-") as d:
+            root = Path(d)
+
+            def git(*args):
+                subprocess.run([
+                    "git", "-c", "core.hooksPath=/dev/null", "-c", "user.name=Local Test",
+                    "-c", "user.email=local-test@example.invalid", *args], cwd=root, check=True,
+                    stdout=subprocess.DEVNULL)
+
+            git("init", "-q")
+            pin = root / "evaluation/export_v2/data/synthesis/pin.json"
+            pin.parent.mkdir(parents=True)
+            pin.write_text('{"provisional": true}\n')
+            git("add", "--", "evaluation")
+            git("commit", "-q", "--no-gpg-sign", "-m", "Initial pin")
+            before = identity(root, "a" * 40)
+            pin.write_text('{"provisional": false}\n')
+            git("add", "--", "evaluation")
+            git("commit", "-q", "--no-gpg-sign", "-m", "Final pin")
+            self.assertNotEqual(identity(root, "a" * 40)["fingerprint"], before["fingerprint"])
+
     def test_committed_policy_source_gate_controls_receipt_reuse(self):
         # Production change that would fail this: dropping scripts/ci/policy_source.py from INPUTS. Since W8 that module decides, through
         # without_default_selectors, whether intake refuses or accepts a selector token, so a change to it must re-verify already-verified heads.

@@ -66,9 +66,10 @@ def price_views(policy: Any, title: str, delta_key: str, boards: Iterable[str], 
     touched, which is what keeps the default panels' digests unmoved.
 
     `hybrid` is the bound HRS-PP-hybrid census (`comparator_overlay.bind_compiled_hybrid`), or None. With None nothing
-    is added. `fallback` is a rotation-fallback selection `{family: "fallback"}` (`fallback_overlay.split_rotations`),
-    or None; with one, at `DESIGN_DELTA` only, the full board's view gains `full["expected"]` (
-    `fallback_overlay.expected_of`) on top of the deterministic blocks below. With None nothing is added.
+    is added. `fallback` is a synthesis-method selection `{site: method}` (`fallback_overlay.split_rotations`: QFT
+    families, steps and `global`; fallback, mixed fallback, direct), or None; with one, at `DESIGN_DELTA` only, the full
+    board's view gains `full["expected"]` and `full["synthesis"]` (`fallback_overlay.priced_of`) on top of the
+    deterministic blocks below. With None nothing is added.
     With a hybrid, the full board's view gains `full["hybrid"] = comparator_overlay.project(...)` on top of the
     frozen coherent result, exactly as `readout` is added; the hybrid carries its own design (none: a designed hybrid is
     priced at `DESIGN_DELTA` only and is not published), so a reference `design` beside it is refused, and a measured
@@ -143,8 +144,10 @@ def price_views(policy: Any, title: str, delta_key: str, boards: Iterable[str], 
                 if delta_key != DESIGN_DELTA or not measured:
                     raise ValueError(f"a rotation-fallback design is priced beside the semiclassical readout at delta "
                                      f"{DESIGN_DELTA} only, not {delta_key}")
-                from .fallback_overlay import expected_of
-                view["full"]["expected"] = json.loads(json.dumps(expected_of(P, full, view["full"], fallback)))
+                from .fallback_overlay import priced_of
+                expected, synthesis = priced_of(P, full, view["full"], fallback)
+                view["full"]["expected"] = json.loads(json.dumps(expected))
+                view["full"]["synthesis"] = json.loads(json.dumps(synthesis))
             view["usage"], view["tables_used"] = full.get("usage"), full.get("tables_used")
             view["tables"] = _all_tables(eng, P)
             _fix_bands_used(view)

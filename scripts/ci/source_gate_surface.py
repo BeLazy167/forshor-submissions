@@ -99,7 +99,16 @@ KNOWN_DUPLICATE_COLUMNS = [('check_full_run_selector', 'check_legacy_full_run_so
 #: `pre_cma_digest`, which maps that sentence back). The corpus gained four bodies (1781 sources): a catalytic step
 #: beside the readout, admitted; a step naming another route, refused by name; and a catalytic step beside the
 #: HRS-PP-hybrid and beside a rotation-fallback backend, each refused by name.
-SURFACE_DIGEST = '3a374e4e72ea7551af467bc4dbfa51272bb2f97eae7b236831adef5a448b4cf2'
+#: And again when the synthesis methods (fallback, mixed fallback, direct) were admitted at every site (`3a374e4e...`
+#: before, now `PRE_SYNTHESIS_DIGEST`): over the 1781 sources the corpus had then, NO verdict moved and only two
+#: messages did (`_SYNTHESIS_SENTENCES`): the full-run refusal's closing sentence, which now names the synthesis
+#: methods, and the catalytic step's refusal beside a method (600 observations on 150 sources; re-checked by
+#: `pre_synthesis_digest`, which maps both back). The corpus gained six bodies (1901 sources): `_SYNTHESIS_BODIES`.
+#: And again when a step's method was admitted beside the HRS-PP-hybrid (`c1c9930c...` before): over the same 1901
+#: sources the only rows that moved are those of the one body that sets it (`fullrun/synthesis-hybrid-step`), which is
+#: now decided exactly as the hybrid's global-method body is: accepted where the hybrid is (6 sources), refused by the
+#: same header and board causes elsewhere.
+SURFACE_DIGEST = '0a2518c1a1c807ebacb51417722ea49b0b176fdce25102eca8c128d051d4b9af'
 
 HEADERS = {
     'policy': f'import {POLICY_IMPORT}\n',
@@ -221,6 +230,19 @@ BODIES = (
         + _DESIGN.format('step2 := some (.catalytic ⟨1, 3, by decide, by decide, by decide⟩)')),
        ('fullrun/cma-catalytic-step-and-rotation', _MEASURED + _DESIGN.format(
            'step2 := some (.catalytic ⟨1, 3, by decide, by decide, by decide⟩), dataRotations := some .fallback'))]
+    # The synthesis methods: a global method, a step's and a family's beside the readout, admitted; the global method
+    # and a comparator family's beside the HRS-PP-hybrid, admitted, and a step's method there (it names the hybrid's
+    # own step products), admitted; and two neighbours refused by name: a value that is not a synthesis method and the
+    # exponent family's rotations.
+    + [('fullrun/synthesis-global', _MEASURED + _DESIGN.format('synthesis := some .mixedFallback')),
+       ('fullrun/synthesis-step-and-family', _MEASURED + _DESIGN.format(
+           'synthesis := some .fallback, step2 := some .direct, scratchRotations := some Shor.RotationBackend.rossSelinger')),
+       ('fullrun/synthesis-not-a-method', _MEASURED + _DESIGN.format('synthesis := some .adaptiveB3')),
+       ('fullrun/synthesis-exponent-rotations', _MEASURED + _DESIGN.format('exponentRotations := some .direct')),
+       ('fullrun/synthesis-hybrid-global', _MEASURED + 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n'
+        + _DESIGN.format('synthesis := some .direct, comparatorRotations := some .mixedFallback')),
+       ('fullrun/synthesis-hybrid-step', _MEASURED + 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n'
+        + _DESIGN.format('step2 := some .fallback'))]
     + [('plain/data', 'def points := #[1, 2, 3]'),
        ('plain/empty', ''),
        ('plain/banned', 'def p := by native_decide'),
@@ -423,13 +445,45 @@ _CMA_SENTENCE = ('exact or approximate) and catalytic phase-product steps on the
 
 def _pre_cma_source(name):
     parts = name.split('|')
-    return not (len(parts) == 3 and parts[2].startswith(_CMA_BODIES))
+    return _pre_synthesis_source(name) and not (len(parts) == 3 and parts[2].startswith(_CMA_BODIES))
 
 
 def observe_pre_cma(source):
     """`observe`, with the full-run refusal's closing sentence as it was before the catalytic phase-product step."""
     new, old = _CMA_SENTENCE
-    return {point: tuple(v.replace(new, old) for v in row) for point, row in observe(source).items()}
+    return {point: tuple(v.replace(new, old) for v in row) for point, row in observe_pre_synthesis(source).items()}
+
+
+#: The synthesis methods: all 13 rows over the 1781 sources the corpus had before them (`SURFACE_DIGEST` then).
+#: `pre_synthesis_digest` recomputes the rows with the CURRENT gate, maps the two moved messages back (`observe_pre_synthesis`), and
+#: compares; equality proves the methods moved no verdict and no other message on any earlier source. Every earlier
+#: baseline is recomputed through the same map.
+PRE_SYNTHESIS_DIGEST = '3a374e4e72ea7551af467bc4dbfa51272bb2f97eae7b236831adef5a448b4cf2'
+_SYNTHESIS_BODIES = ('fullrun/synthesis-',)
+_SYNTHESIS_SENTENCES = (('exact or approximate), catalytic phase-product steps and synthesis methods (fallback, mixedFallback, '
+                  'direct) on the reference topology',
+                  'exact or approximate) and catalytic phase-product steps on the reference topology'),
+                 ('together with a synthesis method', 'together with a rotation-fallback backend'))
+
+
+def _pre_synthesis_source(name):
+    parts = name.split('|')
+    return not (len(parts) == 3 and parts[2].startswith(_SYNTHESIS_BODIES))
+
+
+def observe_pre_synthesis(source):
+    """`observe`, with the two messages the synthesis methods moved as they were before."""
+    def back(v):
+        for new, old in _SYNTHESIS_SENTENCES:
+            v = v.replace(new, old)
+        return v
+    return {point: tuple(back(v) for v in row) for point, row in observe(source).items()}
+
+
+def pre_synthesis_digest():
+    """All 13 rows, recomputed by the current gate, over exactly the sources the corpus had before the methods."""
+    observed = {name: observe_pre_synthesis(source) for name, source in sources() if _pre_synthesis_source(name)}
+    return digest(ENTRY_POINTS, observed), len(observed)
 
 
 def pre_cma_digest():

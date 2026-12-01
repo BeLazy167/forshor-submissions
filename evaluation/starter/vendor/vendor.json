@@ -16,6 +16,11 @@
   {"source": "evaluation/export_v2/leaf_census.py", "dest": "export_v2/leaf_census.py"},
   {"source": "evaluation/export_v2/cma_leaf.py", "dest": "export_v2/cma_leaf.py"},
   {"source": "evaluation/export_v2/data/board_instance.json", "dest": "export_v2/data/board_instance.json"},
+  {"source": "evaluation/export_v2/fallback_overlay.py", "dest": "export_v2/fallback_overlay.py"},
+  {"source": "evaluation/export_v2/expected_t.py", "dest": "export_v2/expected_t.py"},
+  {"source": "evaluation/export_v2/synthesis_table.py", "dest": "export_v2/synthesis_table.py"},
+  {"source": "evaluation/export_v2/data/synthesis/pin.json", "dest": "export_v2/data/synthesis/pin.json"},
+  {"source": "evaluation/export_v2/data/synthesis/table-v1.json", "dest": "export_v2/data/synthesis/table-v1.json"},
   {"source": "scripts/ci/policy_source.py", "dest": "scripts/ci/policy_source.py"}
  ],
  "extracts": [

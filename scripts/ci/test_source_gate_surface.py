@@ -11,7 +11,8 @@ import policy_source as ps
 import source_gate_surface as sgs
 
 
-CORPUS_SIZE = 1781     # 2 boards x 10 headers x 89 bodies, + 1 edge source. Read off the axes, not chosen.
+CORPUS_SIZE = 1901     # 2 boards x 10 headers x 95 bodies, + 1 edge source. Read off the axes, not chosen.
+PRE_SYNTHESIS_SIZE = 1781          # the corpus before the synthesis methods: 2 x 10 x 89 + 1
 PRE_CMA_SIZE = 1701         # the corpus before the catalytic phase-product step: 2 x 10 x 85 + 1
 PRE_EXPONENT_SIZE = 1621         # the corpus before the exponent family beside the coherent readout: 2 x 10 x 81 + 1
 PRE_COMPARATOR_SIZE = 793   # the corpus before the comparator selector: 2 x 9 x 44 + 1
@@ -83,7 +84,9 @@ class Coverage(unittest.TestCase):
         # the exponent family beside the coherent readout adds 60 of its 80: the exponent design bodies are full-run bodies, decided alike on both paths only where
         # the plain path already accepts (beside the coherent readout) or both refuse with the same cause.
         # The four catalytic phase-product step bodies add 70 of their 80, as full-run bodies do.
-        self.assertEqual(len(differing), 626, 'the two rows differ on a known 626 of 1781 sources')
+        # The six synthesis-method bodies add 90 of their 120, as full-run bodies do; 80 once a step's method beside the
+        # hybrid is admitted (that body is then decided on both paths alike where the hybrid is accepted).
+        self.assertEqual(len(differing), 706, 'the two rows differ on a known 706 of 1901 sources')
 
     def test_selector_cause_is_actually_called_for_every_selector(self):
         # The second half of the defect: a documented row that was never invoked.
@@ -177,6 +180,40 @@ class Digest(unittest.TestCase):
         observed = {n: sgs.observe(t) for n, t in sgs.sources() if sgs._pre_cma_source(n)}
         self.assertNotEqual(sgs.digest(sgs.PRE_CMA_ENTRY_POINTS, observed), sgs.PRE_CMA_DIGEST)
 
+    def test_the_synthesis_methods_moved_only_two_messages_on_the_earlier_corpus(self):
+        # Default preservation for the synthesis methods: all 13 rows, recomputed by the CURRENT gate over exactly the
+        # 1781 sources the corpus had before them, reproduce that corpus's pinned digest once the two moved messages are
+        # mapped back. Fails if admitting the methods moves any verdict, or any other message, on an earlier source.
+        digest, count = sgs.pre_synthesis_digest()
+        self.assertEqual(count, PRE_SYNTHESIS_SIZE)
+        self.assertEqual(digest, sgs.PRE_SYNTHESIS_DIGEST)
+        observed = {n: sgs.observe(t) for n, t in sgs.sources() if sgs._pre_synthesis_source(n)}
+        self.assertNotEqual(sgs.digest(sgs.ENTRY_POINTS, observed), sgs.PRE_SYNTHESIS_DIGEST)
+
+    def test_the_synthesis_method_bodies_are_decided_by_name(self):
+        # Fails if a synthesis assignment is refused where the plain design is admitted, or if a value that is not a
+        # method or the exponent family's rotations gets past the gate. A step's method beside the hybrid is admitted.
+        observed = sgs.observations()
+        seen = set()
+        for name, rows in observed.items():
+            parts = name.split('|')
+            if len(parts) != 3 or not parts[2].startswith(sgs._SYNTHESIS_BODIES):
+                continue
+            board, header, body = parts
+            oracle_body = ('comparator/lifted-hybrid-route-design' if body.startswith('fullrun/synthesis-hybrid-')
+                           else 'fullrun/design-beside-readout')
+            if observed[f'{board}|{header}|{oracle_body}']['validate'][0] != 'ok':
+                continue
+            seen.add(body)
+            want = {'fullrun/synthesis-not-a-method': 'a synthesis method other than', 'fullrun/synthesis-exponent-rotations':
+                    'a per-family rotation backend'}.get(body)
+            if want is None:
+                self.assertEqual(rows['validate'][0], 'ok', name)
+            else:
+                self.assertEqual(rows['validate'][0], 'ValueError', name)
+                self.assertIn(want, rows['validate'][1], name)
+        self.assertEqual(len(seen), 6)
+
     def test_the_catalytic_step_bodies_are_decided_by_name(self):
         observed = sgs.observations()
         for name, rows in observed.items():
@@ -191,7 +228,7 @@ class Digest(unittest.TestCase):
                 self.assertEqual(rows['validate'][0], 'ValueError', name)
                 want = {'fullrun/design-step-route': 'names a phase-product step backend',
                         'fullrun/cma-hybrid-catalytic-step': 'beside `def submittedComparator',
-                        'fullrun/cma-catalytic-step-and-rotation': 'together with a rotation-fallback backend'}[body]
+                        'fullrun/cma-catalytic-step-and-rotation': 'together with a synthesis method'}[body]
                 self.assertIn(want, rows['validate'][1], name)
 
     def test_the_pre_exponent_check_can_fail(self):
@@ -342,9 +379,14 @@ class QualifyFullRun(unittest.TestCase):
         # The four catalytic phase-product step bodies made it 392/234/1155 over 1781: like the other full-run bodies,
         # accepted under qualification where the header allows (+31) or refused with the cause changed under the
         # malformed headers (+39), and alike on both paths elsewhere (+10).
-        self.assertEqual(len(self.report['accepts_more']), 392)
-        self.assertEqual(len(self.report['cause_changed']), 234)
-        self.assertEqual(len(self.report['identical']), 1155)
+        # The six synthesis-method bodies made it 428/288/1185 over 1901: accepted under qualification where the header
+        # allows (+36), refused with the cause changed under the malformed headers or, for the two hybrid bodies on
+        # PhaseTripleProduct, pre-empted the other way round as the hybrid's design body is (+54), and alike on both paths elsewhere (+30).
+        # Admitting a step's method beside the hybrid made it 422/284/1195: that body is now accepted on both paths where
+        # the hybrid is (-6 accepts_more, -4 cause_changed, +10 identical).
+        self.assertEqual(len(self.report['accepts_more']), 422)
+        self.assertEqual(len(self.report['cause_changed']), 284)
+        self.assertEqual(len(self.report['identical']), 1195)
 
     def test_the_cause_differs_only_where_a_header_refusal_pre_empts_the_selector_refusal(self):
         # Both paths REFUSE; only the stated cause differs. It is participant-facing text, so it is pinned rather
@@ -353,12 +395,14 @@ class QualifyFullRun(unittest.TestCase):
         # same source is blamed on the structural problem it also has. Every such source is refused either way.
         # the comparator change adds one more mechanism, also ordering: the hybrid's design body on the PhaseTripleProduct board, where the
         # plain path blames the `comparator` family (full-run gate first) and qualification blames the comparator itself.
-        # The hybrid's catalytic-step body (refused by name beside the hybrid) is pre-empted the same way.
+        # The hybrid's catalytic-step body (refused by name beside the hybrid) is pre-empted the same way, and so are the
+        # two synthesis-method bodies beside the hybrid.
         lifted = [c for c in self.report['cause_changed'] if c['source'].endswith(('|comparator/lifted-hybrid-route-design',
                                                                                  '|comparator/hybrid-exponent-coherent'))
                or c['source'].startswith('PTPPolicySubmission|')
-               and c['source'].endswith('|fullrun/cma-hybrid-catalytic-step')]
-        self.assertEqual(len(lifted), 30)
+               and c['source'].endswith(('|fullrun/cma-hybrid-catalytic-step', '|fullrun/synthesis-hybrid-global',
+                                         '|fullrun/synthesis-hybrid-step'))]
+        self.assertEqual(len(lifted), 50)
         for case in lifted:
             self.assertTrue(case['source'].startswith('PTPPolicySubmission|'), case['source'])
             self.assertIn(ps.FULL_RUN_REFUSAL, case['plain'])

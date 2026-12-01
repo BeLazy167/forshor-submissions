@@ -363,7 +363,9 @@ MEASURED_SCHEMA = "forshor.policy-submission-semiclassical/v1"
 MEASURED_TRUST = ("The readout and the QFT design are priced by the boards' own rules, copied into export_v2/ byte for byte (their sha256 "
                   "values are the rule fingerprints above, which the published panel carries). T is counted in Python, not proved in Lean. "
                   "The PhaseProduct board row does not change with the readout or a design. A QFT design is priced on the full "
-                  "order-finding board at delta 0.01 only; the other deltas carry the readout alone. Nothing here checks the policy "
+                  "order-finding board at delta 0.01 only; the other deltas carry the readout alone. So are synthesis methods; their T is "
+                  "an expected T (fallback and mixed fallback by the KLMPP mean-T laws, direct by its measured mean, upper 95%). "
+                  "Nothing here checks the policy "
                   "itself: `./forshor check` runs the Lean build and the policy check.")
 
 
@@ -394,7 +396,8 @@ def measured_doc(path: Path, doc: Dict[str, Any], delta: Optional[float], source
             raise ValueError(intake_v2.PRIMITIVE_EXPORT_REFUSAL)
         check_measured_full_run_export(doc)
         check_source_binding(path, source, doc)
-        selection = full_run_design.selection_of(doc)
+        from export_v2 import fallback_overlay
+        selection, synthesis = fallback_overlay.split_rotations(full_run_design.selection_of(doc))
         readout_qft_overlay.design_of_measured(selection)
         eng = rules_engine.load()
         policy = intake_v2.policy_from_document(eng, doc)
@@ -408,7 +411,8 @@ def measured_doc(path: Path, doc: Dict[str, Any], delta: Optional[float], source
         rows = []
         for key in deltas:
             views = pricing.price_views(policy, "Submission", key, ["pp", "full"], measured=True,
-                                        **({"design": design} if design and key == mapping.DESIGN_DELTA else {}))
+                                        **({"design": design} if design and key == mapping.DESIGN_DELTA else {}),
+                                        **({"fallback": synthesis} if synthesis and key == mapping.DESIGN_DELTA else {}))
             for board in ("pp", "full"):
                 panel = mapping.panel_of(views[board], epoch=epoch_of(model), row_id="local", board=board, delta=key,
                                          verification=verification)
@@ -418,9 +422,10 @@ def measured_doc(path: Path, doc: Dict[str, Any], delta: Optional[float], source
                        "ladder": row["ladderLabel"]}
                 if board == "full":
                     run = panel["fullRun"]
-                    out.update(priced_by="readoutQft" if "readoutQft" in run else "readout",
+                    out.update(priced_by="expected" if "expected" in run else "readoutQft" if "readoutQft" in run else "readout",
                                coherent={"T": run["T"], "qubits": run["qubits"]},
-                               readout=run["readout"], **({"readoutQft": run["readoutQft"]} if "readoutQft" in run else {}))
+                               readout=run["readout"], **({"readoutQft": run["readoutQft"]} if "readoutQft" in run else {}),
+                               **({"expected": run["expected"], "synthesis": run["synthesis"]} if "expected" in run else {}))
                 if key == mapping.DESIGN_DELTA:
                     out["rank_on_board"] = rank_on_board(board, out["score"], N, DEFAULT_DELTA)
                 rows.append(out)
@@ -435,7 +440,7 @@ def measured_doc(path: Path, doc: Dict[str, Any], delta: Optional[float], source
             "source": None if source is None else {"file": Path(source_path).name, "sha256": evidence["sourceSha256"],
                                                    "bound": True},
             "bands": [{"threshold": b.threshold, "k": b.table.k, "digest": b.table.digest[:12]} for b in policy.bands],
-            "design": design, "epoch": epoch_of(model), "verifier_pin": evidence["verifierPin"],
+            "design": design, "synthesis": synthesis or None, "epoch": epoch_of(model), "verifier_pin": evidence["verifierPin"],
             "rules": {"readout": evidence["ruleSha256"],
                       "readoutQft": composed["ruleSha256"] if composed else None,
                       "componentRules": composed["componentRules"] if composed else None,
@@ -494,9 +499,28 @@ def _t(x) -> str:
     return f"{x:,.2f}"
 
 
+def _show_synthesis(x: Dict[str, Any]) -> None:
+    """The synthesis methods' expected price under a full-board row, and what each method's rate is."""
+    e, sy = x.get("expected"), x.get("synthesis")
+    if not e:
+        return
+    print(f"{'':27}with the synthesis methods  expected {_t(e['T'])} T, {_f(e['qubits'])} qubits   <- the row")
+    for m, st in sorted(sy["methods"].items()):
+        why = (f"KLMPP law {st['law']}" if st["kind"] == "law" else
+               f"measured mean {st['mean']:.3f} over {_f(st['n'])} certified words, upper 95%"
+               + (", table provisional" if st.get("provisional") else ""))
+        print(f"{'':29}{m:<15} {st['rate']:.3f} T per rotation ({why})")
+    for t in e["terms"]:
+        print(f"{'':29}{t['scope']:<22} {_f(t['sites'])} rotations, expected T {t['T']:+,.0f}")
+    if sy["qubitsExtraUnproved"]:
+        print(f"{'':29}+1 measured ancilla in Q (not part of the count Lean proves)")
+
+
 def show_measured(r: Dict[str, Any]) -> None:
     print(f"{r['input']}: semiclassical readout, n = {r['n']}, engine model {r['epoch']}")
     print(f"  QFT design: {_design_str(r['design'])}")
+    if r.get("synthesis"):
+        print("  synthesis methods: " + ", ".join(f"{k} {v}" for k, v in sorted(r["synthesis"].items())))
     print("  bands " + ", ".join(f"{x['threshold']}:k{x['k']}" for x in r["bands"]))
     if r["source"]:
         print(f"  source {r['source']['file']}: the export's full-run design is the one the file declares")
@@ -513,9 +537,12 @@ def show_measured(r: Dict[str, Any]) -> None:
         print(f"{'':27}semiclassical readout   {_t(ro['T'])} T, {_f(ro['qubits'])} qubits"
               + ("   <- the row" if x["priced_by"] == "readout" else ""))
         rq = x.get("readoutQft")
+        if rq is not None:
+            print(f"{'':27}readout + QFT design    {_t(rq['T'])} T, {_f(rq['qubits'])} qubits"
+                  + ("   <- the row" if x["priced_by"] == "readoutQft" else ""))
+        _show_synthesis(x)
         if rq is None:
             continue
-        print(f"{'':27}readout + QFT design    {_t(rq['T'])} T, {_f(rq['qubits'])} qubits   <- the row")
         for family, f in sorted(rq["families"].items()):
             what = f"approximate, allowance {f['maxError']}" if f["target"] == "approximate" else "exact"
             how = {"banded": lambda: f", band k = {f['kMax']}, error bound {f['errorBound']:.3g}",

@@ -286,13 +286,54 @@ locally").
   allowance), its band `k` (and, for a catalytic family, the width `k + 1` it needs) and its error bound, the budget split,
   and, when a family is catalytic, the catalyst register's width and its preparation T.
 
+**Synthesis methods (fallback, mixed fallback, direct).** Every synthesised rotation of the run has a method. The default
+is the boards' Ross–Selinger formula, 3.075·log2(1/ε) + 0.86 T per rotation. A design may choose, beside the QFT families:
+
+```lean
+def submittedFullRunDesign : Shor.FullRunDesign :=
+  { synthesis := some .mixedFallback, step2 := some .direct }
+```
+
+* the methods: `.fallback` (KLMPP fallback synthesis: a projective-rotation word, one measured ancilla and a classically
+  controlled fallback word), `.mixedFallback` (KLMPP mixed fallback: a random mixture of fallback protocols), `.direct`
+  (a certified Ross–Selinger word per angle) and the explicit default `.rossSelinger`;
+* where: `synthesis` sets every rotation of the run (the QFT families, the four phase-product steps, the readout's
+  measured phases and a catalyst's preparation); `dataRotations`, `workRotations`, `scratchRotations` (and
+  `comparatorRotations` beside the HRS streamed comparator) set one family's rotations; `step1`, `step2`, `step4`, `step5`
+  set one step's rotations. A per-site field overrides `synthesis`. A catalytic family synthesises no rotation, so it takes
+  no method of its own; `synthesis` then prices the catalyst's preparation.
+* **the price** is an expected T: fallback and mixed fallback by the KLMPP mean-T laws the boards' engine carries,
+  1.03·log2(1/ε⋄) + 5.75 and 0.53·log2(1/ε⋄) + 4.86 per rotation at ε⋄ = 2ε (ε the run's per-rotation tolerance);
+  direct by the measured mean T of certified words at ε⋄, upper 95%, from a pinned table. The row is ranked by that
+  expected T and labelled as one; the panel lists each site's method and each method's law or table statistics.
+* **the error budget is unchanged**: each rotation is synthesised at diamond distance at most 2ε, the same share of the
+  failure budget a Ross–Selinger rotation takes. ε is the pool δ/2 divided over R, the count of every rotation the run
+  executes (adjoints and repeats included). The synthesised run's channel is then within the sum of the per-rotation
+  distances of the exact run's, so the readout's success probability falls by at most δ/2. The argument uses only that
+  each synthesised rotation is a channel on its own wires, so it covers the HRS streamed comparator's core exactly as
+  the reference multiplier's: a dirty helper, its flags and any entanglement with them are covered, and no exact helper
+  return is assumed.
+* **qubits**: fallback and mixed fallback hold one measured ancilla while a rotation is in flight, so Q grows by one. That
+  qubit is included in the ranked Q and is not part of the count Lean proves.
+* **execution assumptions**: mixed fallback draws its mixture component afresh at every site on every shot, independently
+  across sites (a classical random source); each protocol's measurements are used only by its own feed-forward; every
+  executed angle is synthesised with a certificate at or below its target.
+* beside the HRS streamed comparator every method is offered at the comparator run's own sites: through `synthesis`,
+  the families' fields (`comparatorRotations` included) and the steps' fields, which there name the comparator's own
+  Step 1 (load), Step 2 (subtract), Step 4 (accumulate) and Step 5 (unload) phase products. Their rotations are read
+  off the comparator's census, priced at that run's own ε by the same laws and table, and its rotation total R counts
+  every rotation of the comparator run.
+* refused: `exponentRotations` (the semiclassical run has no exponent QFT), a method on a catalytic family, a selective
+  kick or a catalytic step beside a method, and any multiplier topology but the reference one.
+
 **What hosted intake refuses.** Each of these is refused by name, with the line and the cause, before anything is priced. A
 refused submission is not published and nothing is written to the archive.
 
 * a design in a file that does not declare the semiclassical readout;
 * a design on the PhaseTripleProduct board;
 * the `exponent` family;
-* any field other than `data`, `work`, `scratch` and the catalytic steps of the next section; the refusal names the field;
+* any field other than `data`, `work`, `scratch`, the catalytic steps of the next section and the synthesis methods below;
+  the refusal names the field;
 * a declaration that is not the one form above: a second copy, a nested or other namespace, an attribute or modifier
   line, the name mentioned anywhere else;
 * a design together with a standalone synthesis primitive (ForShor's build refuses the pair:

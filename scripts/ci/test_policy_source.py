@@ -634,7 +634,7 @@ class AdmittedDesign(unittest.TestCase):
                 text = source(MEASURED, f'def submittedFullRunDesign : Shor.FullRunDesign :=\n  {value}', imports=FULL_IMPORT)
                 validate(text)
                 self.assertIs(policy_source.declared_full_run(text), True)
-        for value in ('{ step2 := some .fallback }', '{ step4 := some .selectiveKick }', '{ step2 := s }',
+        for value in ('{ step2 := some .adaptiveB3 }', '{ step4 := some .selectiveKick }', '{ step2 := s }',
                       f'{{ step2 := (some (.catalytic {ceiling})) }}', '{ step5 := none }'):
             with self.subTest(value=value):
                 reason = self.reason(source(MEASURED, f'def submittedFullRunDesign : Shor.FullRunDesign :=\n  {value}',
@@ -659,9 +659,11 @@ class AdmittedDesign(unittest.TestCase):
         for value, named in (('{ multiplier := .splitCompare }', 'multiplier topology'),
                              ('.splitStep4Kicks', 'names a profile'),
                              ('Shor.FullRunDesign.quotientCatalytic', 'names a profile'),
-                             ('{ data := some ⟨.rossSelinger, .exact⟩, workRotations := some .rossSelinger }', 'per-family rotation backend'),
+                             ('{ data := some ⟨.rossSelinger, .exact⟩, workRotations := some .adaptiveB3 }', 'per-family rotation backend'),
                              ('{ exponentRotations := some .fallback }', 'per-family rotation backend'),
-                             ('{ dataRotations := some .fallback, step2 := some .fallback }', 'phase-product step backend'),
+                             ('{ exponentRotations := some .direct }', 'per-family rotation backend'),
+                             ('{ dataRotations := some .fallback, step2 := some .selectiveKick }', 'phase-product step backend'),
+                             ('{ synthesis := some .adaptiveB3 }', 'synthesis'),
                              ('{ dataRotations := some .fallback, multiplier := .quotientStream }', 'multiplier topology'),
                              ('{ step4 := some .selectiveKick }', 'phase-product step backend'),
                              ('{ exponent := some ⟨.rossSelinger, .exact⟩ }', '`exponent` QFT family')):
@@ -983,7 +985,7 @@ class ComparatorSelector(unittest.TestCase):
         for rotation in ('dataRotations := some .fallback', 'scratchRotations := some Shor.RotationBackend.fallback'):
             with self.subTest(rotation=rotation):
                 reason = self.refusal(self.src(measured + design.format(f'{step}, {rotation}'), head=plain))
-                self.assertIn('together with a rotation-fallback backend', reason)
+                self.assertIn('together with a synthesis method', reason)
         self.assertTrue(self.ps.declared_full_run(self.src(
             measured + design.format(step), head=plain)))
         self.assertTrue(self.ps.declared_full_run(self.src(
@@ -1004,7 +1006,8 @@ class ComparatorSelector(unittest.TestCase):
                                  f'the HRS-PP-hybrid comparator transforms, and is accepted only beside `{self.HYBRID}`) '
                                  '(`comparator`); a full-run '
                                  'design chooses only the data, work and scratch QFT families (Ross-Selinger or catalytic, '
-                                 'exact or approximate) and catalytic phase-product steps on the reference topology')
+                                 'exact or approximate), catalytic phase-product steps and synthesis methods (fallback, '
+                                 'mixedFallback, direct) on the reference topology')
 
     def test_the_import_is_allowed_only_beside_the_explicit_default(self):
         import policy_source as ps
@@ -1164,8 +1167,9 @@ class ComparatorRulingsD21ToD36(unittest.TestCase):
                     self.refusal(self.src(measured + f'def submittedFullRunDesign : Shor.FullRunDesign :=\n  {design}', head=head)),
                     f'submittedFullRunDesign is not accepted as written: line 5, this declaration selects the non-default '
                     f'full-run design `{design}`, which names a phase-product step backend (`{step}`); a full-run design '
-                    'chooses only the data, work and scratch QFT families (Ross-Selinger or catalytic, exact or approximate) '
-                    'and catalytic phase-product steps on the reference topology')
+                    'chooses only the data, work and scratch QFT families (Ross-Selinger or catalytic, exact or approximate), '
+                    'catalytic phase-product steps and synthesis methods (fallback, mixedFallback, direct) on the reference '
+                    'topology')
 
     def test_the_route_cause_classes_never_share_a_message(self):
         causes = {self.refusal(self.src(b)).split(', ', 1)[1].split(' (')[0] for b in
