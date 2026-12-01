@@ -128,3 +128,15 @@ def test_a_tree_refuses_another_negation(mixed):
     tp, _ = mixed
     with pytest.raises(ValueError, match="negation"):
         tp.peak_reserve(35, 35, "legacy")
+
+
+def test_the_tree_bands_full_census_is_the_engines(band):
+    """The tree's whole-run gate counts and its three cross-check tiers (`tree_overlay.full_census`) on the tree `bands`
+    are the engine's own `price_full` figures exactly."""
+    _, coherent, raw = band
+    c = tree_overlay.full_census(raw, 1e-2)
+    for key in ("toffoli", "cnot", "clifford", "lean_grid_leaf_T", "literal_lean_T"):
+        assert c[key] == coherent[key], key
+    assert c["gate_counts"] == coherent["gate_counts"]
+    for tier, want in coherent["cross_checks"].items():
+        assert {k: c["cross_checks"][tier].get(k) for k in want} == want, tier

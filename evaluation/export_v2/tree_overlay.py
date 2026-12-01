@@ -311,16 +311,21 @@ class TreeRun:
     `key` identifies `tree_at` (same key, same function). `_price_full` and the PhaseProduct provider
     (`pp_provider.TreeProvider`) both read the run from here, so the two cannot disagree."""
 
-    def __init__(self, policy, tree_at, key, narrow: bool = True):
+    def __init__(self, policy, tree_at, key, narrow: bool = True, spec=None, scan: bool = False):
+        """`spec` is the cost convention (default the board's, `fullalg.HEADLINE` with the one-qubit negation); `scan`
+        prices the same tree at ForShor's scanned widths (the engine's `forshor_scan_ir` cross-check tier)."""
         f = _full()
-        self.f, self.policy, self.key, self.narrow = f, policy, key, narrow
+        self.f, self.policy, self.key, self.narrow, self.scan = f, policy, key, narrow, scan
         cc, self.fa = f.cc, f.fa
         self.LP = self.fa.to_l2q_full(policy)
-        self.spec = self.fa.HEADLINE.with_(negate=cc.DEFAULT_NEGATE)
+        if scan:
+            self.LP = self.fa.lpol.with_width_rule(self.LP, "scan")
+        self.spec = spec if spec is not None else self.fa.HEADLINE.with_(negate=cc.DEFAULT_NEGATE)
         self.impl = self.spec.negate
         self.tables = [band.table for band in self.LP.bands]
         self._tree_at, self._trees, self._memo = tree_at, {}, {}
-        self.holder = _TreeNeed(self.LP, key, lambda wx, wz: self.need(self.at(wx, wz), wx, wz))
+        self.holder = _TreeNeed(self.LP, (key, "scan" if scan else "board"),
+                                lambda wx, wz: self.need(self.at(wx, wz), wx, wz))
 
     def at(self, wx, wz):
         if (wx, wz) not in self._trees:                 # kept for the whole run: the memo keys on identity
@@ -396,6 +401,78 @@ class TreeRun:
                               for sub, width in zip(children, self._widths(table, wx, wz, child, len(children)))),
                           ppk.table_scratch(table, child, self.impl)))
         return self._memoized("peak", node, wx, wz, (), compute)
+
+    def callees(self, node, wx, wz, controlled):
+        """Counter{bloq: count}: every callee of one call on (wx, wz) lowered through `node`, the bloqs whose costs
+        `cost` sums (`cost_conventions.leaf_callees` / `level_callees`, the controlled leaves'), for the gate counts."""
+        def compute():
+            cc, ppp, LP, spec = self.f.cc, self.f.ppp, self.LP, self.spec
+            level_spec = cc.ConventionSpec(name="_", leaf="grid", leaf_options=("grid",), adder=spec.adder,
+                                           negsrc=spec.negsrc)
+            leaf = ppp.controlled_leaf_callees if controlled else cc.leaf_callees
+            out: Counter = Counter()
+            if node == "bands":
+                nodes, a, b = 1, wx, wz
+                while (s := LP.step(a, b)) is not None:
+                    for bl, k in cc.level_callees(dict(cc.census_key(s[0])), s[1], level_spec).items():
+                        out[bl] += k * nodes
+                    nodes, a, b = nodes * (2 * s[0].k - 1), s[1], s[1]
+                for bl, k in leaf(a, b, spec.leaf).items():
+                    out[bl] += k * nodes
+                return out
+            st = None if node == "leaf" else self._step(node, wx, wz)
+            if st is None:
+                out.update(leaf(wx, wz, spec.leaf))
+                return out
+            table, child, children = st
+            out.update(cc.level_callees(dict(cc.census_key(table)), child, level_spec))
+            for sub, width in zip(children, self._widths(table, wx, wz, child, len(children))):
+                out.update(self.callees(sub, width, width, controlled))
+            return out
+        return self._memoized("callees", node, wx, wz, (controlled,), compute)
+
+    def site_callees(self, site):
+        """Counter{bloq: count} of one plain site, a QFT's own H and TwoBitSwap gates and its twiddles included."""
+        from qualtran.bloqs.basic_gates import Hadamard, TwoBitSwap
+        name, a, b = site
+        if name == "qft":
+            own, twiddles, out = Counter(), Counter(), Counter()
+            _qft_own(a, 1, own)
+            self.fa._qft_twiddles(a, 1, twiddles)
+            out[Hadamard()] += own["h"]
+            out[TwoBitSwap()] += own["swap"]
+            for (_, x, z), m in twiddles.items():
+                for bl, k in self.callees(self.at(x, z), x, z, False).items():
+                    out[bl] += k * m
+            return out
+        return Counter(self.callees(self.at(a, b), a, b, name == "cphase_product"))
+
+    def run_cost(self, core):
+        """TCost of the run `core` (a `PolicyShorCore`: its own arithmetic and every site of its census, the tree applied
+        from its root at every phase-product call)."""
+        cc, pr = self.f.cc, self.f.pr
+        own = cc.split(self.f.attrs.evolve(core, policy=self.LP, convention=self.spec, raw_sites=()))
+        total = own
+        for sub, m in pr.expand_sites(self.holder, core.raw_sites, core.balanced_doc, core.widths):
+            total = total + self.site_cost(sub).scale(m)
+        return total
+
+    def gate_counts(self, core):
+        """`fullalg._gate_counts` of the run `core`: the core's own arithmetic counted by the engine on the core without
+        its sites, plus every site's callees counted one bloq at a time (Qualtran `QECGatesCost`, tcost `CNOTCount`)."""
+        from qualtran.resource_counting import QECGatesCost, get_cost_value
+        from tcost.counts import CNOTCount
+        own = self.fa._gate_counts(self.f.attrs.evolve(core, policy=self.LP, convention=self.spec, raw_sites=()))
+        census: Counter = Counter()
+        for sub, m in self.f.pr.expand_sites(self.holder, core.raw_sites, core.balanced_doc, core.widths):
+            for bl, k in self.site_callees(sub).items():
+                census[bl] += k * m
+        out = Counter(own)
+        for bl, k in census.items():
+            g = _bloq_counts(bl)
+            for key, v in g.items():
+                out[key] += k * v
+        return dict(out)
 
     # ---- per call, the tree chosen at the call's own widths
 
@@ -499,6 +576,18 @@ class TreeRun:
         if name in ("phase_product", "cphase_product"):
             return self.call_cost(a, b, name == "cphase_product")[0]
         raise ValueError(f"no tree price for site {site!r}")
+
+
+@lru_cache(maxsize=None)
+def _bloq_counts(bloq) -> dict:
+    """One bloq's gate counts in `fullalg._gate_counts`'s keys."""
+    from qualtran.resource_counting import QECGatesCost, get_cost_value
+    from tcost.counts import CNOTCount
+    g = get_cost_value(bloq, QECGatesCost())
+    rot = g.rotation
+    return {"and": int(g.and_bloq), "toffoli": int(g.toffoli), "cswap": int(g.cswap), "t": int(g.t),
+            "rotation": int(sum(rot.values()) if isinstance(rot, dict) else rot), "clifford": int(g.clifford),
+            "measurement": int(g.measurement), "cnot": int(get_cost_value(bloq, CNOTCount()))}
 
 
 def _price_full(policy, tree_at, key, deltas, narrow: bool = True, run=None) -> dict:
@@ -692,3 +781,49 @@ def panel_tree(raw: dict, n: int = N) -> dict:
                 "children": [draw(child, cw) for child, cw in zip(children, widths)]}
 
     return {"schema": "forshor.policy-tree/v1", "n": n, "root": draw(tree, n)}
+
+
+# ---------------------------------------------------------------- the full run's census and cross-check tiers
+
+#: The engine's labels of its cross-check tiers (`fullalg._price`); a tree's tiers are the same structure under the tree.
+CROSS_CHECK_LABELS = {
+    "lean_grid_leaf": "same structure, Lean's W x W grid leaf (NaiveLeaf.lean:53), Qualtran adders: a cross-check, not the score",
+    "literal_lean": "literal Lean tier: merged-CPhase leaf, ForShor's Cuccaro adders (2w - 3 Toffolis): a cross-check, not the score",
+    "forshor_scan_ir": "upstream ForShor 10fe620's IR: scanned widths, no balanced split (same leaf and adders): a cross-check, "
+                       "not the score"}
+
+
+def _tier(run, core, delta) -> dict:
+    f = run.f
+    t = run.run_cost(core)
+    tpr = f.sc.ts_per_rotation(delta, t.rot) if t.rot else 0.0
+    return {"T": t.base + t.rot * tpr, "T_base": int(t.base), "rotations": int(t.rot), "T_per_rotation": tpr,
+            "eps": f.sc.rotation_eps(delta, t.rot) if t.rot else None}
+
+
+def full_census(raw: dict, delta: float, run: "TreeRun" = None) -> dict:
+    """What `fullalg._price` reports about the run beyond its T, for the tree in `raw`: the gate counts of the whole run
+    (`gate_counts`, `toffoli` = And + Toffoli + CSWAP, `cnot`, `clifford`) and the three cross-check tiers, each the same
+    tree under the tier's convention: Lean's grid leaf, the literal Lean tier, and ForShor's scanned-width IR (its
+    unbalanced upstream census, the tree's checkpoint widths under the scan rule)."""
+    import attrs
+    run = run or run_of(raw)
+    fa = run.fa
+    core = fa.core(N)
+    g = run.gate_counts(core)
+    negate = run.impl
+    checks = {}
+    for key, spec in (("lean_grid_leaf", fa.GRID_LEAF), ("literal_lean", fa.LITERAL_LEAN)):
+        tier = TreeRun(run.policy, run._tree_at, run.key, run.narrow, spec=spec.with_(negate=negate))
+        checks[key] = {**_tier(tier, core, delta), "label": CROSS_CHECK_LABELS[key]}
+    scan = TreeRun(run.policy, run._tree_at, run.key, run.narrow, spec=fa.HEADLINE.with_(negate=negate), scan=True)
+    cs = fa.core_scan(N)
+    shape = fa.main_shape(attrs.evolve(cs, policy=scan.holder))
+    from .tree_view import profile
+    lad = profile(scan, scan.at(*shape), *shape)
+    checks["forshor_scan_ir"] = {**_tier(scan, cs, delta), "qubits": scan.f.pr.layout_qubits(scan.holder, dict(cs.widths)),
+                                 "ladder_str": " -> ".join(f"{x['W']}:{x['k'] or 'leaf'}" for x in lad),
+                                 "label": CROSS_CHECK_LABELS["forshor_scan_ir"]}
+    return {"gate_counts": g, "toffoli": g["and"] + g["toffoli"] + g["cswap"], "cnot": g["cnot"],
+            "clifford": g["clifford"], "cross_checks": checks, "lean_grid_leaf_T": checks["lean_grid_leaf"]["T"],
+            "literal_lean_T": checks["literal_lean"]["T"]}

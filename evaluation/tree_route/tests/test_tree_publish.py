@@ -101,7 +101,8 @@ def test_a_tree_record_is_publishable_and_its_request_ranks_its_numbers(tmp_path
     assert pp["panel"]["qubitsLabel"].startswith("live-qubit peak (kernel-checked")
     assert pp["panel"]["tree"]["root"]["kind"] == "node" and pp["row"]["trust"]["stoMirror"] == "accepted"
     full = next(p for p in req["priced"] if p["board"] == "full" and p["delta"] == "1e-2")
-    assert "evaluated" in full["panel"]["fullRun"]["qubitsLabel"] and "toffoli" not in full["panel"]["fullRun"]
+    assert "evaluated" in full["panel"]["fullRun"]["qubitsLabel"] and full["panel"]["fullRun"]["toffoli"] > 0
+    assert set(full["panel"]["fullRun"]["crossChecks"]) == {"leanGridLeaf", "literalLean", "forshorScanIr"}
     assert full["row"]["qubits"] == full["panel"]["fullRun"]["qubits"]
     if os.environ.get("TREE_PUBLISH_OUT"):
         Path(os.environ["TREE_PUBLISH_OUT"]).write_text(json.dumps({"tree": req, "band": band_request(model)}))

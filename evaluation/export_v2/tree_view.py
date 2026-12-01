@@ -172,10 +172,6 @@ FULL_QUBITS_RULE = ("The live-qubit peak of the whole order-finding run (ForShor
                     "are still obligations (PhaseProductLowerer.TreeObligations), so the order-finding peak theorem band "
                     "policies use is not yet instantiated at a tree. It is not the static layout allocation, which is kept "
                     "in layout.total.")
-#: Full-run fields a band policy's panel carries that describe the band chain or the engine's Qualtran census of the whole
-#: run, which a tree's recursion does not produce: absent on a tree's panel rather than filled (the contract makes them
-#: optional exactly when the panel carries a `tree`).
-TREE_ABSENT_FULL = ("toffoli", "clifford", "cnot", "crossChecks", "leanGridLeafT", "literalLeanT")
 
 
 def _children(run, node, wx, wz):
@@ -215,7 +211,8 @@ def full_view(pp, n: int, delta: float, delta_key: str, title: str, **hooks) -> 
     """The full board's view of a tree submission: the PhaseProduct fields of `pp_view`, and `full` from the tree's
     coherent run (`pp_provider.TreeProvider.coherent`) with every overlay hook a band policy's full board takes
     (`pricing.full_hooks`: readout, QFT design, composed pair, hybrid comparator, full-board primitive, expected price),
-    called with the provider."""
+    called with the provider. The run's gate counts and its cross-check tiers are the tree's own
+    (`tree_overlay.full_census`), so a tree's panel carries every field a band policy's does."""
     from . import pricing
 
     run = pp.run
@@ -256,14 +253,12 @@ def full_view(pp, n: int, delta: float, delta_key: str, title: str, **hooks) -> 
     layout = fa.layout(run.holder, widths)
     if layout["total"] != full["qubits_layout"]:
         raise AssertionError(f"the tree's static layout {layout['total']} is not its run's {full['qubits_layout']}")
-    placeholder = {"T": 0.0, "T_base": 0, "rotations": 0, "T_per_rotation": 0.0, "eps": None, "label": ""}
+    census = tree_overlay.full_census(pp.raw, delta, run)
     whole = dict(full, layout=layout, ladder_str=" -> ".join(f"{x['W']}:{x['k'] or 'leaf'}" for x in main),
                  label=" + ".join(dict.fromkeys(t["id"] for t in tables_used)) or "leaf",
                  main_label=" + ".join(dict.fromkeys(x["table"] for x in main if x["k"])) or "leaf",
                  work_width=widths["workW"], m_bits=fa.precision_m(n).bit_length(), precision_rule=fa.precision_rule(n),
-                 census_trust=fa.CENSUS_TRUST, toffoli=0, clifford=0, cnot=0, lean_grid_leaf_T=0.0, literal_lean_T=0.0,
-                 cross_checks={"lean_grid_leaf": placeholder, "literal_lean": placeholder,
-                               "forshor_scan_ir": dict(placeholder, qubits=0, ladder_str="")})
+                 census_trust=fa.CENSUS_TRUST, **census)
     view["full"] = {k: whole.get(k) for k in pricing.FULL_KEYS}
     pricing.full_hooks(pp, full, view["full"], delta_key, **hooks)
     view["usage"], view["tables_used"] = usage, tables_used
@@ -271,14 +266,11 @@ def full_view(pp, n: int, delta: float, delta_key: str, title: str, **hooks) -> 
 
 
 def tree_panel(view: Dict[str, Any], raw: dict, *, board: str, **panel_args) -> Dict[str, Any]:
-    """`mapping.panel_of` on a tree view, with the panel's `tree`, and on the full board the run's qubit label (evaluated)
-    and without the fields a tree's run does not produce (`TREE_ABSENT_FULL`)."""
+    """`mapping.panel_of` on a tree view, with the panel's `tree`, and on the full board the run's qubit label."""
     from . import mapping
     panel = mapping.panel_of(view, board=board, **panel_args)
     if board == "full":
         f = panel["fullRun"]
-        for key in TREE_ABSENT_FULL:
-            del f[key]
         f["qubitsLabel"], f["qubitsRule"] = FULL_QUBITS_LABEL, FULL_QUBITS_RULE
     panel["tree"] = tree_overlay.panel_tree(raw, view["n"])
     return panel
