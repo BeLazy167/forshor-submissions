@@ -1,26 +1,26 @@
 {
  "schema": "forshor.synthesis-table-pin/v1",
  "table": "table-v1.json",
- "fileSha256": "32922daf677331da257bba6daf78c8822d4dd3959c2f059d6ca06788734b19ac",
- "tableSha256": "8e90ee74c165012000fe0b04061757a7a20124a4804a929a7990476b63385786",
- "storedSha256": "a6a5171cdf56b97d6f4920a4ff546143488ead037ff5991a1014f0f46925e334",
- "builtFileSha256": "746f1067d76e64d60e20e8ce095765a1728bb28f70652b56101842137a226b56",
+ "fileSha256": "aa04a2c8ee0604229b38a554d3f49ebb711c1551b2f39a13926391287f4539ed",
+ "tableSha256": "3a5843eb58b28ebb21a96425e682bbaef819f3f5cdc453bf2f4999970fcd0ec6",
+ "storedSha256": "9b2c5dccbc4c2cb451aa8d82ccdbabc296e17d19252d81068b5c3756e91637fe",
+ "builtFileSha256": "e0b7cdff42d90781640c7ebafd3b15d9e24471eca72296cb729c44d548acefab",
  "transforms": {
   "methods": [
    "direct"
   ],
   "redactions": {
-   "provenance.synthback_root": "$SYNTHBACK"
+   "parts.0.provenance.synthback_root": "$SYNTHBACK",
+   "parts.1.provenance.synthback_root": "$SYNTHBACK"
   }
  },
  "transformRule": "the builder's file with only the `direct` columns kept and each named provenance field replaced by its placeholder, re-serialized as the builder writes (sorted keys, indent 1, trailing newline); `tableSha256` is the builder's own digest of the table as built, `storedSha256` the same digest of this file's body. scripts/synthesis_table_swap.py checks both against the builder's file when it pins one.",
- "provisional": true,
- "provisionalReason": "the 12-44 bit base build (table-v1) is complete and passes its checks; the pinned table is to be the base merged with the 44.25-56 bit extension (table-v1-ext), whose build had not finished when this pin was written. Every full-run lookup at delta 1e-2 lies inside 12-44 bits. Swap with scripts/synthesis_table_swap.py.",
+ "provisional": false,
  "grid": {
   "bitsMin": 12.0,
-  "bitsMax": 44.0,
+  "bitsMax": 56.0,
   "step": 0.25,
-  "points": 129
+  "points": 177
  },
  "population": "turn = r/(2^521-1), r = 1 + SHA-512 stream mod (2^521-2), index-addressed, salt f5-synthesis-table-v1",
  "builderSha256": "87755a9c4948da2ad0105c5dd840120c9a1851dc30946bc073a72093de021055",
@@ -31,5 +31,23 @@
   "monotonicityBreaches": 0,
   "uncertified": 0,
   "synthesisErrors": 0
- }
+ },
+ "parts": [
+  {
+   "tableSha256": "8e90ee74c165012000fe0b04061757a7a20124a4804a929a7990476b63385786",
+   "bits": [
+    12.0,
+    44.0
+   ],
+   "points": 129
+  },
+  {
+   "tableSha256": "ba7f23eabda3b294a35f3d17ffc5f2017eef365f29bfdd937137d4e9bef9c5c4",
+   "bits": [
+    44.25,
+    56.0
+   ],
+   "points": 48
+  }
+ ]
 }

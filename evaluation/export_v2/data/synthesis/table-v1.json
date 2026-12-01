@@ -5,6 +5,42 @@
  "eps_metric": "unnormalized diamond distance per site; a run's eps_dia = delta / R",
  "modulus": "2^521-1",
  "monotonicity_breaches": [],
+ "parts": [
+  {
+   "bits": [
+    12.0,
+    44.0
+   ],
+   "points": 129,
+   "provenance": {
+    "builder_sha256": "87755a9c4948da2ad0105c5dd840120c9a1851dc30946bc073a72093de021055",
+    "pygridsynth": "2.0.0",
+    "python": "3.12.14",
+    "synthback_commit": "e25ce9de9d06336664dae5a1755d16453553824b",
+    "synthback_dirty": false,
+    "synthback_root": "$SYNTHBACK"
+   },
+   "sha256": "8e90ee74c165012000fe0b04061757a7a20124a4804a929a7990476b63385786",
+   "wall_s": 58190.65997004509
+  },
+  {
+   "bits": [
+    44.25,
+    56.0
+   ],
+   "points": 48,
+   "provenance": {
+    "builder_sha256": "87755a9c4948da2ad0105c5dd840120c9a1851dc30946bc073a72093de021055",
+    "pygridsynth": "2.0.0",
+    "python": "3.12.14",
+    "synthback_commit": "e25ce9de9d06336664dae5a1755d16453553824b",
+    "synthback_dirty": false,
+    "synthback_root": "$SYNTHBACK"
+   },
+   "sha256": "ba7f23eabda3b294a35f3d17ffc5f2017eef365f29bfdd937137d4e9bef9c5c4",
+   "wall_s": 61352.46594405174
+  }
+ ],
  "points": [
   {
    "bits": 12.0,
@@ -2843,22 +2879,1069 @@
      "upper": 135.0165839174971
     }
    }
+  },
+  {
+   "bits": 44.25,
+   "eps": "1/20920752812471",
+   "methods": {
+    "direct": {
+     "clt": 0.025879005313374042,
+     "conf": 0.95,
+     "eb": 0.09847313184058007,
+     "law_max": null,
+     "max": 151.0,
+     "mean": 135.67053846153846,
+     "min": 120.0,
+     "n": 26000,
+     "range": 151.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1290514800451463,
+     "search_incomplete": 0,
+     "seconds_mean": 0.09749615079740033,
+     "upper": 135.76901159337905
+    }
+   }
+  },
+  {
+   "bits": 44.5,
+   "eps": "1/24879108095804",
+   "methods": {
+    "direct": {
+     "clt": 0.02604052087917319,
+     "conf": 0.95,
+     "eb": 0.09871709193703351,
+     "law_max": null,
+     "max": 151.0,
+     "mean": 136.42142307692308,
+     "min": 122.0,
+     "n": 26000,
+     "range": 151.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.142339276475146,
+     "search_incomplete": 0,
+     "seconds_mean": 0.09850462216579763,
+     "upper": 136.5201401688601
+    }
+   }
+  },
+  {
+   "bits": 44.75,
+   "eps": "1/29586412362452",
+   "methods": {
+    "direct": {
+     "clt": 0.025682828025835318,
+     "conf": 0.95,
+     "eb": 0.09937143552213759,
+     "law_max": null,
+     "max": 157.0,
+     "mean": 137.1746037735849,
+     "min": 122.0,
+     "n": 26500,
+     "range": 157.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1331317979864166,
+     "search_incomplete": 0,
+     "seconds_mean": 0.09817152976237055,
+     "upper": 137.27397520910702
+    }
+   }
+  },
+  {
+   "bits": 45.0,
+   "eps": "1/35184372088832",
+   "methods": {
+    "direct": {
+     "clt": 0.02578860835158072,
+     "conf": 0.95,
+     "eb": 0.09953121070135355,
+     "law_max": null,
+     "max": 157.0,
+     "mean": 137.92,
+     "min": 122.0,
+     "n": 26500,
+     "range": 157.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1419175662912893,
+     "search_incomplete": 0,
+     "seconds_mean": 0.09815193466259246,
+     "upper": 138.01953121070133
+    }
+   }
+  },
+  {
+   "bits": 45.25,
+   "eps": "1/41841505624942",
+   "methods": {
+    "direct": {
+     "clt": 0.025679217427503377,
+     "conf": 0.95,
+     "eb": 0.09936598191825144,
+     "law_max": null,
+     "max": 157.0,
+     "mean": 138.69090566037735,
+     "min": 125.0,
+     "n": 26500,
+     "range": 157.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1328319134836717,
+     "search_incomplete": 0,
+     "seconds_mean": 0.10169943103105333,
+     "upper": 138.7902716422956
+    }
+   }
+  },
+  {
+   "bits": 45.5,
+   "eps": "1/49758216191608",
+   "methods": {
+    "direct": {
+     "clt": 0.02571512373427581,
+     "conf": 0.95,
+     "eb": 0.09942021635701992,
+     "law_max": null,
+     "max": 157.0,
+     "mean": 139.43037735849057,
+     "min": 125.0,
+     "n": 26500,
+     "range": 157.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.135814174029414,
+     "search_incomplete": 0,
+     "seconds_mean": 0.10390120251852561,
+     "upper": 139.5297975748476
+    }
+   }
+  },
+  {
+   "bits": 45.75,
+   "eps": "1/59172824724903",
+   "methods": {
+    "direct": {
+     "clt": 0.025790096113024522,
+     "conf": 0.95,
+     "eb": 0.09953345788058693,
+     "law_max": null,
+     "max": 157.0,
+     "mean": 140.17030188679246,
+     "min": 125.0,
+     "n": 26500,
+     "range": 157.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1420411348967563,
+     "search_incomplete": 0,
+     "seconds_mean": 0.10552131489229269,
+     "upper": 140.26983534467306
+    }
+   }
+  },
+  {
+   "bits": 46.0,
+   "eps": "1/70368744177664",
+   "methods": {
+    "direct": {
+     "clt": 0.0256614394049643,
+     "conf": 0.95,
+     "eb": 0.0993391292240735,
+     "law_max": null,
+     "max": 157.0,
+     "mean": 140.92535849056603,
+     "min": 125.0,
+     "n": 26500,
+     "range": 157.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.131355329006866,
+     "search_incomplete": 0,
+     "seconds_mean": 0.10396093718555782,
+     "upper": 141.0246976197901
+    }
+   }
+  },
+  {
+   "bits": 46.25,
+   "eps": "1/83683011249884",
+   "methods": {
+    "direct": {
+     "clt": 0.025699593006089004,
+     "conf": 0.95,
+     "eb": 0.0993967580734316,
+     "law_max": null,
+     "max": 157.0,
+     "mean": 141.68596226415093,
+     "min": 128.0,
+     "n": 26500,
+     "range": 157.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1345242424802935,
+     "search_incomplete": 0,
+     "seconds_mean": 0.10702581043556231,
+     "upper": 141.78535902222436
+    }
+   }
+  },
+  {
+   "bits": 46.5,
+   "eps": "1/99516432383215",
+   "methods": {
+    "direct": {
+     "clt": 0.025857575698430606,
+     "conf": 0.95,
+     "eb": 0.09963538196501096,
+     "law_max": null,
+     "max": 157.0,
+     "mean": 142.4559245283019,
+     "min": 128.0,
+     "n": 26500,
+     "range": 157.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1476457688256936,
+     "search_incomplete": 0,
+     "seconds_mean": 0.11141846468714686,
+     "upper": 142.5555599102669
+    }
+   }
+  },
+  {
+   "bits": 46.75,
+   "eps": "1/118345649449807",
+   "methods": {
+    "direct": {
+     "clt": 0.025788238894321743,
+     "conf": 0.95,
+     "eb": 0.09953065265712983,
+     "law_max": null,
+     "max": 157.0,
+     "mean": 143.20577358490567,
+     "min": 128.0,
+     "n": 26500,
+     "range": 157.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1418868803782614,
+     "search_incomplete": 0,
+     "seconds_mean": 0.10683404789447706,
+     "upper": 143.3053042375628
+    }
+   }
+  },
+  {
+   "bits": 47.0,
+   "eps": "1/140737488355328",
+   "methods": {
+    "direct": {
+     "clt": 0.025804228302527637,
+     "conf": 0.95,
+     "eb": 0.09955480375085782,
+     "law_max": null,
+     "max": 157.0,
+     "mean": 143.95958490566036,
+     "min": 128.0,
+     "n": 26500,
+     "range": 157.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1432149083914016,
+     "search_incomplete": 0,
+     "seconds_mean": 0.10937136490422,
+     "upper": 144.05913970941123
+    }
+   }
+  },
+  {
+   "bits": 47.25,
+   "eps": "1/167366022499769",
+   "methods": {
+    "direct": {
+     "clt": 0.025778603992450803,
+     "conf": 0.95,
+     "eb": 0.09951609968461525,
+     "law_max": null,
+     "max": 157.0,
+     "mean": 144.70584905660377,
+     "min": 128.0,
+     "n": 26500,
+     "range": 157.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.141086636903099,
+     "search_incomplete": 0,
+     "seconds_mean": 0.10690692686661529,
+     "upper": 144.8053651562884
+    }
+   }
+  },
+  {
+   "bits": 47.5,
+   "eps": "1/199032864766430",
+   "methods": {
+    "direct": {
+     "clt": 0.02552639466133504,
+     "conf": 0.95,
+     "eb": 0.09952810800952569,
+     "law_max": null,
+     "max": 161.0,
+     "mean": 145.44837037037038,
+     "min": 128.0,
+     "n": 27000,
+     "range": 161.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1400467985242595,
+     "search_incomplete": 0,
+     "seconds_mean": 0.10756171685767778,
+     "upper": 145.54789847837992
+    }
+   }
+  },
+  {
+   "bits": 47.75,
+   "eps": "1/236691298899613",
+   "methods": {
+    "direct": {
+     "clt": 0.025665454913248332,
+     "conf": 0.95,
+     "eb": 0.09973815062864884,
+     "law_max": null,
+     "max": 161.0,
+     "mean": 146.2255925925926,
+     "min": 128.0,
+     "n": 27000,
+     "range": 161.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1517051408345345,
+     "search_incomplete": 0,
+     "seconds_mean": 0.10720344259858933,
+     "upper": 146.32533074322123
+    }
+   }
+  },
+  {
+   "bits": 48.0,
+   "eps": "1/281474976710656",
+   "methods": {
+    "direct": {
+     "clt": 0.025612478198982835,
+     "conf": 0.95,
+     "eb": 0.09965813230807366,
+     "law_max": null,
+     "max": 161.0,
+     "mean": 146.99233333333333,
+     "min": 128.0,
+     "n": 27000,
+     "range": 161.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1472637518618907,
+     "search_incomplete": 0,
+     "seconds_mean": 0.10836453283592117,
+     "upper": 147.0919914656414
+    }
+   }
+  },
+  {
+   "bits": 48.25,
+   "eps": "1/334732044999537",
+   "methods": {
+    "direct": {
+     "clt": 0.025488936835483603,
+     "conf": 0.95,
+     "eb": 0.09947153008923398,
+     "law_max": null,
+     "max": 161.0,
+     "mean": 147.7452962962963,
+     "min": 135.0,
+     "n": 27000,
+     "range": 161.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1369064607931945,
+     "search_incomplete": 0,
+     "seconds_mean": 0.10932109403289306,
+     "upper": 147.84476782638552
+    }
+   }
+  },
+  {
+   "bits": 48.5,
+   "eps": "1/398065729532861",
+   "methods": {
+    "direct": {
+     "clt": 0.025300398380600567,
+     "conf": 0.95,
+     "eb": 0.09882177614061946,
+     "law_max": null,
+     "max": 163.0,
+     "mean": 148.50185454545453,
+     "min": 135.0,
+     "n": 27500,
+     "range": 163.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1406497552213724,
+     "search_incomplete": 0,
+     "seconds_mean": 0.1092942581201369,
+     "upper": 148.60067632159516
+    }
+   }
+  },
+  {
+   "bits": 48.75,
+   "eps": "1/473382597799227",
+   "methods": {
+    "direct": {
+     "clt": 0.025368749487604723,
+     "conf": 0.95,
+     "eb": 0.09892501660896026,
+     "law_max": null,
+     "max": 163.0,
+     "mean": 149.24843636363636,
+     "min": 136.0,
+     "n": 27500,
+     "range": 163.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.146432896588417,
+     "search_incomplete": 0,
+     "seconds_mean": 0.11055923552958147,
+     "upper": 149.34736138024533
+    }
+   }
+  },
+  {
+   "bits": 49.0,
+   "eps": "1/562949953421312",
+   "methods": {
+    "direct": {
+     "clt": 0.02557447301326091,
+     "conf": 0.95,
+     "eb": 0.09923575032006425,
+     "law_max": null,
+     "max": 163.0,
+     "mean": 149.99105454545455,
+     "min": 137.0,
+     "n": 27500,
+     "range": 163.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1638390262554053,
+     "search_incomplete": 0,
+     "seconds_mean": 0.10947280515167433,
+     "upper": 150.09029029577462
+    }
+   }
+  },
+  {
+   "bits": 49.25,
+   "eps": "1/669464089999075",
+   "methods": {
+    "direct": {
+     "clt": 0.025565012419191645,
+     "conf": 0.95,
+     "eb": 0.09922146062959247,
+     "law_max": null,
+     "max": 163.0,
+     "mean": 150.75501818181817,
+     "min": 137.0,
+     "n": 27500,
+     "range": 163.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1630385717299876,
+     "search_incomplete": 0,
+     "seconds_mean": 0.11085427944513213,
+     "upper": 150.85423964244777
+    }
+   }
+  },
+  {
+   "bits": 49.5,
+   "eps": "1/796131459065722",
+   "methods": {
+    "direct": {
+     "clt": 0.025515111961824186,
+     "conf": 0.95,
+     "eb": 0.09914608882049034,
+     "law_max": null,
+     "max": 163.0,
+     "mean": 151.5089818181818,
+     "min": 137.0,
+     "n": 27500,
+     "range": 163.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1588165274664086,
+     "search_incomplete": 0,
+     "seconds_mean": 0.10948908211444848,
+     "upper": 151.6081279070023
+    }
+   }
+  },
+  {
+   "bits": 49.75,
+   "eps": "1/946765195598454",
+   "methods": {
+    "direct": {
+     "clt": 0.025439916805374684,
+     "conf": 0.95,
+     "eb": 0.0997761544864725,
+     "law_max": null,
+     "max": 165.0,
+     "mean": 152.29814545454545,
+     "min": 137.0,
+     "n": 27500,
+     "range": 165.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1524543156614397,
+     "search_incomplete": 0,
+     "seconds_mean": 0.11049949231327363,
+     "upper": 152.39792160903193
+    }
+   }
+  },
+  {
+   "bits": 50.0,
+   "eps": "1/1125899906842624",
+   "methods": {
+    "direct": {
+     "clt": 0.025284781360692506,
+     "conf": 0.95,
+     "eb": 0.09954183120090707,
+     "law_max": null,
+     "max": 165.0,
+     "mean": 153.03698181818183,
+     "min": 137.0,
+     "n": 27500,
+     "range": 165.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.13932840963066,
+     "search_incomplete": 0,
+     "seconds_mean": 0.11022092130568661,
+     "upper": 153.13652364938272
+    }
+   }
+  },
+  {
+   "bits": 50.25,
+   "eps": "1/1338928179998149",
+   "methods": {
+    "direct": {
+     "clt": 0.025037094980742993,
+     "conf": 0.95,
+     "eb": 0.09880249321178945,
+     "law_max": null,
+     "max": 167.0,
+     "mean": 153.8029642857143,
+     "min": 139.0,
+     "n": 28000,
+     "range": 167.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1375430075405566,
+     "search_incomplete": 0,
+     "seconds_mean": 0.11355359704678891,
+     "upper": 153.9017667789261
+    }
+   }
+  },
+  {
+   "bits": 50.5,
+   "eps": "1/1592262918131443",
+   "methods": {
+    "direct": {
+     "clt": 0.025121312497040187,
+     "conf": 0.95,
+     "eb": 0.09892969899098034,
+     "law_max": null,
+     "max": 167.0,
+     "mean": 154.56707142857144,
+     "min": 141.0,
+     "n": 28000,
+     "range": 167.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.144733081437387,
+     "search_incomplete": 0,
+     "seconds_mean": 0.11449334804109744,
+     "upper": 154.66600112756242
+    }
+   }
+  },
+  {
+   "bits": 50.75,
+   "eps": "1/1893530391196907",
+   "methods": {
+    "direct": {
+     "clt": 0.025055672960643646,
+     "conf": 0.95,
+     "eb": 0.0988305541961661,
+     "law_max": null,
+     "max": 167.0,
+     "mean": 155.30432142857143,
+     "min": 141.0,
+     "n": 28000,
+     "range": 167.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1391291033340747,
+     "search_incomplete": 0,
+     "seconds_mean": 0.11550233065108452,
+     "upper": 155.40315198276758
+    }
+   }
+  },
+  {
+   "bits": 51.0,
+   "eps": "1/2251799813685248",
+   "methods": {
+    "direct": {
+     "clt": 0.02514900746066838,
+     "conf": 0.95,
+     "eb": 0.09897153066190678,
+     "law_max": null,
+     "max": 167.0,
+     "mean": 156.06939285714284,
+     "min": 141.0,
+     "n": 28000,
+     "range": 167.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1470975400893617,
+     "search_incomplete": 0,
+     "seconds_mean": 0.1148972558217026,
+     "upper": 156.16836438780476
+    }
+   }
+  },
+  {
+   "bits": 51.25,
+   "eps": "1/2677856359996298",
+   "methods": {
+    "direct": {
+     "clt": 0.025183375144425615,
+     "conf": 0.95,
+     "eb": 0.09975380495479369,
+     "law_max": null,
+     "max": 169.0,
+     "mean": 156.8205357142857,
+     "min": 141.0,
+     "n": 28000,
+     "range": 169.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.150031682495146,
+     "search_incomplete": 0,
+     "seconds_mean": 0.11727554178467134,
+     "upper": 156.9202895192405
+    }
+   }
+  },
+  {
+   "bits": 51.5,
+   "eps": "1/3184525836262886",
+   "methods": {
+    "direct": {
+     "clt": 0.0251671986201007,
+     "conf": 0.95,
+     "eb": 0.0997293712327864,
+     "law_max": null,
+     "max": 169.0,
+     "mean": 157.56892857142856,
+     "min": 141.0,
+     "n": 28000,
+     "range": 169.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1486506110695824,
+     "search_incomplete": 0,
+     "seconds_mean": 0.1131009260969591,
+     "upper": 157.66865794266135
+    }
+   }
+  },
+  {
+   "bits": 51.75,
+   "eps": "1/3787060782393814",
+   "methods": {
+    "direct": {
+     "clt": 0.025323086908102595,
+     "conf": 0.95,
+     "eb": 0.0999648316454639,
+     "law_max": null,
+     "max": 169.0,
+     "mean": 158.32325,
+     "min": 143.0,
+     "n": 28000,
+     "range": 169.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1619595800307256,
+     "search_incomplete": 0,
+     "seconds_mean": 0.12093324358270599,
+     "upper": 158.42321483164545
+    }
+   }
+  },
+  {
+   "bits": 52.0,
+   "eps": "1/4503599627370496",
+   "methods": {
+    "direct": {
+     "clt": 0.025171200906986945,
+     "conf": 0.95,
+     "eb": 0.09973541646000628,
+     "law_max": null,
+     "max": 169.0,
+     "mean": 159.08596428571428,
+     "min": 144.0,
+     "n": 28000,
+     "range": 169.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.148992306476116,
+     "search_incomplete": 0,
+     "seconds_mean": 0.11779059765877303,
+     "upper": 159.18569970217428
+    }
+   }
+  },
+  {
+   "bits": 52.25,
+   "eps": "1/5355712719992597",
+   "methods": {
+    "direct": {
+     "clt": 0.024518378712645502,
+     "conf": 0.95,
+     "eb": 0.09873669710979427,
+     "law_max": null,
+     "max": 175.0,
+     "mean": 159.8646551724138,
+     "min": 144.0,
+     "n": 29000,
+     "range": 175.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1303092682171307,
+     "search_incomplete": 0,
+     "seconds_mean": 0.11583018630070653,
+     "upper": 159.96339186952358
+    }
+   }
+  },
+  {
+   "bits": 52.5,
+   "eps": "1/6369051672525773",
+   "methods": {
+    "direct": {
+     "clt": 0.02443821570176912,
+     "conf": 0.95,
+     "eb": 0.09861561543095645,
+     "law_max": null,
+     "max": 175.0,
+     "mean": 160.6381379310345,
+     "min": 144.0,
+     "n": 29000,
+     "range": 175.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1233442071484694,
+     "search_incomplete": 0,
+     "seconds_mean": 0.11791802214875748,
+     "upper": 160.73675354646545
+    }
+   }
+  },
+  {
+   "bits": 52.75,
+   "eps": "1/7574121564787629",
+   "methods": {
+    "direct": {
+     "clt": 0.0242353332011077,
+     "conf": 0.95,
+     "eb": 0.0990143509546951,
+     "law_max": null,
+     "max": 177.0,
+     "mean": 161.3829655172414,
+     "min": 144.0,
+     "n": 29000,
+     "range": 177.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1057165133852114,
+     "search_incomplete": 0,
+     "seconds_mean": 0.11699940163354842,
+     "upper": 161.48197986819608
+    }
+   }
+  },
+  {
+   "bits": 53.0,
+   "eps": "1/9007199254740992",
+   "methods": {
+    "direct": {
+     "clt": 0.02441463249304835,
+     "conf": 0.95,
+     "eb": 0.09928517236029433,
+     "law_max": null,
+     "max": 177.0,
+     "mean": 162.14234482758621,
+     "min": 144.0,
+     "n": 29000,
+     "range": 177.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1212951512667177,
+     "search_incomplete": 0,
+     "seconds_mean": 0.11787009969869115,
+     "upper": 162.2416299999465
+    }
+   }
+  },
+  {
+   "bits": 53.25,
+   "eps": "1/10711425439985194",
+   "methods": {
+    "direct": {
+     "clt": 0.02453263850644946,
+     "conf": 0.95,
+     "eb": 0.09946341374693085,
+     "law_max": null,
+     "max": 177.0,
+     "mean": 162.8896551724138,
+     "min": 144.0,
+     "n": 29000,
+     "range": 177.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.131548247811151,
+     "search_incomplete": 0,
+     "seconds_mean": 0.11912156992377201,
+     "upper": 162.9891185861607
+    }
+   }
+  },
+  {
+   "bits": 53.5,
+   "eps": "1/12738103345051546",
+   "methods": {
+    "direct": {
+     "clt": 0.024493219189479665,
+     "conf": 0.95,
+     "eb": 0.09940387310561558,
+     "law_max": null,
+     "max": 177.0,
+     "mean": 163.64362068965517,
+     "min": 144.0,
+     "n": 29000,
+     "range": 177.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1281232523303437,
+     "search_incomplete": 0,
+     "seconds_mean": 0.11725751330340377,
+     "upper": 163.74302456276078
+    }
+   }
+  },
+  {
+   "bits": 53.75,
+   "eps": "1/15148243129575258",
+   "methods": {
+    "direct": {
+     "clt": 0.024764048103467086,
+     "conf": 0.95,
+     "eb": 0.09981294481119299,
+     "law_max": null,
+     "max": 177.0,
+     "mean": 164.3943448275862,
+     "min": 144.0,
+     "n": 29000,
+     "range": 177.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.151654553169213,
+     "search_incomplete": 0,
+     "seconds_mean": 0.11613806144525884,
+     "upper": 164.4941577723974
+    }
+   }
+  },
+  {
+   "bits": 54.0,
+   "eps": "1/18014398509481984",
+   "methods": {
+    "direct": {
+     "clt": 0.02465716255378907,
+     "conf": 0.95,
+     "eb": 0.09965150025394606,
+     "law_max": null,
+     "max": 177.0,
+     "mean": 165.1534827586207,
+     "min": 144.0,
+     "n": 29000,
+     "range": 177.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.142367671692008,
+     "search_incomplete": 0,
+     "seconds_mean": 0.11885794612048882,
+     "upper": 165.25313425887464
+    }
+   }
+  },
+  {
+   "bits": 54.25,
+   "eps": "1/21422850879970388",
+   "methods": {
+    "direct": {
+     "clt": 0.024533494309956123,
+     "conf": 0.95,
+     "eb": 0.09979335439547254,
+     "law_max": null,
+     "max": 181.0,
+     "mean": 165.89966101694915,
+     "min": 144.0,
+     "n": 29500,
+     "range": 181.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.14992013069416,
+     "search_incomplete": 0,
+     "seconds_mean": 0.11880444733911318,
+     "upper": 165.99945437134463
+    }
+   }
+  },
+  {
+   "bits": 54.5,
+   "eps": "1/25476206690103092",
+   "methods": {
+    "direct": {
+     "clt": 0.02456089259509523,
+     "conf": 0.95,
+     "eb": 0.09983473795037714,
+     "law_max": null,
+     "max": 181.0,
+     "mean": 166.6606440677966,
+     "min": 152.0,
+     "n": 29500,
+     "range": 181.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.152321098286582,
+     "search_incomplete": 0,
+     "seconds_mean": 0.11910065097241787,
+     "upper": 166.76047880574697
+    }
+   }
+  },
+  {
+   "bits": 54.75,
+   "eps": "1/30296486259150516",
+   "methods": {
+    "direct": {
+     "clt": 0.024535958758216164,
+     "conf": 0.95,
+     "eb": 0.0997970768047168,
+     "law_max": null,
+     "max": 181.0,
+     "mean": 167.40783050847458,
+     "min": 152.0,
+     "n": 29500,
+     "range": 181.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1501360953202497,
+     "search_incomplete": 0,
+     "seconds_mean": 0.12146712597727063,
+     "upper": 167.5076275852793
+    }
+   }
+  },
+  {
+   "bits": 55.0,
+   "eps": "1/36028797018963968",
+   "methods": {
+    "direct": {
+     "clt": 0.024605959120962955,
+     "conf": 0.95,
+     "eb": 0.0999028083802649,
+     "law_max": null,
+     "max": 181.0,
+     "mean": 168.1822033898305,
+     "min": 152.0,
+     "n": 29500,
+     "range": 181.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.156270369839968,
+     "search_incomplete": 0,
+     "seconds_mean": 0.12363971398802182,
+     "upper": 168.28210619821078
+    }
+   }
+  },
+  {
+   "bits": 55.25,
+   "eps": "1/42845701759940776",
+   "methods": {
+    "direct": {
+     "clt": 0.02434821842826244,
+     "conf": 0.95,
+     "eb": 0.09951350569021092,
+     "law_max": null,
+     "max": 181.0,
+     "mean": 168.94101694915256,
+     "min": 155.0,
+     "n": 29500,
+     "range": 181.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1336840273999096,
+     "search_incomplete": 0,
+     "seconds_mean": 0.12310317426153865,
+     "upper": 169.04053045484275
+    }
+   }
+  },
+  {
+   "bits": 55.5,
+   "eps": "1/50952413380206184",
+   "methods": {
+    "direct": {
+     "clt": 0.02433996477074965,
+     "conf": 0.95,
+     "eb": 0.09950103900891644,
+     "law_max": null,
+     "max": 181.0,
+     "mean": 169.69525423728814,
+     "min": 156.0,
+     "n": 29500,
+     "range": 181.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.132960742562682,
+     "search_incomplete": 0,
+     "seconds_mean": 0.12359208727254181,
+     "upper": 169.79475527629705
+    }
+   }
+  },
+  {
+   "bits": 55.75,
+   "eps": "1/60592972518301032",
+   "methods": {
+    "direct": {
+     "clt": 0.02438134896423154,
+     "conf": 0.95,
+     "eb": 0.09956354748470041,
+     "law_max": null,
+     "max": 181.0,
+     "mean": 170.46322033898306,
+     "min": 156.0,
+     "n": 29500,
+     "range": 181.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.136587323820744,
+     "search_incomplete": 0,
+     "seconds_mean": 0.12032550899263657,
+     "upper": 170.56278388646777
+    }
+   }
+  },
+  {
+   "bits": 56.0,
+   "eps": "1/72057594037927936",
+   "methods": {
+    "direct": {
+     "clt": 0.024207150782385167,
+     "conf": 0.95,
+     "eb": 0.09999365646909639,
+     "law_max": null,
+     "max": 183.0,
+     "mean": 171.21528813559323,
+     "min": 157.0,
+     "n": 29500,
+     "range": 183.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1213219819517772,
+     "search_incomplete": 0,
+     "seconds_mean": 0.12299247891822226,
+     "upper": 171.31528179206234
+    }
+   }
   }
  ],
  "population": "turn = r/(2^521-1), r = 1 + SHA-512 stream mod (2^521-2), index-addressed",
- "provenance": {
-  "builder_sha256": "87755a9c4948da2ad0105c5dd840120c9a1851dc30946bc073a72093de021055",
-  "pygridsynth": "2.0.0",
-  "python": "3.12.14",
-  "synthback_commit": "e25ce9de9d06336664dae5a1755d16453553824b",
-  "synthback_dirty": false,
-  "synthback_root": "$SYNTHBACK"
- },
  "round": 500,
  "salt": "f5-synthesis-table-v1",
  "schema": "forshor.f5-synthesis-table/v1",
- "sha256": "8e90ee74c165012000fe0b04061757a7a20124a4804a929a7990476b63385786",
+ "sha256": "3a5843eb58b28ebb21a96425e682bbaef819f3f5cdc453bf2f4999970fcd0ec6",
  "target_halfwidth": 0.1,
- "value": "per-angle T: direct = T of the certified word; fallback / mixed_fallback = upper end of the certified E[T] enclosure",
- "wall_s": 58190.65997004509
+ "value": "per-angle T: direct = T of the certified word; fallback / mixed_fallback = upper end of the certified E[T] enclosure"
 }

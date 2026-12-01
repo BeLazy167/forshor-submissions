@@ -18,7 +18,8 @@ are priced by the engine's KLMPP laws instead (`fallback_overlay`).
 
 `data/synthesis/pin.json` names the file, its sha256, the builder's own digest of the table as built, and the two
 transformations applied to it (the builder's workstation path replaced by a placeholder; the other methods' columns
-dropped). The pin is `provisional` until the 44.25-56-bit extension is merged (`scripts/synthesis_table_swap.py`).
+dropped). The table is final: two builds of the same builder, salt and stopping rule, 12-44 bits and 44.25-56 bits,
+merged without overlap or gap (`parts`; `scripts/synthesis_table_swap.py` checks and merges them).
 FAIL CLOSED: a table that is not the pinned one, or a target finer than its finest point, is refused by name.
 """
 from __future__ import annotations

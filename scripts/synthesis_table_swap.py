@@ -163,8 +163,8 @@ def main(argv=None) -> int:
     tests = ["evaluation/export_v2/pytests/test_synthesis_methods.py",
              "evaluation/export_v2/pytests/test_synthesis_error_budget.py"]
     if a.provisional is False:
-        print("note: test_the_pinned_table_is_the_file_its_pin_names_and_is_marked_provisional expects the provisional "
-              "marker; update it together with this pin")
+        print("note: test_the_pinned_table_is_the_direct_columns_of_the_final_merged_table pins the final table's "
+              "shape; update it together with this pin")
     return subprocess.run([a.python, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", "--runslow", *tests],
                           cwd=ROOT).returncode
 

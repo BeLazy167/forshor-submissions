@@ -35,18 +35,28 @@ def law(a, b, eps):
 
 
 # --------------------------------------------------------------------------- the pinned direct table
-def test_the_pinned_table_is_the_direct_columns_of_the_built_table_and_is_marked_provisional():
+def test_the_pinned_table_is_the_direct_columns_of_the_final_merged_table():
     """Production change that would fail this: loading a table whose bytes or digests are not the pin's, keeping the other
-    methods' sampled columns (they are not prices), or dropping the provisional marker before the final table."""
+    methods' sampled columns (they are not prices), a grid with a gap or an overlap at the seam of its two builds, or
+    a table still marked provisional."""
     table = st.load_table()
     pin = st.load_pin()
     assert table["_fileSha256"] == pin["fileSha256"] == hashlib.sha256((st.DATA / pin["table"]).read_bytes()).hexdigest()
     assert table["sha256"] == pin["tableSha256"] and st.body_sha256(table) == pin["storedSha256"]
-    assert pin["transforms"] == {"methods": ["direct"], "redactions": {"provenance.synthback_root": "$SYNTHBACK"}}
-    assert all(set(p["methods"]) == {"direct"} for p in table["points"]) and len(table["points"]) == 129
-    assert pin["provisional"] is True and "table-v1-ext" in pin["provisionalReason"]
-    assert table["provenance"]["builder_sha256"] == pin["builderSha256"] and not table["provenance"]["synthback_dirty"]
-    assert st.monotonicity_breaches(table) == []
+    assert pin["transforms"] == {"methods": ["direct"], "redactions": {f"parts.{i}.provenance.synthback_root": "$SYNTHBACK"
+                                                                       for i in (0, 1)}}
+    assert all(set(p["methods"]) == {"direct"} for p in table["points"]) and len(table["points"]) == 177
+    assert pin["provisional"] is False and "provisionalReason" not in pin
+    bits = [p["bits"] for p in table["points"]]
+    assert bits == sorted(bits) and (bits[0], bits[-1]) == (12.0, 56.0)
+    assert all(abs(b - a - 0.25) < 1e-3 for a, b in zip(bits, bits[1:])), "one quarter-bit grid, no gap, no overlap"
+    assert [(p["bits"], p["points"]) for p in table["parts"]] == [([12.0, 44.0], 129), ([44.25, 56.0], 48)]
+    assert [p["tableSha256"] for p in pin["parts"]] == [p["sha256"] for p in table["parts"]]
+    assert pin["parts"][0]["tableSha256"] == "8e90ee74c165012000fe0b04061757a7a20124a4804a929a7990476b63385786"
+    for part in table["parts"]:
+        assert part["provenance"]["builder_sha256"] == pin["builderSha256"] and not part["provenance"]["synthback_dirty"]
+        assert part["provenance"]["synthback_commit"] == pin["synthback"]
+    assert table["salt"] == "f5-synthesis-table-v1" and st.monotonicity_breaches(table) == []
 
 
 def test_a_table_that_is_not_the_pinned_one_is_refused(tmp_path):
@@ -63,11 +73,12 @@ def test_the_lookup_is_the_next_finer_grid_point_and_refuses_beyond_the_grid():
     """Production change that would fail this: rounding eps_dia to the nearest point, which can be coarser, so the
     certified target would exceed the run's share."""
     table = st.load_table()
-    for eps in (Fraction(1, 4096), Fraction(1, 5000), Fraction(1, 653897177700), Fraction(1, 2 ** 44)):
+    for eps in (Fraction(1, 4096), Fraction(1, 5000), Fraction(1, 653897177700), Fraction(1, 2 ** 44),
+                Fraction(1, 2 ** 50), Fraction(1, 2 ** 56)):
         grid, row = st.table_point(table, eps)
         assert grid <= eps and all(not (grid < Fraction(p["eps"]) <= eps) for p in table["points"])
     with pytest.raises(st.TableRefused, match="finer than"):
-        st.table_point(table, Fraction(1, 2 ** 45))
+        st.table_point(table, Fraction(1, 2 ** 57))
     d = st.direct(Fraction(1, 10 ** 12))
     assert Fraction(d["gridEps"]) <= Fraction(d["epsDia"]) == Fraction(2, 10 ** 12)
     assert d["rate"] == d["upper"] == pytest.approx(d["mean"] + max(d["clt"], d["eb"]), rel=1e-12)
@@ -355,6 +366,6 @@ def test_the_published_blocks_state_what_the_expected_price_was_priced_with(ref)
     e, sy = full["expected"], full["synthesis"]
     assert e["T"] == pytest.approx(e["baseT"] + sum(t["T"] for t in e["terms"]), rel=1e-12)
     assert sy["design"] == {"global": "mixed_fallback", "sites": {"step2": "direct"}}
-    assert sy["methods"]["mixed_fallback"]["kind"] == "law" and sy["methods"]["direct"]["provisional"] is True
+    assert sy["methods"]["mixed_fallback"]["kind"] == "law" and sy["methods"]["direct"]["provisional"] is False
     assert {"n", "mean", "sd", "upper", "table_sha256"} <= set(sy["methods"]["direct"])
     assert sy["qubitsExtraUnproved"] == 1 and any("afresh at every site on every shot" in a for a in sy["assumptions"])
