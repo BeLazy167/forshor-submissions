@@ -15,6 +15,7 @@ Stages, in order; the first failure ends the run:
   audit     a generated `TreePolicyAudit.lean`: the kernel proves the printed data is the submitted object
   mirror    `mirror.check_raw` re-derives C1-C4, sortedness and well-formedness from the print in Python; it must agree
   board     `board.check`: exact widths, one-qubit negation, the band limit, and the boards' point gate per band
+  mirror    with `--sto-tree`, the policy check's harness on the bands (`bands_evidence`), the evidence a row carries
   price     `export_v2.tree_overlay`: the board's price on the frozen engine's primitives (evaluated, not proved)
   qubits    on the PhaseProduct board, a generated `TreePolicyQubits.lean`: the kernel proves the ranked Q = 2n + e
   axioms    every audited declaration of the generated modules uses only the allowed axioms
@@ -22,9 +23,9 @@ Stages, in order; the first failure ends the run:
 Statuses: `success`; `refused` (not admissible, or not admissible on this board, as written); `unverified` (a limit was
 reached or two checkers disagree: no verdict on the submission); `tool-failure`.
 
-The record is NOT a publication receipt: the tree route has no publication path yet (`intake_v2 --publish-from` refuses
-it), so a success here is a local result. Its ranked Q on the PhaseProduct board is the kernel-checked live peak; on the
-full board Q is evaluated, not proved.
+A PhaseProduct-board success whose bands the policy check accepted (`--sto-tree`, stage mirror) is publishable:
+`intake_v2 --publish-from` publishes it on both boards through `tree_route.publish`, where every claim is re-checked.
+Its ranked Q on the PhaseProduct board is the kernel-checked live peak; on the full board Q is evaluated, not proved.
 """
 from __future__ import annotations
 
@@ -202,10 +203,25 @@ def _document(record: Dict[str, Any]) -> dict:
         raise Stop("unverified", "document", f"printed document rejected: {error}") from None
 
 
+def bands_evidence(policy_json: Dict[str, Any], *, sto_tree: Optional[Path], workdir: Path,
+                   mirror_fn=None) -> Optional[Dict[str, Any]]:
+    """The policy check's evidence for the tree's bands: the envelope every submission row's `verification.stoMirror` is
+    read from, made by the same harness a band policy's tables go through (`export_v2.evidence.run_mirror`). This is
+    the one place the tree route asks for it. None when no STO checkout was given (a local check; such a record is not
+    publishable)."""
+    if mirror_fn is None and sto_tree is None:
+        return None
+    if mirror_fn is None:
+        from export_v2.evidence import run_mirror as mirror_fn
+    return mirror_fn(policy_json, "pp", Path(sto_tree) if sto_tree else None, Path(workdir) / "evidence", fast=True)
+
+
 def verify(source_bytes: bytes, *, forshor_tree: Optional[Path], workdir: Path, board: str = "pp",
-           timeout: float = 7200.0, lake: Optional[Lake] = None, pricer=None) -> Dict[str, Any]:
-    """Run every stage on the submitted bytes. Never raises for a bad submission. `lake` and `pricer` are test seams
-    (`pricer(raw, board_rules, deltas)` defaults to the overlay)."""
+           timeout: float = 7200.0, lake: Optional[Lake] = None, pricer=None, sto_tree: Optional[Path] = None,
+           mirror_fn=None) -> Dict[str, Any]:
+    """Run every stage on the submitted bytes. Never raises for a bad submission. `lake`, `pricer` and `mirror_fn` are
+    test seams (`pricer(raw, board_rules, deltas)` defaults to the overlay, `mirror_fn` to the policy check's harness
+    on `sto_tree`)."""
     workdir = Path(workdir).resolve()
     workdir.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
@@ -274,6 +290,18 @@ def verify(source_bytes: bytes, *, forshor_tree: Optional[Path], workdir: Path, 
         except boards.BoardRefused as refusal:
             raise Stop("refused", "board", str(refusal)) from None
         record["pointRules"] = point_rules
+        from export_v2 import point_rule
+        from .publish import policy_json_of
+        policy_json = policy_json_of(raw)
+        record.update(policy=policy_json, mode=policy_json["mode"])
+        envelope = bands_evidence(policy_json, sto_tree=sto_tree, workdir=workdir, mirror_fn=mirror_fn)
+        if envelope is not None:
+            from export_v2 import epoch
+            from export_v2.evidence import stomirror_from_envelope
+            accepted, why = stomirror_from_envelope(envelope, policy_json, epoch.model_of(), "pp")
+            if accepted is None:
+                raise Stop("refused", "mirror", f"the policy check does not accept the bands: {why}")
+            record["envelope"] = envelope
 
         if pricer is None:
             from export_v2 import tree_overlay
@@ -315,8 +343,8 @@ def verify(source_bytes: bytes, *, forshor_tree: Optional[Path], workdir: Path, 
                  "leaves": priced["leaf_calls"], "tWithoutRotations": priced["t_without_rotations"],
                  "rotations": priced["rotations"], "tree": stats, "shape": record["shape"],
                  "bands": [[b["threshold"], b["k"]] for b in raw["bands"]],
-                 "pointRule": (boards.POINT_RULE_GENERAL if any(r["pointRule"] != boards.POINT_RULE_DYADIC
-                                                                for r in point_rules) else boards.POINT_RULE_DYADIC),
+                 "pointRule": (point_rule.GENERAL if any(r["pointRule"] == point_rule.GENERAL for r in point_rules)
+                               else point_rule.DYADIC),
                  "leanModel": {"resources": lean_price["resources"], "qubits": lean_price["qubits"],
                                "leaves": lean_price["leaves"]},
                  "assurance": "kernel-checked: C1-C4 per band, the thresholds, a well-formed tree, the correctness and "
@@ -325,6 +353,7 @@ def verify(source_bytes: bytes, *, forshor_tree: Optional[Path], workdir: Path, 
                                  if qubit_proof else "")
                               + "; evaluated, not proved: the T count"
                               + ("" if qubit_proof else " and the qubit count")}
+        record["publishable"] = bool(record.get("envelope")) and board == "pp"
         return finish("success", "full", "kernel-checked tree submission", axioms=axioms, obligations=required,
                       claim=claim, **({"qubitsProof": qubit_proof} if qubit_proof else {}))
     except Stop as stop:
@@ -340,11 +369,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--workdir", type=Path, required=True)
     parser.add_argument("--board", choices=sorted(boards.BOARDS), default="pp")
     parser.add_argument("--timeout", type=float, default=7200.0)
+    parser.add_argument("--sto-tree", type=Path, help="a built STO tree at the epoch's pins: the policy check of the bands")
     parser.add_argument("--verification-out", type=Path)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
     result = verify(args.lean_policy.read_bytes(), forshor_tree=args.forshor_tree, workdir=args.workdir,
-                    board=args.board, timeout=args.timeout)
+                    board=args.board, timeout=args.timeout, sto_tree=args.sto_tree)
     summary = {"status": result["status"], "stage": result["phase"], "detail": result["detail"]}
     if args.verification_out and result["status"] == "success":
         args.verification_out.write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")

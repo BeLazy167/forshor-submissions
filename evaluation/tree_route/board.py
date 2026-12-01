@@ -23,10 +23,6 @@ from .mirror import dyadic
 MAX_POLICY_BANDS = 256          # evaluation/intake_v2.py: shared with the publisher's validators
 #: The boards a tree is ranked on, and the width it is priced at.
 BOARDS = {"pp": {"kind": "pp", "n": 2048}, "full": {"kind": "full", "n": 2048}}
-#: The `pointRule` of a band whose points are all dyadic, and of one that has another point.
-POINT_RULE_DYADIC, POINT_RULE_GENERAL = "dyadic", "non-dyadic"
-
-
 class BoardRefused(ValueError):
     def __init__(self, rule: str, detail: str):
         super().__init__(f"{rule}: {detail}")
@@ -62,7 +58,12 @@ def check(raw: dict, board: str) -> None:
 
 
 def point_gate(raw: dict) -> List[dict]:
-    """The boards' point gate, per band: `[{"band": i, "pointRule": ...}]`. This is the one place the tree route asks it,
-    so composing the shared gate of the policy route is this function's body."""
-    return [{"band": i, "pointRule": POINT_RULE_DYADIC if all(dyadic(p) for p in band["points"]) else POINT_RULE_GENERAL}
-            for i, band in enumerate(raw["bands"])]
+    """The boards' point gate (`export_v2.point_rule.admit_tables`, the gate a band policy's tables pass), per band:
+    `[{"band": i, "pointRule": "dyadic-sto" | "general-kernel"}]`. A band the gate does not admit is refused with its
+    problems named. This is the one place the tree route asks it."""
+    from export_v2 import point_rule
+    admitted = point_rule.admit_tables(raw["bands"])
+    if not admitted["admissible"]:
+        bad = [f"band {b['band']}: {'; '.join(b['problems'])}" for b in admitted["bands"] if b["problems"]]
+        raise BoardRefused("points", f"{'; '.join(bad[:6])}{' (and more)' if len(bad) > 6 else ''}")
+    return [{"band": b["band"], "pointRule": b["pointRule"]} for b in admitted["bands"]]

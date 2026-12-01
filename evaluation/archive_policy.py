@@ -607,7 +607,8 @@ def archive_policy(checkout: Path, v: Dict[str, Any], *, login: str, pull: int, 
                    primitive: Optional[str] = None, design: Optional[Dict[str, Any]] = None,
                    comparator: Optional[Dict[str, Any]] = None, synthesis: Optional[Dict[str, Any]] = None,
                    full_primitive: Optional[str] = None,
-                   aqft: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                   aqft: Optional[Dict[str, Any]] = None,
+                   route: str = ROUTE_DEFAULT) -> Dict[str, Any]:
     """Add the policy to `BRANCH` and push, starting each attempt from the branch's current tip (a competing archive push is retried, not merged).
     `checkout` is a clone with `remote`; returns `{"path", "commit", "added", "duplicates", "primitiveFrom", "boards"}` (the earlier submissions of the same policy that the rules allowed; the earlier entry this one is a variant of, and the boards the entry occupies: the published request must carry the same).
     `readout`, `primitive` and `design` are passed to `write_policy`, which decides there what an earlier copy of the policy priced another way means."""
@@ -623,7 +624,8 @@ def archive_policy(checkout: Path, v: Dict[str, Any], *, login: str, pull: int, 
                             **({"comparator": comparator} if comparator is not None else {}),
                             **({"synthesis": synthesis} if synthesis is not None else {}),
                             **({"full_primitive": full_primitive} if full_primitive is not None else {}),
-                            **({"aqft": aqft} if aqft is not None else {})):
+                            **({"aqft": aqft} if aqft is not None else {}),
+                            **({"route": route} if route != ROUTE_DEFAULT else {})):
             tip = _git(checkout, "rev-parse", "HEAD").stdout.strip()
             return {"path": f"{DIR}/{head_sha}", "commit": tip, "added": False, "duplicates": [], **variant}
         _git(checkout, "add", INDEX_PATH, f"{DIR}/{head_sha}")

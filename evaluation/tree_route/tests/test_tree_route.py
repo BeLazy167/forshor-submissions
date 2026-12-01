@@ -180,11 +180,21 @@ def test_tree_tokens_and_shape_rules():
     for decl in ("def policy.tree : ShorLoweringTree := .leaf", "theorem policy.wellFormed : True := trivial"):
         assert "stand in for a field" in refusal(GOOD.replace("def tree", decl + "\n\ndef tree", 1))
     policy_source.validate(GOOD.replace("def tree", "def policyTree := 0\n\ndef tree", 1))
-    assert "selector of the policy route" in refusal(
-        GOOD.replace("def tree", "def submittedDesign : Shor.SubmissionDesign := { readout := .coherent }\n\ndef tree"))
-    for selector in ("submittedFullRunDesign", "submittedPrimitive", "submittedComparator", "submittedHybridApproxCT",
-                     "submittedScaledCatalyticRoute", "submittedHybridStep3"):
-        assert "selector of the policy route" in refusal(GOOD.replace("def tree", f"def {selector} := 0\n\ndef tree"))
+    # A tree takes the selectors a policy takes, under the same source rules (`scripts/ci/policy_source.py`).
+    for form in ("def submittedDesign : Shor.SubmissionDesign := { readout := .coherent }",
+                 "def submittedDesign : Shor.SubmissionDesign := { readout := .semiclassical }",
+                 "def submittedComparator : Shor.ComparatorChoice := .scratch"):
+        policy_source.validate(GOOD.replace("def tree", form + "\n\ndef tree", 1))
+    hybrid = GOOD.replace("import ForShor.ShorVerification.Framework.Policy\n", "import ForShor.ShorVerification.Framework.Policy\n"
+                          f"import {policy_source.COMPARATOR_IMPORT}\n", 1).replace(
+        "def tree", "def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n\ndef tree", 1)
+    policy_source.validate(hybrid)
+    assert "is not accepted as written" in refusal(GOOD.replace("def tree", "def submittedComparator := 0\n\ndef tree"))
+    assert "is not accepted as written" in refusal(GOOD.replace(
+        "def tree", "def submittedDesign : Shor.SubmissionDesign := { readout := .coherent }\n"
+                    "def submittedDesign : Shor.SubmissionDesign := { readout := .semiclassical }\n\ndef tree"))
+    assert "the flag-carry Step 3" in refusal(GOOD.replace(
+        "def tree", "def submittedHybridStep3 : Shor.HybridStep3 := .flagCarry\n\ndef tree"))
     fewer = GOOD.replace("import ForShor.ShorVerification.Framework.ToomCookTable\n", "")
     policy_source.validate(fewer)
 
@@ -274,8 +284,8 @@ def test_non_dyadic_points_pass_the_point_gate_and_are_recorded():
     assert bad and all(any(f"= {p}" in item for p in ("-3", "1/3", "-1/3", "3", "5")) for item in bad)
     rules = board.check(raw, "pp")
     general = {int(item.split(",")[0].split()[1]) for item in bad}
-    assert {r["band"] for r in rules if r["pointRule"] == board.POINT_RULE_GENERAL} == general
-    assert all(r["pointRule"] == board.POINT_RULE_DYADIC for r in board.check(fixture("narrow_live_min_t")["raw"], "pp"))
+    assert {r["band"] for r in rules if r["pointRule"] == "general-kernel"} == general
+    assert all(r["pointRule"] == "dyadic-sto" for r in board.check(fixture("narrow_live_min_t")["raw"], "pp"))
     assert [mirror.dyadic([r, v]) for r, v in ((False, 0), (True, 0), (False, -8), (True, 4), (False, 3), (True, -3))] == \
         [True, True, True, True, False, False]
 
@@ -367,7 +377,7 @@ def test_a_non_dyadic_tree_is_verified_with_its_point_rule(tmp_path):
     raw = fixture("anneal_free_min_qt")["raw"]
     result = run(tmp_path, doc=document(raw))[0]
     assert result["status"] == "success", result
-    assert result["claim"]["pointRule"] == board.POINT_RULE_GENERAL and result["claim"]["qubitsProved"]
+    assert result["claim"]["pointRule"] == "general-kernel" and result["claim"]["qubitsProved"]
 
 
 # ---------------------------------------------------------------- dispatch and the archive
@@ -386,8 +396,7 @@ def test_the_archive_records_the_route_only_for_trees():
     ap.check_entry({"route": "tree"})
     with pytest.raises(ap.ArchiveRefused):
         ap.check_entry({"route": "policy"})          # the default is recorded as no key
-    with pytest.raises(ap.ArchiveRefused):
-        ap.check_entry({"route": "tree", "readout": "semiclassical"})
+    ap.check_entry({"route": "tree", "readout": "semiclassical"})     # a tree records the axes a policy does
 
 
 def test_the_starter_pack_writer_is_the_routes_writer():

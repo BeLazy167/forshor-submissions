@@ -796,11 +796,16 @@ def selection_of(document, cutoffs: Cutoffs) -> Dict[str, Any]:
     return out
 
 
-def bind_compiled_hybrid(policy, document, *, verifier_pin, lean_source, selection=None) -> Bound:
+def bind_compiled_hybrid(policy, document, *, verifier_pin, lean_source, selection=None, provider=None) -> Bound:
     """Bind one compiled hybrid export (see the module docstring for the order of the checks). Returns the `Bound` census.
 
     `selection` is the intake's binding (`intake_v2.compiled_comparator`): when given it must equal the selection
-    re-derived here from the same document (`R:hybrid-selection`); the bound census then carries its design and route."""
+    re-derived here from the same document (`R:hybrid-selection`); the bound census then carries its design and route.
+
+    `provider` (a `pp_provider` PhaseProduct) is a submission whose document is not a policy export (a tree's,
+    `tree_route.publish`): the block is checked exactly as a policy's, against the provider's reserves and peaks, and
+    the checks that read a policy export's own fields (its measured readout IR, its retained reference templates, its
+    bands as the priced policy) are the provider's to make, not this function's."""
     from intake_v2 import policy_from_document
     from .canon import policy_digest
     from . import readout_overlay
@@ -828,16 +833,19 @@ def bind_compiled_hybrid(policy, document, *, verifier_pin, lean_source, selecti
         need(block.get("provider") in PROVIDERS, "R:hybrid-provider",
              f"provider {block.get('provider')!r} is not one of {PROVIDERS} (the board prices the balanced route)")
         evidence = {}
-        if readout == "measured":
+        if provider is not None:
+            pass
+        elif readout == "measured":
             evidence["readout"] = readout_overlay.bind_compiled_readout(policy, document, verifier_pin=verifier_pin,
                                                                          lean_source=lean_source)
         else:
             need(document["schema"] == COHERENT_SCHEMA, "R:hybrid-readout", "a coherent hybrid needs a coherent export")
             _check_retained(fa, document)
         digest = policy_digest(policy.to_json())
-        need(policy_digest(policy_from_document(eng, document).to_json()) == digest, "R:hybrid-policy",
-             "the export's policy is not the priced policy")
-        lp = board_lp(policy)
+        if provider is None:
+            need(policy_digest(policy_from_document(eng, document).to_json()) == digest, "R:hybrid-policy",
+                 "the export's policy is not the priced policy")
+        lp = board_lp(policy) if provider is None else provider
         cutoffs = _cutoffs_of(block, document)
         route, design = route_of(document), design_of(document)
         step3 = step3_of(document)
@@ -953,3 +961,10 @@ def selective_kick_inventory(lp, rows) -> Dict[str, Any]:
         else:
             refused.append({"slot": r["slot"], "tag": tag, "reason": SELECTIVE_KICK_REFUSED_TAGS.get(tag, tag)})
     return {"kick": kick, "refused": refused}
+
+
+def bind_tree_hybrid(pp, document, *, lean_source: bytes = b"") -> Bound:
+    """`bind_compiled_hybrid` for a tree submission's printed document: its `hybrid` block (ForShor
+    `HRSHybrid.lowererExtension` at `PhaseProductLowerer.ofTree`) checked against the tree's own provider."""
+    from .comparator_overlay import VERIFIER_PIN
+    return bind_compiled_hybrid(pp.policy, document, verifier_pin=VERIFIER_PIN, lean_source=lean_source, provider=pp)

@@ -58,7 +58,7 @@ new epoch, which is a planned migration, not a routine edit (see [AGENTS.md](AGE
 | [docs/POLICY_CI.md](docs/POLICY_CI.md) | the policy route's CI: environments and limits, source restrictions, trusted publication, the optional summary |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | queues, job limits, receipts and how to recover a failed publication |
 | [docs/CHECKER.md](docs/CHECKER.md) | how the policy check works and how to run it by hand |
-| [docs/TREE_SUBMISSIONS.md](docs/TREE_SUBMISSIONS.md) | tree submissions (a band chosen per call): the checks, the price overlay, and what is not yet published |
+| [docs/TREE_SUBMISSIONS.md](docs/TREE_SUBMISSIONS.md) | tree submissions (a band chosen per call): the checks, the price, and how they are published and ranked |
 | [PROVENANCE.md](PROVENANCE.md) | the base this repository started from and where the pins that decide a result live |
 | [BENCHMARK.md](BENCHMARK.md), `leaderboard/` | the scoring configuration read by the pricing engine |
 | [evaluation/INTAKE_FOR_CI.md](evaluation/INTAKE_FOR_CI.md) | the intake and publish commands |

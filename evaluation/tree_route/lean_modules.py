@@ -47,12 +47,21 @@ def _resources(value, where):
     return value
 
 
+#: A printed tree document's keys: its data and price, and the design selections `TreePolicyMain.lean` appends in the keys a
+#: policy export uses (their values are checked by the converters that read them, `tree_route.publish.selections_of`).
+SELECTION_KEYS = ("submitted_readout", "submitted_full_run", "submitted_primitive", "submitted_comparator",
+                  "submitted_hybrid_approx_ct", "submitted_scaled_catalytic_route", "submitted_hybrid_step3", "hybrid")
+DOCUMENT_KEYS = {"schema", "raw", "well_formed", "nodes", "depth", "prices", *SELECTION_KEYS}
+
+
 def validate_document(document) -> dict:
     """Check the shape of a printed document and return it."""
     if not isinstance(document, dict) or document.get("schema") != DOCUMENT_SCHEMA:
         raise BadDocument("not a tree policy document")
-    if set(document) != {"schema", "raw", "well_formed", "nodes", "depth", "prices"}:
+    if not {"schema", "raw", "well_formed", "nodes", "depth", "prices"} <= set(document) <= DOCUMENT_KEYS:
         raise BadDocument("unexpected top-level fields")
+    if document.get("submitted_readout", "coherent") not in ("coherent", "semiclassical"):
+        raise BadDocument("submitted_readout: expected coherent or semiclassical")
     validate_raw(document["raw"])
     if type(document["well_formed"]) is not bool:
         raise BadDocument("well_formed: expected a boolean")

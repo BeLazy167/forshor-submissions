@@ -1610,9 +1610,10 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
     from export_v2.evidence import EvidenceStore
     from export_v2.readout_overlay import MEASURED_SCHEMA
     if isinstance(v, dict) and v.get("route") == "tree":
-        # `evaluation/tree_route/verify.py` writes a local record (`publishable: false`): ranking a tree needs the owner's
-        # decisions on the boards' Q and on the panel's tree, so the route stops before publication, by name.
-        raise Refused("format", "a tree submission's verification is a local result; tree submissions are not published yet")
+        # A tree submission is published and ranked as a band policy is, from its own record (`tree_route.publish`).
+        return publish_tree_verification(v, login=login, pull=pull, url=url, token=token, head_sha=head_sha,
+                                         run_id=run_id, archive_commit=archive_commit, archive_view=archive_view,
+                                         archive_write=archive_write, log=log)
     printed = v.get("printed")
     # Owner decision 2026-11-24: the blanket refusal here was a conservative default while readout qualification was
     # pending. It exists now, so a qualified measured document THIS RUN's trusted verifier produced is priced on the
@@ -2011,6 +2012,102 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
     return result
 
 
+def publish_tree_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, token: str,
+                               head_sha: Optional[str] = None, run_id: Optional[str] = None,
+                               archive_commit: Optional[str] = None, archive_view: Optional[Callable[[], Any]] = None,
+                               archive_write: Optional[Callable[..., Dict[str, Any]]] = None,
+                               log: Callable[[str], None] = lambda s: print(s, flush=True)) -> Dict[str, Any]:
+    """Price and publish a tree submission's verification (`tree_route.verify`), on the path a policy's takes: the same
+    handle, model and epoch checks against the live publisher, the record re-checked from nothing it claims
+    (`tree_route.publish.check_record`: the printed tree, the mirror, the board rules, the bands' policy-check evidence
+    and the PhaseProduct board's qubit proof), the archive entry with `route: tree` and the selection's axes, and one
+    `forshor.publish/v2` request whose rows rank with every other row. Raises `Refused`, `ModelMismatch`."""
+    from export_v2 import epoch, readout_overlay
+    from export_v2.canon import policy_digest, sha256_hex
+    from export_v2.evidence import EvidenceStore
+    from tree_route import publish as tree_publish
+
+    model = epoch.model_of()
+    if v.get("login") != login:
+        raise Refused("format", "the verification was made for another handle")
+    if v.get("model") is not None and v.get("model") != model:
+        raise ModelMismatch("the verification was made under another model than this checkout's")
+    source = v.get("leanSource")
+    if not isinstance(source, str) or v.get("leanSha256") != hashlib.sha256(source.encode()).hexdigest():
+        raise Refused("format", "the verification's Lean source does not match its own digest")
+    state_of = lambda: request_json(url.rstrip("/") + "/v2/state", token)   # noqa: E731
+    state = state_of()
+    policy_name(state, login)
+    if state["model"] != model:
+        raise ModelMismatch(f"live epoch {state['epoch']} was built for a different model than this checkout's; not publishing")
+    if isinstance(v.get("printed"), dict) and PRIMITIVE_KEY in v["printed"]:
+        raise Refused("format", "primitive qualification is local only; publishing is not enabled")
+    store = EvidenceStore(envelope=v.get("envelope"))
+    try:
+        checked = tree_publish.check_record(v, model=model, store=store)
+        sel = tree_publish.selections_of(v["printed"])
+    except tree_publish.TreeRefused as refusal:
+        raise Refused(refusal.stage, refusal.detail) from None
+    readout = None
+    if sel["measured"]:
+        require_readout_epoch(model)
+        readout = {"mode": "semiclassical", "pricingRule": readout_overlay.RULE, "ruleSha256": readout_overlay.rule_fingerprint(),
+                   "verifierPin": readout_overlay.VERIFIER_PIN, "irSha256": sha256_hex(v["printed"]),
+                   "policyDigest": policy_digest(checked["policy"]), "sourceSha256": hashlib.sha256(source.encode()).hexdigest()}
+    hybrid = None
+    if sel["hybrid"]:
+        from export_v2 import hybrid_census, pp_provider
+        try:
+            hybrid = hybrid_census.bind_tree_hybrid(pp_provider.TreeProvider(checked["raw"]), v["printed"],
+                                                    lean_source=source.encode())
+        except hybrid_census.HybridRefused as error:
+            raise Refused("forshor", str(error)) from error
+    head_sha = head_sha or hashlib.sha1(v["digest"].encode()).hexdigest()
+    run_id = run_id or str(int(dt.datetime.now(dt.timezone.utc).timestamp()))
+    submitted_at = _now()
+    pr_url = f"https://github.com/{REPO}/pull/{pull}"
+    evaluation_key = hashlib.sha256(f"{head_sha}:{run_id}:{pull}".encode()).hexdigest()
+    metadata = {"headSha": head_sha, "pullRequestUrl": pr_url, "githubLogin": login, "runId": run_id,
+                "submittedAt": submitted_at, "evaluationKey": evaluation_key}
+    archive = archive_commit or (archive_view()[1] if archive_view else _published_archive_commit(url, token))
+    accepted_now = archive_view or (lambda: (sorted(set(state_of().get("submissionIds", [])) | {head_sha}), archive))
+
+    def price() -> Dict[str, Any]:
+        return tree_publish.build_tree_request(v, checked, model=model, head_sha=head_sha, pull_number=pull,
+                                               github_login=login, run_id=run_id, submitted_at=submitted_at,
+                                               evaluated_at=submitted_at, archive_commit=archive, accepted_ids=[head_sha],
+                                               number=0, evaluation_key=evaluation_key, base_generation="",
+                                               readout=readout, hybrid=hybrid, log=log)
+
+    sent: Dict[str, Any] = {}
+
+    def send(payload: Dict[str, Any]) -> Dict[str, Any]:
+        sent["payload"] = payload
+        return request_json(url.rstrip("/") + "/v2/publish", token, payload)
+
+    archived = None
+    if archive_write is not None:
+        template = price()
+        price = lambda: template                                # noqa: E731
+        comparator = None
+        if hybrid is not None:
+            comparator = json.loads(json.dumps(hybrid.evidence["selection"]))
+        archived = archive_write(v, readout="semiclassical" if sel["measured"] else "coherent", primitive=None,
+                                 design=sel["design"], route="tree",
+                                 **({"comparator": comparator} if comparator is not None else {}))
+        log(f"archived {archived['path']} on submission-results ({archived['commit'][:12]})" if archived["added"]
+            else f"already archived: {archived['path']}")
+    result = publish_v2_with_recovery(metadata, model, state_of, price, accepted_now, send)
+    if archived is not None:
+        result["archive"] = archived
+    result["policy"] = {"digest": v["digest"], "headSha": head_sha, "login": login, "pull": pull, "mode": checked["policy"]["mode"],
+                        "route": "tree", "stoMirror": True, "forshorPolicy": False}
+    priced = (sent.get("payload") or {}).get("priced") or []
+    result.update({"schema": PUBLICATION_SCHEMA, "kind": "policy", "name": (priced[0]["row"]["name"] if priced else None),
+                   "boards": sorted({p["board"] for p in priced})})
+    return result
+
+
 def run_intake(policy_doc: Any, *, lean_policy: Optional[str] = None, login: str, pull: int, url: str, token: str, tree: Path, workdir: Path,
                head_sha: Optional[str] = None, run_id: Optional[str] = None, forshor_tree: Optional[Path] = None,
                stage_timeout: Optional[int] = None, mirror_timeout: int = 7200, archive_commit: Optional[str] = None,
@@ -2131,7 +2228,7 @@ def _run_args(a, ap, verification_path):
     archive_write = None
     if a.archive and a.publish_from is not None:
         def archive_write(v, *, readout="coherent", primitive=None, design=None, comparator=None, synthesis=None,
-                          full_primitive=None, aqft=None):
+                          full_primitive=None, aqft=None, route=None):
             # The result kind is the CALLER's: `publish_verification` is the only thing that has checked the compiled
             # document, so it says which result is being archived and this closure only carries it through. The
             # defaults are `archive_policy`'s own (`KIND_DEFAULT`), so a caller that names no axis still writes the
@@ -2150,7 +2247,8 @@ def _run_args(a, ap, verification_path):
                                       **({"comparator": comparator} if comparator is not None else {}),
                                       **({"synthesis": synthesis} if synthesis is not None else {}),
                                       **({"full_primitive": full_primitive} if full_primitive is not None else {}),
-                                      **({"aqft": aqft} if aqft is not None else {}))
+                                      **({"aqft": aqft} if aqft is not None else {}),
+                                      **({"route": route} if route is not None else {}))
     try:
         if a.publish_from is not None:
             # The trusted workflow supplies the origin; the receipt never does. `trusted_origin` reads GH_TOKEN only

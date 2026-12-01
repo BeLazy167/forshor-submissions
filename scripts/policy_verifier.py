@@ -163,8 +163,9 @@ def summary(result: Dict[str, Any]) -> str:
         lines += ["**Stopped: time limit reached.** This is not a verdict on your policy.", ""]
     pol = result.get("policy")
     if pol and pol.get("tree"):
-        lines += [f"Tree submission `{pol['digest'][:12]}`: {pol['bands']} band(s). ForShor: kernel-checked; Python mirror: agrees. "
-                  "This is a local result: tree submissions are not published yet.", ""]
+        lines += [f"Tree submission `{pol['digest'][:12]}`: {pol['bands']} band(s). ForShor: kernel-checked; Python mirror: agrees; "
+                  + ("STO mirror: accepted (the bands). Published and ranked like a band policy." if pol.get("publishable")
+                     else "no policy check of the bands (local result, not publishable)."), ""]
     elif pol:
         mirror = ("ForShor's kernel (non-dyadic points: board_check, board_ladder): accepted"
                   if pol.get("pointRule") == "general-kernel" else "STO mirror: accepted")
@@ -177,14 +178,16 @@ def summary(result: Dict[str, Any]) -> str:
 
 def _run_tree(repo: Path, out_dir: Path, env: Dict[str, str], checks: List[Dict[str, str]], lock_fd: int) -> Optional[Dict[str, Any]]:
     """The tree route: `evaluation/tree_route/verify.py` on the submitted file, in the ForShor checkout FORSHOR_TREE (which must carry the tree route's
-    lake targets). Appends its check and returns the policy summary on success. Its record is local: the tree route has no publication path yet."""
+    lake targets), with the policy check of its bands on STO_TREE. Appends its check and returns the policy summary on success; the record is
+    published by `intake_v2 --publish-from` like a band policy's."""
     forshor = env.get("FORSHOR_TREE")
     if not forshor or not Path(forshor).is_dir():
         checks.append(check("trees", False, "FORSHOR_TREE must name a built ForShor checkout (the trusted environment is not prepared)"))
         return None
     result_path, receipt_path = out_dir / "intake-result.json", out_dir / "verification.json"
     cmd = [env.get("ENGINE_PYTHON") or sys.executable, "-m", "tree_route.verify", "--lean-policy", str(repo / SUBMISSION), "--forshor-tree", forshor,
-           "--workdir", str(out_dir / "work"), "--verification-out", str(receipt_path), "--out", str(result_path)]
+           "--workdir", str(out_dir / "work"), "--verification-out", str(receipt_path), "--out", str(result_path),
+           "--sto-tree", env.get("STO_TREE") or str(repo)]
     if env.get("POLICY_STAGE_TIMEOUT"):
         cmd += ["--timeout", env["POLICY_STAGE_TIMEOUT"]]
     try:
@@ -198,7 +201,8 @@ def _run_tree(repo: Path, out_dir: Path, env: Dict[str, str], checks: List[Dict[
         q = f"Q {claim.get('qubits')} ({'kernel-checked live peak' if claim.get('qubitsProved') else 'evaluated'})"
         checks.append(check("tree", True, f"ForShor's tree check, the audit binding, the Python mirror and the board rules: accepted; {q}"))
         record = json.loads(receipt_path.read_text())
-        return {"digest": record["digest"], "mode": "PhaseProduct tree", "bands": len(record["printed"]["raw"]["bands"]), "tree": True}
+        return {"digest": record["digest"], "mode": "PhaseProduct tree", "bands": len(record["printed"]["raw"]["bands"]), "tree": True,
+                "publishable": bool(record.get("publishable"))}
     checks.append(check(str(got.get("stage") or "verification"), False,
                         ("" if got.get("refused") else "the verification could not complete (not a verdict on the policy): ") + str(got.get("detail") or "")[:900]))
     return None

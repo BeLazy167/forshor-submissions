@@ -582,7 +582,7 @@ GitHub (`gh auth login`) first:
 
 A policy that is accepted appears on the boards under your GitHub handle as `<handle>_sub<N>`, N counting your own submissions from 1; the handle `forshor` is reserved. The boards start with the starting policies, built from the tables in the “Parallel sequences” appendix of Kahanamoku-Meyer and Yao (2024) (named `forshor_sub<N>`), ranked with yours by Q × T, and mark each row "policy check" if the policy has been checked in Lean.
 
-## 7. Tree submissions (checked locally, not yet ranked)
+## 7. Tree submissions
 
 A **tree** submission keeps a policy's bands, each with its own table and proofs, and adds a tree that chooses a band
 **per call** of the recursion rather than per width. It is one `Policy.lean` that declares
@@ -606,10 +606,12 @@ def tree : ShorLoweringTree :=
 - The source rules are those of section 2 plus a stricter shape: the imports are at most `Framework.ToomCookTable`,
   `Framework.Policy` (required) and `Submission.Decide`; one `namespace TreePolicySubmission`, opened right after the
   imports and closed at the end of the file; one `def policy : ShorTreeSubmission`; no `_root_`, `private`, `local`,
-  `scoped`, `mutual`, attributes, or `submitted…` selector (a tree has no readout, primitive, full-run design or comparator option).
-- The boards' rules apply as to a policy: `widthRule := .exact`, the one-qubit negation, at most 256 bands, and only the
-  points 0, ∞ and ± powers of two or their reciprocals. A tree whose tables use another point (3, 1/3, …) is refused at
-  the board stage with the point named, even though Lean accepts it.
+  `scoped`, `mutual` or attributes.
+- A tree takes every design selector a policy takes (`submittedDesign`, `submittedFullRunDesign`, `submittedComparator`,
+  …), declared inside `namespace TreePolicySubmission` in the same forms as section 2 and held to the same rules.
+- The boards' rules apply as to a policy: `widthRule := .exact`, the one-qubit negation, at most 256 bands, and every
+  table through the boards' point gate (dyadic points take the STO path; other points such as 3 or 1/3 are admitted by
+  ForShor's kernel check).
 
 What is proved for every tree (ForShor): the lowered circuit is the signed phase product for every width
 (`Shor.Tree.lowerSignedPhaseProduct_correct`), the reference order-finding program lowered through the tree meets the
@@ -618,5 +620,6 @@ the phase product (`TreePolicyQubits.qubits`, generated per submission from `Sho
 count is priced, not proved, on the same engine primitives as a policy's.
 
 `./forshor check` runs the tree route's checks on such a file (source, kernel, the printed document and its kernel
-binding, an independent Python check, the board rules, the price and the qubit proof). **Tree submissions are not
-published yet**: a passing check is a local result, and the publish step refuses a tree's verification by name.
+binding, an independent Python check, the board rules, the policy check of the bands, the price and the qubit proof).
+An accepted tree is published and ranked like a policy, on both boards, by Q × T. On the PhaseProduct board its Q is the
+kernel-checked live peak; on the full board its Q is evaluated, not proved, and labelled so.
