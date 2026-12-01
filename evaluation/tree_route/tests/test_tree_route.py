@@ -266,16 +266,16 @@ def test_board_rules():
         board.check(starter.EXAMPLES["mixed"](), "ptp")
 
 
-def test_non_dyadic_points_are_refused_by_name_not_widened():
-    """The boards admit 0, infinity and signed powers of two or their reciprocals (`TableGeneration/Spec.lean`,
-    `validPoint?`). Fails if the tree route starts admitting -3, 1/3, 3 or 5."""
+def test_non_dyadic_points_pass_the_point_gate_and_are_recorded():
+    """The boards' point gate admits a table on any point ForShor's kernel check admits; each band records its
+    `pointRule`. Fails if the tree route refuses -3, 1/3, 3 or 5 again, or stops recording which bands left the STO path."""
     raw = fixture("anneal_free_min_qt")["raw"]
     bad = board.non_dyadic_points(raw)
     assert bad and all(any(f"= {p}" in item for p in ("-3", "1/3", "-1/3", "3", "5")) for item in bad)
-    with pytest.raises(board.BoardRefused) as caught:
-        board.check(raw, "pp")
-    assert caught.value.rule == "points" and "validPoint?" in str(caught.value)
-    assert "band 3, point 3 = -3" in str(caught.value)           # the participant is told which point
+    rules = board.check(raw, "pp")
+    general = {int(item.split(",")[0].split()[1]) for item in bad}
+    assert {r["band"] for r in rules if r["pointRule"] == board.POINT_RULE_GENERAL} == general
+    assert all(r["pointRule"] == board.POINT_RULE_DYADIC for r in board.check(fixture("narrow_live_min_t")["raw"], "pp"))
     assert [mirror.dyadic([r, v]) for r, v in ((False, 0), (True, 0), (False, -8), (True, 4), (False, 3), (True, -3))] == \
         [True, True, True, True, False, False]
 
@@ -363,11 +363,11 @@ def test_a_printed_document_the_mirror_disagrees_with_is_unverified(tmp_path):
     assert (result["status"], result["phase"]) == ("unverified", "mirror")
 
 
-def test_a_non_dyadic_tree_is_refused_at_the_board_stage(tmp_path):
+def test_a_non_dyadic_tree_is_verified_with_its_point_rule(tmp_path):
     raw = fixture("anneal_free_min_qt")["raw"]
     result = run(tmp_path, doc=document(raw))[0]
-    assert (result["status"], result["phase"]) == ("refused", "board")
-    assert "validPoint?" in result["detail"]
+    assert result["status"] == "success", result
+    assert result["claim"]["pointRule"] == board.POINT_RULE_GENERAL and result["claim"]["qubitsProved"]
 
 
 # ---------------------------------------------------------------- dispatch and the archive

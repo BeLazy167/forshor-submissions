@@ -6,10 +6,11 @@ ranked on, the same ones the policy route applies:
   * the exact width rule and the one-qubit negation (`widthRule := .exact`, `negation := .oneQubit`), the options the
     boards price;
   * at most `MAX_POLICY_BANDS` bands, the publisher's limit;
-  * every point is one the boards admit: 0, infinity, or a signed power of two or its reciprocal
-    (`TableGeneration/Spec.lean`, `validPoint?`). ForShor's own `Point` admits more (3, 1/3, ...), so a tree with such a
-    point can be kernel-checked and priced, but it is REFUSED here, with the point named. This route does not widen the
-    boards' point set.
+  * every band's table passes the boards' one point gate (`point_gate`), the gate a policy's tables pass: a table on
+    dyadic points (0, infinity, signed powers of two and their reciprocals) takes the STO path, and a table with any
+    other point (3, 1/3, ...) is admitted by ForShor's kernel check, which every tree already passes, and the mirror
+    of STO's contract without its point clause, and costed by the same op census at exact widths. Each band records
+    the gate's `pointRule`.
 
 Nothing here constrains the tree's shape: siblings may name bands of any arity.
 """
@@ -22,8 +23,8 @@ from .mirror import dyadic
 MAX_POLICY_BANDS = 256          # evaluation/intake_v2.py: shared with the publisher's validators
 #: The boards a tree is ranked on, and the width it is priced at.
 BOARDS = {"pp": {"kind": "pp", "n": 2048}, "full": {"kind": "full", "n": 2048}}
-POINT_RULE = ("the boards admit only the points 0, infinity and signed powers of two or their reciprocals "
-              "(TableGeneration/Spec.lean, validPoint?)")
+#: The `pointRule` of a band whose points are all dyadic, and of one that has another point.
+POINT_RULE_DYADIC, POINT_RULE_GENERAL = "dyadic", "non-dyadic"
 
 
 class BoardRefused(ValueError):
@@ -57,7 +58,11 @@ def check(raw: dict, board: str) -> None:
         raise BoardRefused("format", f"a policy may contain at most {MAX_POLICY_BANDS} bands; found {len(raw['bands'])}")
     if not raw["bands"]:
         raise BoardRefused("format", "a tree needs at least one band")
-    bad = non_dyadic_points(raw)
-    if bad:
-        raise BoardRefused("points", f"{'; '.join(bad[:6])}{' (and more)' if len(bad) > 6 else ''}: {POINT_RULE}. "
-                                     "The tree is otherwise admissible; replace these points to be ranked")
+    return point_gate(raw)
+
+
+def point_gate(raw: dict) -> List[dict]:
+    """The boards' point gate, per band: `[{"band": i, "pointRule": ...}]`. This is the one place the tree route asks it,
+    so composing the shared gate of the policy route is this function's body."""
+    return [{"band": i, "pointRule": POINT_RULE_DYADIC if all(dyadic(p) for p in band["points"]) else POINT_RULE_GENERAL}
+            for i, band in enumerate(raw["bands"])]

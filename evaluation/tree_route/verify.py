@@ -14,7 +14,7 @@ Stages, in order; the first failure ends the run:
   document  `lake exe forshor_tree_policy_submission <n>` prints the submission as data, with its Lean-model price at n
   audit     a generated `TreePolicyAudit.lean`: the kernel proves the printed data is the submitted object
   mirror    `mirror.check_raw` re-derives C1-C4, sortedness and well-formedness from the print in Python; it must agree
-  board     `board.check`: exact widths, one-qubit negation, the band limit, and the boards' point set
+  board     `board.check`: exact widths, one-qubit negation, the band limit, and the boards' point gate per band
   price     `export_v2.tree_overlay`: the board's price on the frozen engine's primitives (evaluated, not proved)
   qubits    on the PhaseProduct board, a generated `TreePolicyQubits.lean`: the kernel proves the ranked Q = 2n + e
   axioms    every audited declaration of the generated modules uses only the allowed axioms
@@ -270,9 +270,10 @@ def verify(source_bytes: bytes, *, forshor_tree: Optional[Path], workdir: Path, 
         record["shape"] = shape.summary_raw(raw)
 
         try:
-            boards.check(raw, board)
+            point_rules = boards.check(raw, board)
         except boards.BoardRefused as refusal:
             raise Stop("refused", "board", str(refusal)) from None
+        record["pointRules"] = point_rules
 
         if pricer is None:
             from export_v2 import tree_overlay
@@ -314,6 +315,8 @@ def verify(source_bytes: bytes, *, forshor_tree: Optional[Path], workdir: Path, 
                  "leaves": priced["leaf_calls"], "tWithoutRotations": priced["t_without_rotations"],
                  "rotations": priced["rotations"], "tree": stats, "shape": record["shape"],
                  "bands": [[b["threshold"], b["k"]] for b in raw["bands"]],
+                 "pointRule": (boards.POINT_RULE_GENERAL if any(r["pointRule"] != boards.POINT_RULE_DYADIC
+                                                                for r in point_rules) else boards.POINT_RULE_DYADIC),
                  "leanModel": {"resources": lean_price["resources"], "qubits": lean_price["qubits"],
                                "leaves": lean_price["leaves"]},
                  "assurance": "kernel-checked: C1-C4 per band, the thresholds, a well-formed tree, the correctness and "
