@@ -557,6 +557,26 @@ class AdmittedDesign(unittest.TestCase):
         self.assertIs(policy_source.declared_full_run(source(MEASURED, FULL, imports=FULL_IMPORT)), False)
         self.assertIs(policy_source.declared_full_run(source(MEASURED)), False)
 
+    def test_a_catalytic_phase_product_step_is_admitted_and_every_other_step_route_refused(self):
+        # Production change that would fail this: keeping the gate closed to the catalytic step the verifier serializes,
+        # or admitting a step by its field name whatever route it selects.
+        import policy_source
+        ceiling = '⟨1, 3, by decide, by decide, by decide⟩'
+        for value in (f'{{ step2 := some (.catalytic {ceiling}) }}',
+                      f'{{ data := some ⟨.catalytic, .exact⟩, step4 := some (Shor.PhaseBackend.catalytic {ceiling}) }}',
+                      f'{{ step1 := some (.catalytic {ceiling}), step5 := some .rossSelinger }}'):
+            with self.subTest(value=value):
+                text = source(MEASURED, f'def submittedFullRunDesign : Shor.FullRunDesign :=\n  {value}', imports=FULL_IMPORT)
+                validate(text)
+                self.assertIs(policy_source.declared_full_run(text), True)
+        for value in ('{ step2 := some .fallback }', '{ step4 := some .selectiveKick }', '{ step2 := s }',
+                      f'{{ step2 := (some (.catalytic {ceiling})) }}', '{ step5 := none }'):
+            with self.subTest(value=value):
+                reason = self.reason(source(MEASURED, f'def submittedFullRunDesign : Shor.FullRunDesign :=\n  {value}',
+                                            imports=FULL_IMPORT))
+                self.assertIn(self.FULL_REFUSAL, reason)
+                self.assertIn('names a phase-product step backend', reason)
+
     def test_without_the_readout_declaration_it_is_refused_and_named_as_the_design_it_is(self):
         # Production change that would fail this: admitting a design alone, or reading only the
         # declaration's first line and telling a multi-line design that it "selects the default full run".

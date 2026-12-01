@@ -11,7 +11,7 @@ import policy_source as ps
 import source_gate_surface as sgs
 
 
-CORPUS_SIZE = 793      # 2 boards x 9 headers x 44 bodies, + 1 edge source. Read off the axes, not chosen.
+CORPUS_SIZE = 829      # 2 boards x 9 headers x 46 bodies, + 1 edge source. Read off the axes, not chosen.
 
 
 class Corpus(unittest.TestCase):
@@ -70,8 +70,9 @@ class Coverage(unittest.TestCase):
         observed = sgs.observations()
         differing = [n for n, r in observed.items() if r['validate'] != r['validate_qfr']]
         self.assertTrue(differing, 'validate_qfr must observe a branch the plain row does not')
-        # 345 of 739 before the three admitted-design bodies were added; 390 of 793 with them.
-        self.assertEqual(len(differing), 390, 'the two rows differ on a known 390 of 793 sources')
+        # 345 of 739 before the three admitted-design bodies were added; 390 of 793 with them; 417 of 829 with the two
+        # phase-product step bodies.
+        self.assertEqual(len(differing), 417, 'the two rows differ on a known 417 of 829 sources')
 
     def test_selector_cause_is_actually_called_for_every_selector(self):
         # The second half of the defect: a documented row that was never invoked.
@@ -165,10 +166,11 @@ class QualifyFullRun(unittest.TestCase):
     def test_the_audit_partitions_the_whole_corpus(self):
         self.assertEqual(sum(len(v) for v in self.report.values()), CORPUS_SIZE)
         # Three full-run bodies were added (an admitted design beside the readout, the same design alone, and a
-        # topology beside the readout): 261/84/394 over 739 sources became 286/104/403 over 793.
-        self.assertEqual(len(self.report['accepts_more']), 286)
-        self.assertEqual(len(self.report['cause_changed']), 104)
-        self.assertEqual(len(self.report['identical']), 403)
+        # topology beside the readout): 261/84/394 over 739 sources became 286/104/403 over 793. The two phase-product
+        # step bodies (a catalytic step beside the readout, a step naming another route) made it 301/116/412 over 829.
+        self.assertEqual(len(self.report['accepts_more']), 301)
+        self.assertEqual(len(self.report['cause_changed']), 116)
+        self.assertEqual(len(self.report['identical']), 412)
 
     def test_the_cause_differs_only_where_a_header_refusal_pre_empts_the_selector_refusal(self):
         # Both paths REFUSE; only the stated cause differs. It is participant-facing text, so it is pinned rather

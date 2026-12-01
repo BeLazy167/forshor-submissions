@@ -438,7 +438,8 @@ def measured_doc(path: Path, doc: Dict[str, Any], delta: Optional[float], source
             "design": design, "epoch": epoch_of(model), "verifier_pin": evidence["verifierPin"],
             "rules": {"readout": evidence["ruleSha256"],
                       "readoutQft": composed["ruleSha256"] if composed else None,
-                      "componentRules": composed["componentRules"] if composed else None},
+                      "componentRules": composed["componentRules"] if composed else None,
+                      **({"phase": composed["phaseSteps"]["ruleSha256"]} if composed and "phaseSteps" in composed else {})},
             "rows": rows, "trust": MEASURED_TRUST}
 
 
@@ -484,7 +485,8 @@ def _f(x) -> str:
 def _design_str(design: Optional[Dict[str, Any]]) -> str:
     if not design:
         return "no QFT design (every QFT exact, Ross-Selinger)"
-    return "; ".join(f"{family} {v['backend']} {v['target']}" + (f" {v['max_error']}" if v.get("max_error") else "")
+    return "; ".join(f"{family} {v['backend']}" + (f" {v['target']}" if "target" in v else "")
+                     + (f" {v['max_error']}" if v.get("max_error") else "")
                      for family, v in sorted(design.items()) if v)
 
 
@@ -520,9 +522,15 @@ def show_measured(r: Dict[str, Any]) -> None:
                    "bandedMerged": lambda: f", band k = {f['kMax']} (needs a catalyst of {f['b']} qubits), "
                                            f"error bound {f['errorBound']:.3g}"}
             print(f"{'':29}{family:<8} width {f['width']}: {f['backend']}, {what}{how.get(f['construction'], str)()}")
+        for step, ps in (rq.get("phaseSteps") or {}).get("steps", {}).items():
+            print(f"{'':29}{step:<8} catalytic phase products, allowance {ps['maxError']}: W = {ps['W']}, G = {ps['G']}, "
+                  f"{_f(ps['ands'])} ANDs for {_f(ps['leaves'])} leaves, error bound {ps['errorBound']:.3g}")
+            print(f"{'':38}{_f(ps['sitesRemoved'])} rotations removed, shell {ps['shellDeltaT']:+,} T, "
+                  f"{ps['leafQubits']} live qubits at a leaf")
         budget = rq.get("budget")
         if budget:
-            print(f"{'':29}error budget: pool {budget['pool']} = allowances {budget['allowances']} + catalyst "
+            phase = f" (phase-product steps {budget['phaseAllowances']})" if budget.get("phaseAllowances") else ""
+            print(f"{'':29}error budget: pool {budget['pool']} = allowances {budget['allowances']}{phase} + catalyst "
                   f"preparation {budget['prepBudget']} + synthesis {budget['synthesisBudget']}")
         cat = rq.get("catalyst")
         if cat:
@@ -535,6 +543,8 @@ def show_measured(r: Dict[str, Any]) -> None:
     if rules["readoutQft"]:
         print(f"    readout + QFT design    {rules['readoutQft']}")
         print(f"    QFT design (component)  {rules['componentRules']['qft']}")
+        if rules.get("phase"):
+            print(f"    phase-product steps     {rules['phase']}")
     print("\n" + r["trust"])
 
 

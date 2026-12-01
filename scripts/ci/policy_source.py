@@ -270,25 +270,28 @@ def declared_readout(source):
 #: verifier will serialize is admitted, bound to the source, and ONLY beside the semiclassical readout declaration -- the
 #: verifier itself emits a design only on the measured route (`--readout submitted`).
 _DESIGN_DECL = re.compile(rf"def[ \t]+submittedFullRunDesign[ \t]*:[ \t]*{_SHOR}FullRunDesign[ \t]*(?::=|where)(?![\w'])")
-#: Field and constructor names of the full-run record OUTSIDE the QFT backend axis, and the qualified profiles, each
-#: of which selects a multiplier topology, a rotation backend or a phase-product step. The topology gate and the
-#: rotation/phase-step refusals are unchanged, so a source naming one is refused BY NAME here, before anything is
-#: built, exactly as every non-default declaration was before. `exponent` is refused too: under the semiclassical
-#: readout the exponent QFT is replaced by measured feed-forward phases, so there is no exponent QFT to choose
+#: Field and constructor names of the full-run record OUTSIDE what the verifier serializes, and the qualified profiles,
+#: each of which selects a multiplier topology, a rotation backend or a phase-product step route other than catalytic.
+#: A source naming one is refused BY NAME here, before anything is built. A phase-product step is admitted only as
+#: `stepN := some (.catalytic ⟨..⟩)` (or the explicit default `some .rossSelinger`); Lean then type-checks it and
+#: serializes it under `phase_product`. `exponent` is refused too: under the semiclassical readout the exponent QFT is
+#: replaced by measured feed-forward phases, so there is no exponent QFT to choose
 #: (`evaluation/export_v2/readout_qft_overlay.py`).
+_STEP_ADMITTED = r"some[ \t]*(?:\([ \t]*(?:(?:Shor\.)?PhaseBackend)?\.catalytic(?![\w'])|(?:(?:Shor\.)?PhaseBackend)?\.rossSelinger(?![\w']))"
 _REFUSED_AXES = (
     ('multiplier|quotientStream|splitCompare', 'a multiplier topology'),
     ('quotient\\w*|split\\w*', 'a profile'),
     ('dataRotations|workRotations|scratchRotations|exponentRotations', 'a per-family rotation backend'),
-    ('step1|step2|step4|step5', 'a phase-product step backend'),
+    (rf"(?:step1|step2|step4|step5)(?![ \t]*:=[ \t]*{_STEP_ADMITTED})", 'a phase-product step backend'),
     ('fallback|selectiveKick', 'a rotation or phase-step backend'),
     ('exponent', 'the `exponent` QFT family (the semiclassical readout replaces that QFT by measured phases)'),
 )
 
 
-#: The fields of `Shor.FullRunDesign` a full-run design may set: the three QFT families the reference topology has. Every other
-#: field (`multiplier`, the `*Rotations`, `step*`, `exponent`) is outside the axis the verifier serializes.
-_DESIGN_FIELDS = ('data', 'work', 'scratch')
+#: The fields of `Shor.FullRunDesign` a full-run design may set: the three QFT families the reference topology has and
+#: the four phase-product steps (each admitted above only as catalytic or the explicit default). Every other field
+#: (`multiplier`, the `*Rotations`, `exponent`) is outside what the verifier serializes.
+_DESIGN_FIELDS = ('data', 'work', 'scratch', 'step1', 'step2', 'step4', 'step5')
 _OPEN = {'(': ')', '[': ']', '{': '}', '⟨': '⟩'}
 _CLOSE = frozenset(_OPEN.values())
 
@@ -366,8 +369,8 @@ def check_full_run_selector(text):
         if (hit := re.search(rf"(?<![\w'])(?:{pattern})(?![\w'])", value)):
             raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, this declaration selects the non-default full-run '
                              f'design `{value}`, which names {what} (`{hit[0]}`); a full-run design chooses only the '
-                             'data, work and scratch QFT families (Ross-Selinger or catalytic, exact or approximate) on '
-                             'the reference topology')
+                             'data, work and scratch QFT families (Ross-Selinger or catalytic, exact or approximate) and '
+                             'catalytic phase-product steps on the reference topology')
     if not _measured_readout_declared(text):
         raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, {cause}')
     first, end = _declaration_span(lines, index)
