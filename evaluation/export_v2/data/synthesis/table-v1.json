@@ -1,0 +1,2864 @@
+{
+ "builder_sha256": "87755a9c4948da2ad0105c5dd840120c9a1851dc30946bc073a72093de021055",
+ "cap": 40000,
+ "conf": 0.95,
+ "eps_metric": "unnormalized diamond distance per site; a run's eps_dia = delta / R",
+ "modulus": "2^521-1",
+ "monotonicity_breaches": [],
+ "points": [
+  {
+   "bits": 12.0,
+   "eps": "1/4096",
+   "methods": {
+    "direct": {
+     "clt": 0.041609910856094834,
+     "conf": 0.95,
+     "eb": 0.0998185801025654,
+     "law_max": null,
+     "max": 47.0,
+     "mean": 37.74492307692308,
+     "min": 0.0,
+     "n": 13000,
+     "range": 47.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.4205851828353135,
+     "search_incomplete": 0,
+     "seconds_mean": 0.022877241849764793,
+     "upper": 37.844741657025644
+    }
+   }
+  },
+  {
+   "bits": 12.25,
+   "eps": "1/4871",
+   "methods": {
+    "direct": {
+     "clt": 0.04076397266876878,
+     "conf": 0.95,
+     "eb": 0.09868639534024054,
+     "law_max": null,
+     "max": 49.0,
+     "mean": 38.508074074074074,
+     "min": 0.0,
+     "n": 13500,
+     "range": 49.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.4165472710221025,
+     "search_incomplete": 0,
+     "seconds_mean": 0.021741666628855523,
+     "upper": 38.60676046941431
+    }
+   }
+  },
+  {
+   "bits": 12.5,
+   "eps": "1/5793",
+   "methods": {
+    "direct": {
+     "clt": 0.039877884632202314,
+     "conf": 0.95,
+     "eb": 0.0987756089946158,
+     "law_max": null,
+     "max": 49.0,
+     "mean": 39.303769230769234,
+     "min": 0.0,
+     "n": 13000,
+     "range": 49.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.319827528527041,
+     "search_incomplete": 0,
+     "seconds_mean": 0.021939243545319745,
+     "upper": 39.40254483976385
+    }
+   }
+  },
+  {
+   "bits": 12.75,
+   "eps": "1/6889",
+   "methods": {
+    "direct": {
+     "clt": 0.03890400384848685,
+     "conf": 0.95,
+     "eb": 0.09887777355081234,
+     "law_max": null,
+     "max": 51.0,
+     "mean": 40.097153846153844,
+     "min": 0.0,
+     "n": 13000,
+     "range": 51.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.263173684613208,
+     "search_incomplete": 0,
+     "seconds_mean": 0.022229935592361437,
+     "upper": 40.196031619704655
+    }
+   }
+  },
+  {
+   "bits": 13.0,
+   "eps": "1/8192",
+   "methods": {
+    "direct": {
+     "clt": 0.038503205100954424,
+     "conf": 0.95,
+     "eb": 0.0998771375055027,
+     "law_max": null,
+     "max": 51.0,
+     "mean": 40.87776,
+     "min": 0.0,
+     "n": 12500,
+     "range": 51.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1963613779759044,
+     "search_incomplete": 0,
+     "seconds_mean": 0.023899315321203648,
+     "upper": 40.9776371375055
+    }
+   }
+  },
+  {
+   "bits": 13.25,
+   "eps": "1/9742",
+   "methods": {
+    "direct": {
+     "clt": 0.038435305964515436,
+     "conf": 0.95,
+     "eb": 0.09977457971305215,
+     "law_max": null,
+     "max": 51.0,
+     "mean": 41.62272,
+     "min": 0.0,
+     "n": 12500,
+     "range": 51.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1924881668891523,
+     "search_incomplete": 0,
+     "seconds_mean": 0.02464821565128459,
+     "upper": 41.72249457971305
+    }
+   }
+  },
+  {
+   "bits": 13.5,
+   "eps": "1/11585",
+   "methods": {
+    "direct": {
+     "clt": 0.03773186412032409,
+     "conf": 0.95,
+     "eb": 0.09868047922222087,
+     "law_max": null,
+     "max": 53.0,
+     "mean": 42.35715384615385,
+     "min": 31.0,
+     "n": 13000,
+     "range": 53.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1949864667165904,
+     "search_incomplete": 0,
+     "seconds_mean": 0.02411026484200927,
+     "upper": 42.45583432537607
+    }
+   }
+  },
+  {
+   "bits": 13.75,
+   "eps": "1/13777",
+   "methods": {
+    "direct": {
+     "clt": 0.03799180331639589,
+     "conf": 0.95,
+     "eb": 0.09907310262685651,
+     "law_max": null,
+     "max": 53.0,
+     "mean": 43.11876923076923,
+     "min": 32.0,
+     "n": 13000,
+     "range": 53.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.2101079835260253,
+     "search_incomplete": 0,
+     "seconds_mean": 0.024317990135334533,
+     "upper": 43.217842333396085
+    }
+   }
+  },
+  {
+   "bits": 14.0,
+   "eps": "1/16384",
+   "methods": {
+    "direct": {
+     "clt": 0.0380053819815342,
+     "conf": 0.95,
+     "eb": 0.09909361242998575,
+     "law_max": null,
+     "max": 53.0,
+     "mean": 43.868153846153845,
+     "min": 32.0,
+     "n": 13000,
+     "range": 53.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.210897899076437,
+     "search_incomplete": 0,
+     "seconds_mean": 0.02530582258485167,
+     "upper": 43.967247458583834
+    }
+   }
+  },
+  {
+   "bits": 14.25,
+   "eps": "1/19484",
+   "methods": {
+    "direct": {
+     "clt": 0.037226474118439046,
+     "conf": 0.95,
+     "eb": 0.09940275193790313,
+     "law_max": null,
+     "max": 57.0,
+     "mean": 44.67362962962963,
+     "min": 33.0,
+     "n": 13500,
+     "range": 57.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.2068392394348524,
+     "search_incomplete": 0,
+     "seconds_mean": 0.02623520424245547,
+     "upper": 44.77303238156753
+    }
+   }
+  },
+  {
+   "bits": 14.5,
+   "eps": "1/23170",
+   "methods": {
+    "direct": {
+     "clt": 0.037619055941127064,
+     "conf": 0.95,
+     "eb": 0.09845367595257942,
+     "law_max": null,
+     "max": 57.0,
+     "mean": 45.43521428571429,
+     "min": 1.0,
+     "n": 14000,
+     "range": 57.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.2710349584798415,
+     "search_incomplete": 0,
+     "seconds_mean": 0.026117523603833303,
+     "upper": 45.533667961666865
+    }
+   }
+  },
+  {
+   "bits": 14.75,
+   "eps": "1/27554",
+   "methods": {
+    "direct": {
+     "clt": 0.03793402692011216,
+     "conf": 0.95,
+     "eb": 0.09892942174236169,
+     "law_max": null,
+     "max": 57.0,
+     "mean": 46.230785714285716,
+     "min": 1.0,
+     "n": 14000,
+     "range": 57.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.290049526663084,
+     "search_incomplete": 0,
+     "seconds_mean": 0.026614064953115888,
+     "upper": 46.32971513602808
+    }
+   }
+  },
+  {
+   "bits": 15.0,
+   "eps": "1/32768",
+   "methods": {
+    "direct": {
+     "clt": 0.03724925996848497,
+     "conf": 0.95,
+     "eb": 0.09786983177351403,
+     "law_max": null,
+     "max": 59.0,
+     "mean": 47.019379310344824,
+     "min": 1.0,
+     "n": 14500,
+     "range": 59.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.2885139239218866,
+     "search_incomplete": 0,
+     "seconds_mean": 0.026886848719015092,
+     "upper": 47.11724914211834
+    }
+   }
+  },
+  {
+   "bits": 15.25,
+   "eps": "1/38968",
+   "methods": {
+    "direct": {
+     "clt": 0.0365248600287139,
+     "conf": 0.95,
+     "eb": 0.09818607146468405,
+     "law_max": null,
+     "max": 61.0,
+     "mean": 47.805379310344826,
+     "min": 36.0,
+     "n": 14500,
+     "range": 61.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.2440083592460547,
+     "search_incomplete": 0,
+     "seconds_mean": 0.02739338690448215,
+     "upper": 47.90356538180951
+    }
+   }
+  },
+  {
+   "bits": 15.5,
+   "eps": "1/46341",
+   "methods": {
+    "direct": {
+     "clt": 0.03661689221875365,
+     "conf": 0.95,
+     "eb": 0.09832508086509592,
+     "law_max": null,
+     "max": 61.0,
+     "mean": 48.53303448275862,
+     "min": 36.0,
+     "n": 14500,
+     "range": 61.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.2496626178416133,
+     "search_incomplete": 0,
+     "seconds_mean": 0.027854894121214533,
+     "upper": 48.63135956362372
+    }
+   }
+  },
+  {
+   "bits": 15.75,
+   "eps": "1/55109",
+   "methods": {
+    "direct": {
+     "clt": 0.036612892905326155,
+     "conf": 0.95,
+     "eb": 0.09831904012911674,
+     "law_max": null,
+     "max": 61.0,
+     "mean": 49.27289655172414,
+     "min": 37.0,
+     "n": 14500,
+     "range": 61.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.2494169086792652,
+     "search_incomplete": 0,
+     "seconds_mean": 0.02896483481960626,
+     "upper": 49.37121559185326
+    }
+   }
+  },
+  {
+   "bits": 16.0,
+   "eps": "1/65536",
+   "methods": {
+    "direct": {
+     "clt": 0.036544298720717565,
+     "conf": 0.95,
+     "eb": 0.0982154325058486,
+     "law_max": null,
+     "max": 61.0,
+     "mean": 50.03937931034483,
+     "min": 37.0,
+     "n": 14500,
+     "range": 61.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.245202630416834,
+     "search_incomplete": 0,
+     "seconds_mean": 0.028634450816070245,
+     "upper": 50.13759474285067
+    }
+   }
+  },
+  {
+   "bits": 16.25,
+   "eps": "1/77936",
+   "methods": {
+    "direct": {
+     "clt": 0.03673174607490368,
+     "conf": 0.95,
+     "eb": 0.0999089657890261,
+     "law_max": null,
+     "max": 63.0,
+     "mean": 50.82193103448276,
+     "min": 37.0,
+     "n": 14500,
+     "range": 63.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.2567189902162017,
+     "search_incomplete": 0,
+     "seconds_mean": 0.029528998754680194,
+     "upper": 50.921840000271786
+    }
+   }
+  },
+  {
+   "bits": 16.5,
+   "eps": "1/92682",
+   "methods": {
+    "direct": {
+     "clt": 0.03632325799755354,
+     "conf": 0.95,
+     "eb": 0.09929196772907219,
+     "law_max": null,
+     "max": 63.0,
+     "mean": 51.58303448275862,
+     "min": 37.0,
+     "n": 14500,
+     "range": 63.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.231622366724545,
+     "search_incomplete": 0,
+     "seconds_mean": 0.030588570844527662,
+     "upper": 51.68232645048769
+    }
+   }
+  },
+  {
+   "bits": 16.75,
+   "eps": "1/110218",
+   "methods": {
+    "direct": {
+     "clt": 0.03616540549657805,
+     "conf": 0.95,
+     "eb": 0.09905354048416323,
+     "law_max": null,
+     "max": 63.0,
+     "mean": 52.36,
+     "min": 37.0,
+     "n": 14500,
+     "range": 63.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.2219242506622683,
+     "search_incomplete": 0,
+     "seconds_mean": 0.030174425048986042,
+     "upper": 52.45905354048416
+    }
+   }
+  },
+  {
+   "bits": 17.0,
+   "eps": "1/131072",
+   "methods": {
+    "direct": {
+     "clt": 0.03562653707707904,
+     "conf": 0.95,
+     "eb": 0.09812197472253684,
+     "law_max": null,
+     "max": 65.0,
+     "mean": 53.10426666666667,
+     "min": 37.0,
+     "n": 15000,
+     "range": 65.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.226235732634359,
+     "search_incomplete": 0,
+     "seconds_mean": 0.03085978347914667,
+     "upper": 53.202388641389206
+    }
+   }
+  },
+  {
+   "bits": 17.25,
+   "eps": "1/155872",
+   "methods": {
+    "direct": {
+     "clt": 0.03549477074251128,
+     "conf": 0.95,
+     "eb": 0.09792294915164887,
+     "law_max": null,
+     "max": 65.0,
+     "mean": 53.85906666666666,
+     "min": 37.0,
+     "n": 15000,
+     "range": 65.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.218001900596787,
+     "search_incomplete": 0,
+     "seconds_mean": 0.030618777603067124,
+     "upper": 53.956989615818316
+    }
+   }
+  },
+  {
+   "bits": 17.5,
+   "eps": "1/185364",
+   "methods": {
+    "direct": {
+     "clt": 0.03557458620815696,
+     "conf": 0.95,
+     "eb": 0.09804350588313823,
+     "law_max": null,
+     "max": 65.0,
+     "mean": 54.611866666666664,
+     "min": 37.0,
+     "n": 15000,
+     "range": 65.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.2229894199072615,
+     "search_incomplete": 0,
+     "seconds_mean": 0.031976275036026645,
+     "upper": 54.709910172549804
+    }
+   }
+  },
+  {
+   "bits": 17.75,
+   "eps": "1/220436",
+   "methods": {
+    "direct": {
+     "clt": 0.035381955746041686,
+     "conf": 0.95,
+     "eb": 0.09775254850150755,
+     "law_max": null,
+     "max": 65.0,
+     "mean": 55.37773333333333,
+     "min": 37.0,
+     "n": 15000,
+     "range": 65.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.210952302265794,
+     "search_incomplete": 0,
+     "seconds_mean": 0.03232331947393711,
+     "upper": 55.47548588183484
+    }
+   }
+  },
+  {
+   "bits": 18.0,
+   "eps": "1/262144",
+   "methods": {
+    "direct": {
+     "clt": 0.035884332777375995,
+     "conf": 0.95,
+     "eb": 0.09987474856621342,
+     "law_max": null,
+     "max": 67.0,
+     "mean": 56.13073333333333,
+     "min": 37.0,
+     "n": 15000,
+     "range": 67.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.242344904246489,
+     "search_incomplete": 0,
+     "seconds_mean": 0.033395564198507754,
+     "upper": 56.23060808189955
+    }
+   }
+  },
+  {
+   "bits": 18.25,
+   "eps": "1/311744",
+   "methods": {
+    "direct": {
+     "clt": 0.035013004056543284,
+     "conf": 0.95,
+     "eb": 0.09840462717082206,
+     "law_max": null,
+     "max": 69.0,
+     "mean": 56.93238709677419,
+     "min": 41.0,
+     "n": 15500,
+     "range": 69.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.224063240785677,
+     "search_incomplete": 0,
+     "seconds_mean": 0.03409470605039118,
+     "upper": 57.030791723945015
+    }
+   }
+  },
+  {
+   "bits": 18.5,
+   "eps": "1/370728",
+   "methods": {
+    "direct": {
+     "clt": 0.034717731728428465,
+     "conf": 0.95,
+     "eb": 0.0979586350753202,
+     "law_max": null,
+     "max": 69.0,
+     "mean": 57.665290322580645,
+     "min": 41.0,
+     "n": 15500,
+     "range": 69.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.205307228593154,
+     "search_incomplete": 0,
+     "seconds_mean": 0.03455691666815267,
+     "upper": 57.76324895765597
+    }
+   }
+  },
+  {
+   "bits": 18.75,
+   "eps": "1/440872",
+   "methods": {
+    "direct": {
+     "clt": 0.03491255239602839,
+     "conf": 0.95,
+     "eb": 0.09825290063804565,
+     "law_max": null,
+     "max": 69.0,
+     "mean": 58.43225806451613,
+     "min": 41.0,
+     "n": 15500,
+     "range": 69.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.2176824445173455,
+     "search_incomplete": 0,
+     "seconds_mean": 0.03472193340895084,
+     "upper": 58.53051096515417
+    }
+   }
+  },
+  {
+   "bits": 19.0,
+   "eps": "1/524288",
+   "methods": {
+    "direct": {
+     "clt": 0.03483746596005679,
+     "conf": 0.95,
+     "eb": 0.09945889180741588,
+     "law_max": null,
+     "max": 71.0,
+     "mean": 59.176645161290324,
+     "min": 41.0,
+     "n": 15500,
+     "range": 71.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.212912874278347,
+     "search_incomplete": 0,
+     "seconds_mean": 0.03480153551610543,
+     "upper": 59.27610405309774
+    }
+   }
+  },
+  {
+   "bits": 19.25,
+   "eps": "1/623487",
+   "methods": {
+    "direct": {
+     "clt": 0.034251985221599286,
+     "conf": 0.95,
+     "eb": 0.09857455637683973,
+     "law_max": null,
+     "max": 71.0,
+     "mean": 59.92580645161291,
+     "min": 46.0,
+     "n": 15500,
+     "range": 71.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.175722515333752,
+     "search_incomplete": 0,
+     "seconds_mean": 0.036705483653082766,
+     "upper": 60.024381007989746
+    }
+   }
+  },
+  {
+   "bits": 19.5,
+   "eps": "1/741455",
+   "methods": {
+    "direct": {
+     "clt": 0.034484950385621056,
+     "conf": 0.95,
+     "eb": 0.0989264370367863,
+     "law_max": null,
+     "max": 71.0,
+     "mean": 60.697548387096774,
+     "min": 46.0,
+     "n": 15500,
+     "range": 71.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1905207102229336,
+     "search_incomplete": 0,
+     "seconds_mean": 0.03615075581231697,
+     "upper": 60.79647482413356
+    }
+   }
+  },
+  {
+   "bits": 19.75,
+   "eps": "1/881744",
+   "methods": {
+    "direct": {
+     "clt": 0.03380341627782104,
+     "conf": 0.95,
+     "eb": 0.0977113830537408,
+     "law_max": null,
+     "max": 73.0,
+     "mean": 61.46875,
+     "min": 46.0,
+     "n": 16000,
+     "range": 73.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1815867837553338,
+     "search_incomplete": 0,
+     "seconds_mean": 0.03787696224827633,
+     "upper": 61.56646138305374
+    }
+   }
+  },
+  {
+   "bits": 20.0,
+   "eps": "1/1048576",
+   "methods": {
+    "direct": {
+     "clt": 0.0340068028893913,
+     "conf": 0.95,
+     "eb": 0.0980185869887332,
+     "law_max": null,
+     "max": 73.0,
+     "mean": 62.2476875,
+     "min": 46.0,
+     "n": 16000,
+     "range": 73.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.194712840013901,
+     "search_incomplete": 0,
+     "seconds_mean": 0.036537803484453915,
+     "upper": 62.345706086988734
+    }
+   }
+  },
+  {
+   "bits": 20.25,
+   "eps": "1/1246974",
+   "methods": {
+    "direct": {
+     "clt": 0.03416006508167589,
+     "conf": 0.95,
+     "eb": 0.09952825182032202,
+     "law_max": null,
+     "max": 75.0,
+     "mean": 63.005,
+     "min": 46.0,
+     "n": 16000,
+     "range": 75.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.2046039933337154,
+     "search_incomplete": 0,
+     "seconds_mean": 0.03735797987157755,
+     "upper": 63.10452825182033
+    }
+   }
+  },
+  {
+   "bits": 20.5,
+   "eps": "1/1482910",
+   "methods": {
+    "direct": {
+     "clt": 0.033877602224714684,
+     "conf": 0.95,
+     "eb": 0.09910160770408577,
+     "law_max": null,
+     "max": 75.0,
+     "mean": 63.73225,
+     "min": 46.0,
+     "n": 16000,
+     "range": 75.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.186374556681993,
+     "search_incomplete": 0,
+     "seconds_mean": 0.037400662626154255,
+     "upper": 63.831351607704086
+    }
+   }
+  },
+  {
+   "bits": 20.75,
+   "eps": "1/1763488",
+   "methods": {
+    "direct": {
+     "clt": 0.03413161953826249,
+     "conf": 0.95,
+     "eb": 0.09948528644122392,
+     "law_max": null,
+     "max": 75.0,
+     "mean": 64.48925,
+     "min": 46.0,
+     "n": 16000,
+     "range": 75.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.202768190080654,
+     "search_incomplete": 0,
+     "seconds_mean": 0.039421790495019225,
+     "upper": 64.58873528644122
+    }
+   }
+  },
+  {
+   "bits": 21.0,
+   "eps": "1/2097152",
+   "methods": {
+    "direct": {
+     "clt": 0.03383855948798597,
+     "conf": 0.95,
+     "eb": 0.09882951698673934,
+     "law_max": null,
+     "max": 77.0,
+     "mean": 65.262,
+     "min": 46.0,
+     "n": 16500,
+     "range": 77.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.2177150711888123,
+     "search_incomplete": 0,
+     "seconds_mean": 0.04134932336582689,
+     "upper": 65.36082951698674
+    }
+   }
+  },
+  {
+   "bits": 21.25,
+   "eps": "1/2493948",
+   "methods": {
+    "direct": {
+     "clt": 0.03363230986399864,
+     "conf": 0.95,
+     "eb": 0.09851798863396118,
+     "law_max": null,
+     "max": 77.0,
+     "mean": 66.03375757575758,
+     "min": 52.0,
+     "n": 16500,
+     "range": 77.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.204197861636611,
+     "search_incomplete": 0,
+     "seconds_mean": 0.041598233568748144,
+     "upper": 66.13227556439153
+    }
+   }
+  },
+  {
+   "bits": 21.5,
+   "eps": "1/2965821",
+   "methods": {
+    "direct": {
+     "clt": 0.03347719468765238,
+     "conf": 0.95,
+     "eb": 0.09952313214830416,
+     "law_max": null,
+     "max": 79.0,
+     "mean": 66.8089090909091,
+     "min": 52.0,
+     "n": 16500,
+     "range": 79.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.194031906892724,
+     "search_incomplete": 0,
+     "seconds_mean": 0.03846834993494921,
+     "upper": 66.9084322230574
+    }
+   }
+  },
+  {
+   "bits": 21.75,
+   "eps": "1/3526975",
+   "methods": {
+    "direct": {
+     "clt": 0.03343557606848255,
+     "conf": 0.95,
+     "eb": 0.09946026958582174,
+     "law_max": null,
+     "max": 79.0,
+     "mean": 67.54915151515152,
+     "min": 52.0,
+     "n": 16500,
+     "range": 79.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.191304301451724,
+     "search_incomplete": 0,
+     "seconds_mean": 0.04143181660593707,
+     "upper": 67.64861178473734
+    }
+   }
+  },
+  {
+   "bits": 22.0,
+   "eps": "1/4194304",
+   "methods": {
+    "direct": {
+     "clt": 0.03328926896759833,
+     "conf": 0.95,
+     "eb": 0.09923928101257223,
+     "law_max": null,
+     "max": 79.0,
+     "mean": 68.32321212121212,
+     "min": 52.0,
+     "n": 16500,
+     "range": 79.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1817156112839866,
+     "search_incomplete": 0,
+     "seconds_mean": 0.04234034009896434,
+     "upper": 68.4224514022247
+    }
+   }
+  },
+  {
+   "bits": 22.25,
+   "eps": "1/4987896",
+   "methods": {
+    "direct": {
+     "clt": 0.033283085612389185,
+     "conf": 0.95,
+     "eb": 0.0992299414054219,
+     "law_max": null,
+     "max": 79.0,
+     "mean": 69.0859393939394,
+     "min": 52.0,
+     "n": 16500,
+     "range": 79.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.181310365899865,
+     "search_incomplete": 0,
+     "seconds_mean": 0.041672744689970606,
+     "upper": 69.18516933534482
+    }
+   }
+  },
+  {
+   "bits": 22.5,
+   "eps": "1/5931642",
+   "methods": {
+    "direct": {
+     "clt": 0.032676907222432036,
+     "conf": 0.95,
+     "eb": 0.09807730545988136,
+     "law_max": null,
+     "max": 81.0,
+     "mean": 69.82282352941176,
+     "min": 52.0,
+     "n": 17000,
+     "range": 81.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1737886393770034,
+     "search_incomplete": 0,
+     "seconds_mean": 0.04046945151371186,
+     "upper": 69.92090083487165
+    }
+   }
+  },
+  {
+   "bits": 22.75,
+   "eps": "1/7053950",
+   "methods": {
+    "direct": {
+     "clt": 0.03305208067944711,
+     "conf": 0.95,
+     "eb": 0.09864398367635736,
+     "law_max": null,
+     "max": 81.0,
+     "mean": 70.57052941176471,
+     "min": 52.0,
+     "n": 17000,
+     "range": 81.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1987465643453525,
+     "search_incomplete": 0,
+     "seconds_mean": 0.03959606978259214,
+     "upper": 70.66917339544106
+    }
+   }
+  },
+  {
+   "bits": 23.0,
+   "eps": "1/8388608",
+   "methods": {
+    "direct": {
+     "clt": 0.03265288874546431,
+     "conf": 0.95,
+     "eb": 0.09804102691342226,
+     "law_max": null,
+     "max": 81.0,
+     "mean": 71.32182352941176,
+     "min": 52.0,
+     "n": 17000,
+     "range": 81.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1721908415189572,
+     "search_incomplete": 0,
+     "seconds_mean": 0.042628514977725254,
+     "upper": 71.41986455632518
+    }
+   }
+  },
+  {
+   "bits": 23.25,
+   "eps": "1/9975792",
+   "methods": {
+    "direct": {
+     "clt": 0.03224618564609909,
+     "conf": 0.95,
+     "eb": 0.09837184008411957,
+     "law_max": null,
+     "max": 85.0,
+     "mean": 72.10451428571429,
+     "min": 52.0,
+     "n": 17500,
+     "range": 85.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1764529507418438,
+     "search_incomplete": 0,
+     "seconds_mean": 0.040887356808855864,
+     "upper": 72.2028861257984
+    }
+   }
+  },
+  {
+   "bits": 23.5,
+   "eps": "1/11863283",
+   "methods": {
+    "direct": {
+     "clt": 0.03231094323364318,
+     "conf": 0.95,
+     "eb": 0.09846965274524103,
+     "law_max": null,
+     "max": 85.0,
+     "mean": 72.86628571428571,
+     "min": 52.0,
+     "n": 17500,
+     "range": 85.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.180823757386701,
+     "search_incomplete": 0,
+     "seconds_mean": 0.0419070831130912,
+     "upper": 72.96475536703095
+    }
+   }
+  },
+  {
+   "bits": 23.75,
+   "eps": "1/14107901",
+   "methods": {
+    "direct": {
+     "clt": 0.03249362051817909,
+     "conf": 0.95,
+     "eb": 0.0993298800236951,
+     "law_max": null,
+     "max": 86.0,
+     "mean": 73.63777142857143,
+     "min": 52.0,
+     "n": 17500,
+     "range": 86.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1931535417315913,
+     "search_incomplete": 0,
+     "seconds_mean": 0.042501483424795775,
+     "upper": 73.73710130859511
+    }
+   }
+  },
+  {
+   "bits": 24.0,
+   "eps": "1/16777216",
+   "methods": {
+    "direct": {
+     "clt": 0.0327359292240976,
+     "conf": 0.95,
+     "eb": 0.0996958735734493,
+     "law_max": null,
+     "max": 86.0,
+     "mean": 74.39685714285714,
+     "min": 52.0,
+     "n": 17500,
+     "range": 86.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.2095081426687275,
+     "search_incomplete": 0,
+     "seconds_mean": 0.043008464598549574,
+     "upper": 74.4965530164306
+    }
+   }
+  },
+  {
+   "bits": 24.25,
+   "eps": "1/19951585",
+   "methods": {
+    "direct": {
+     "clt": 0.03245235195138071,
+     "conf": 0.95,
+     "eb": 0.09926754619545497,
+     "law_max": null,
+     "max": 86.0,
+     "mean": 75.15708571428571,
+     "min": 59.0,
+     "n": 17500,
+     "range": 86.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.190368124102139,
+     "search_incomplete": 0,
+     "seconds_mean": 0.0437439365742257,
+     "upper": 75.25635326048116
+    }
+   }
+  },
+  {
+   "bits": 24.5,
+   "eps": "1/23726566",
+   "methods": {
+    "direct": {
+     "clt": 0.03232923686388989,
+     "conf": 0.95,
+     "eb": 0.09825374594693456,
+     "law_max": null,
+     "max": 87.0,
+     "mean": 75.903,
+     "min": 59.0,
+     "n": 18000,
+     "range": 87.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.2130112142437453,
+     "search_incomplete": 0,
+     "seconds_mean": 0.04239252635623858,
+     "upper": 76.00125374594694
+    }
+   }
+  },
+  {
+   "bits": 24.75,
+   "eps": "1/28215802",
+   "methods": {
+    "direct": {
+     "clt": 0.032505698331445204,
+     "conf": 0.95,
+     "eb": 0.09993242648197578,
+     "law_max": null,
+     "max": 87.0,
+     "mean": 76.67297142857143,
+     "min": 60.0,
+     "n": 17500,
+     "range": 87.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1939687324834534,
+     "search_incomplete": 0,
+     "seconds_mean": 0.04354084211852275,
+     "upper": 76.7729038550534
+    }
+   }
+  },
+  {
+   "bits": 25.0,
+   "eps": "1/33554432",
+   "methods": {
+    "direct": {
+     "clt": 0.032154297346184094,
+     "conf": 0.95,
+     "eb": 0.09940165523504378,
+     "law_max": null,
+     "max": 87.0,
+     "mean": 77.41897142857142,
+     "min": 60.0,
+     "n": 17500,
+     "range": 87.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1702509594836052,
+     "search_incomplete": 0,
+     "seconds_mean": 0.043948884888771786,
+     "upper": 77.51837308380647
+    }
+   }
+  },
+  {
+   "bits": 25.25,
+   "eps": "1/39903169",
+   "methods": {
+    "direct": {
+     "clt": 0.03161776575489502,
+     "conf": 0.95,
+     "eb": 0.09945139740831688,
+     "law_max": null,
+     "max": 91.0,
+     "mean": 78.17455555555556,
+     "min": 63.0,
+     "n": 18000,
+     "range": 91.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1643093673846656,
+     "search_incomplete": 0,
+     "seconds_mean": 0.042582018503380795,
+     "upper": 78.27400695296387
+    }
+   }
+  },
+  {
+   "bits": 25.5,
+   "eps": "1/47453133",
+   "methods": {
+    "direct": {
+     "clt": 0.0314896685136822,
+     "conf": 0.95,
+     "eb": 0.09925791379472781,
+     "law_max": null,
+     "max": 91.0,
+     "mean": 78.94361111111111,
+     "min": 63.0,
+     "n": 18000,
+     "range": 91.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.155540814247728,
+     "search_incomplete": 0,
+     "seconds_mean": 0.042773277590475674,
+     "upper": 79.04286902490584
+    }
+   }
+  },
+  {
+   "bits": 25.75,
+   "eps": "1/56431603",
+   "methods": {
+    "direct": {
+     "clt": 0.031548750839800715,
+     "conf": 0.95,
+     "eb": 0.09934715429552568,
+     "law_max": null,
+     "max": 91.0,
+     "mean": 79.67983333333333,
+     "min": 66.0,
+     "n": 18000,
+     "range": 91.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1595851364448264,
+     "search_incomplete": 0,
+     "seconds_mean": 0.04313165237706082,
+     "upper": 79.77918048762886
+    }
+   }
+  },
+  {
+   "bits": 26.0,
+   "eps": "1/67108864",
+   "methods": {
+    "direct": {
+     "clt": 0.03169211554064676,
+     "conf": 0.95,
+     "eb": 0.09956369854049288,
+     "law_max": null,
+     "max": 91.0,
+     "mean": 80.43877777777777,
+     "min": 66.0,
+     "n": 18000,
+     "range": 91.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1693987825891736,
+     "search_incomplete": 0,
+     "seconds_mean": 0.046563384865448296,
+     "upper": 80.53834147631827
+    }
+   }
+  },
+  {
+   "bits": 26.25,
+   "eps": "1/79806339",
+   "methods": {
+    "direct": {
+     "clt": 0.03159851076999517,
+     "conf": 0.95,
+     "eb": 0.09942231384630763,
+     "law_max": null,
+     "max": 91.0,
+     "mean": 81.18916666666667,
+     "min": 66.0,
+     "n": 18000,
+     "range": 91.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1629913190282237,
+     "search_incomplete": 0,
+     "seconds_mean": 0.04607479887255989,
+     "upper": 81.28858898051297
+    }
+   }
+  },
+  {
+   "bits": 26.5,
+   "eps": "1/94906266",
+   "methods": {
+    "direct": {
+     "clt": 0.031342248073337575,
+     "conf": 0.95,
+     "eb": 0.09929617164650793,
+     "law_max": null,
+     "max": 94.0,
+     "mean": 81.94464864864865,
+     "min": 66.0,
+     "n": 18500,
+     "range": 94.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.175043348804246,
+     "search_incomplete": 0,
+     "seconds_mean": 0.04611077259027993,
+     "upper": 82.04394482029517
+    }
+   }
+  },
+  {
+   "bits": 26.75,
+   "eps": "1/112863206",
+   "methods": {
+    "direct": {
+     "clt": 0.03097266038010695,
+     "conf": 0.95,
+     "eb": 0.09898512469167407,
+     "law_max": null,
+     "max": 97.0,
+     "mean": 82.71426315789473,
+     "min": 66.0,
+     "n": 19000,
+     "range": 97.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.178247478162284,
+     "search_incomplete": 0,
+     "seconds_mean": 0.045437087856194804,
+     "upper": 82.81324828258641
+    }
+   }
+  },
+  {
+   "bits": 27.0,
+   "eps": "1/134217728",
+   "methods": {
+    "direct": {
+     "clt": 0.030809585649185723,
+     "conf": 0.95,
+     "eb": 0.09873880956478323,
+     "law_max": null,
+     "max": 97.0,
+     "mean": 83.46673684210526,
+     "min": 66.0,
+     "n": 19000,
+     "range": 97.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1667787468030206,
+     "search_incomplete": 0,
+     "seconds_mean": 0.04522971903465036,
+     "upper": 83.56547565167004
+    }
+   }
+  },
+  {
+   "bits": 27.25,
+   "eps": "1/159612677",
+   "methods": {
+    "direct": {
+     "clt": 0.030798466032146993,
+     "conf": 0.95,
+     "eb": 0.09872201401426231,
+     "law_max": null,
+     "max": 97.0,
+     "mean": 84.23094736842106,
+     "min": 70.0,
+     "n": 19000,
+     "range": 97.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1659967255792867,
+     "search_incomplete": 0,
+     "seconds_mean": 0.048031144141649294,
+     "upper": 84.32966938243531
+    }
+   }
+  },
+  {
+   "bits": 27.5,
+   "eps": "1/189812531",
+   "methods": {
+    "direct": {
+     "clt": 0.03051772323286471,
+     "conf": 0.95,
+     "eb": 0.09829796794754021,
+     "law_max": null,
+     "max": 97.0,
+     "mean": 85.00005263157895,
+     "min": 70.0,
+     "n": 19000,
+     "range": 97.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.146252625878325,
+     "search_incomplete": 0,
+     "seconds_mean": 0.045852386313583696,
+     "upper": 85.0983505995265
+    }
+   }
+  },
+  {
+   "bits": 27.75,
+   "eps": "1/225726413",
+   "methods": {
+    "direct": {
+     "clt": 0.03052644218502614,
+     "conf": 0.95,
+     "eb": 0.0983111374299969,
+     "law_max": null,
+     "max": 97.0,
+     "mean": 85.74115789473684,
+     "min": 70.0,
+     "n": 19000,
+     "range": 97.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.146865812970579,
+     "search_incomplete": 0,
+     "seconds_mean": 0.04822078250468942,
+     "upper": 85.83946903216685
+    }
+   }
+  },
+  {
+   "bits": 28.0,
+   "eps": "1/268435456",
+   "methods": {
+    "direct": {
+     "clt": 0.03074671835334188,
+     "conf": 0.95,
+     "eb": 0.09972019597528742,
+     "law_max": null,
+     "max": 99.0,
+     "mean": 86.51568421052632,
+     "min": 70.0,
+     "n": 19000,
+     "range": 99.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1623574111169623,
+     "search_incomplete": 0,
+     "seconds_mean": 0.047873163615597486,
+     "upper": 86.61540440650161
+    }
+   }
+  },
+  {
+   "bits": 28.25,
+   "eps": "1/319225354",
+   "methods": {
+    "direct": {
+     "clt": 0.030587741717052048,
+     "conf": 0.95,
+     "eb": 0.0994800707877786,
+     "law_max": null,
+     "max": 99.0,
+     "mean": 87.26347368421052,
+     "min": 70.0,
+     "n": 19000,
+     "range": 99.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1511768908505315,
+     "search_incomplete": 0,
+     "seconds_mean": 0.04915710235678379,
+     "upper": 87.3629537549983
+    }
+   }
+  },
+  {
+   "bits": 28.5,
+   "eps": "1/379625062",
+   "methods": {
+    "direct": {
+     "clt": 0.030651222450198114,
+     "conf": 0.95,
+     "eb": 0.09957595483279075,
+     "law_max": null,
+     "max": 99.0,
+     "mean": 88.03673684210526,
+     "min": 70.0,
+     "n": 19000,
+     "range": 99.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1556413683991287,
+     "search_incomplete": 0,
+     "seconds_mean": 0.04950441191382448,
+     "upper": 88.13631279693804
+    }
+   }
+  },
+  {
+   "bits": 28.75,
+   "eps": "1/451452825",
+   "methods": {
+    "direct": {
+     "clt": 0.030347006962355847,
+     "conf": 0.95,
+     "eb": 0.09965462654866843,
+     "law_max": null,
+     "max": 100.0,
+     "mean": 88.80326315789473,
+     "min": 75.0,
+     "n": 19000,
+     "range": 100.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.134246479775485,
+     "search_incomplete": 0,
+     "seconds_mean": 0.04952984218994779,
+     "upper": 88.9029177844434
+    }
+   }
+  },
+  {
+   "bits": 29.0,
+   "eps": "1/536870912",
+   "methods": {
+    "direct": {
+     "clt": 0.030345310005408403,
+     "conf": 0.95,
+     "eb": 0.09965206339149824,
+     "law_max": null,
+     "max": 100.0,
+     "mean": 89.55384210526316,
+     "min": 75.0,
+     "n": 19000,
+     "range": 100.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1341271360657115,
+     "search_incomplete": 0,
+     "seconds_mean": 0.049794234352336555,
+     "upper": 89.65349416865466
+    }
+   }
+  },
+  {
+   "bits": 29.25,
+   "eps": "1/638450708",
+   "methods": {
+    "direct": {
+     "clt": 0.030010036601841917,
+     "conf": 0.95,
+     "eb": 0.09933876897882513,
+     "law_max": null,
+     "max": 103.0,
+     "mean": 90.31261538461538,
+     "min": 75.0,
+     "n": 19500,
+     "range": 103.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1381380379229533,
+     "search_incomplete": 0,
+     "seconds_mean": 0.05081639481763455,
+     "upper": 90.41195415359421
+    }
+   }
+  },
+  {
+   "bits": 29.5,
+   "eps": "1/759250125",
+   "methods": {
+    "direct": {
+     "clt": 0.02997335970319699,
+     "conf": 0.95,
+     "eb": 0.0992833706047628,
+     "law_max": null,
+     "max": 103.0,
+     "mean": 91.06923076923077,
+     "min": 78.0,
+     "n": 19500,
+     "range": 103.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.135524903085892,
+     "search_incomplete": 0,
+     "seconds_mean": 0.049643240509508246,
+     "upper": 91.16851413983554
+    }
+   }
+  },
+  {
+   "bits": 29.75,
+   "eps": "1/902905651",
+   "methods": {
+    "direct": {
+     "clt": 0.029616825483246626,
+     "conf": 0.95,
+     "eb": 0.09841704459695604,
+     "law_max": null,
+     "max": 105.0,
+     "mean": 91.81645,
+     "min": 78.0,
+     "n": 20000,
+     "range": 105.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.13700438391849,
+     "search_incomplete": 0,
+     "seconds_mean": 0.04970486622648968,
+     "upper": 91.91486704459696
+    }
+   }
+  },
+  {
+   "bits": 30.0,
+   "eps": "1/1073741824",
+   "methods": {
+    "direct": {
+     "clt": 0.029705966434340408,
+     "conf": 0.95,
+     "eb": 0.09855168694501204,
+     "law_max": null,
+     "max": 105.0,
+     "mean": 92.60055,
+     "min": 78.0,
+     "n": 20000,
+     "range": 105.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.143436356291148,
+     "search_incomplete": 0,
+     "seconds_mean": 0.04997913316608938,
+     "upper": 92.69910168694501
+    }
+   }
+  },
+  {
+   "bits": 30.25,
+   "eps": "1/1276901417",
+   "methods": {
+    "direct": {
+     "clt": 0.029556091673193247,
+     "conf": 0.95,
+     "eb": 0.09832530962339298,
+     "law_max": null,
+     "max": 105.0,
+     "mean": 93.3505,
+     "min": 80.0,
+     "n": 20000,
+     "range": 105.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1326221310531532,
+     "search_incomplete": 0,
+     "seconds_mean": 0.05056432404171246,
+     "upper": 93.44882530962339
+    }
+   }
+  },
+  {
+   "bits": 30.5,
+   "eps": "1/1518500250",
+   "methods": {
+    "direct": {
+     "clt": 0.029661059511097005,
+     "conf": 0.95,
+     "eb": 0.0984838575858312,
+     "law_max": null,
+     "max": 105.0,
+     "mean": 94.09295,
+     "min": 80.0,
+     "n": 20000,
+     "range": 105.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1401960936946813,
+     "search_incomplete": 0,
+     "seconds_mean": 0.05063828217254399,
+     "upper": 94.19143385758584
+    }
+   }
+  },
+  {
+   "bits": 30.75,
+   "eps": "1/1805811301",
+   "methods": {
+    "direct": {
+     "clt": 0.029537647934436407,
+     "conf": 0.95,
+     "eb": 0.09829745140264615,
+     "law_max": null,
+     "max": 105.0,
+     "mean": 94.83185,
+     "min": 81.0,
+     "n": 20000,
+     "range": 105.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1312913216251976,
+     "search_incomplete": 0,
+     "seconds_mean": 0.05204944534431734,
+     "upper": 94.93014745140265
+    }
+   }
+  },
+  {
+   "bits": 31.0,
+   "eps": "1/2147483648",
+   "methods": {
+    "direct": {
+     "clt": 0.02946666690475442,
+     "conf": 0.95,
+     "eb": 0.09921276259296763,
+     "law_max": null,
+     "max": 107.0,
+     "mean": 95.59235,
+     "min": 83.0,
+     "n": 20000,
+     "range": 107.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.126169679817528,
+     "search_incomplete": 0,
+     "seconds_mean": 0.05245550955750805,
+     "upper": 95.69156276259297
+    }
+   }
+  },
+  {
+   "bits": 31.25,
+   "eps": "1/2553802834",
+   "methods": {
+    "direct": {
+     "clt": 0.029595378242630248,
+     "conf": 0.95,
+     "eb": 0.0994071737647174,
+     "law_max": null,
+     "max": 107.0,
+     "mean": 96.34015,
+     "min": 83.0,
+     "n": 20000,
+     "range": 107.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1354568565764365,
+     "search_incomplete": 0,
+     "seconds_mean": 0.052577494019890085,
+     "upper": 96.43955717376471
+    }
+   }
+  },
+  {
+   "bits": 31.5,
+   "eps": "1/3037000500",
+   "methods": {
+    "direct": {
+     "clt": 0.02946302732418754,
+     "conf": 0.95,
+     "eb": 0.09920726521306028,
+     "law_max": null,
+     "max": 107.0,
+     "mean": 97.08715,
+     "min": 83.0,
+     "n": 20000,
+     "range": 107.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.12590706559402,
+     "search_incomplete": 0,
+     "seconds_mean": 0.05331727703722931,
+     "upper": 97.18635726521306
+    }
+   }
+  },
+  {
+   "bits": 31.75,
+   "eps": "1/3611622603",
+   "methods": {
+    "direct": {
+     "clt": 0.029031248910687403,
+     "conf": 0.95,
+     "eb": 0.09821833738171429,
+     "law_max": null,
+     "max": 109.0,
+     "mean": 97.83487804878048,
+     "min": 83.0,
+     "n": 20500,
+     "range": 109.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1207748225241136,
+     "search_incomplete": 0,
+     "seconds_mean": 0.053831491954689115,
+     "upper": 97.93309638616219
+    }
+   }
+  },
+  {
+   "bits": 32.0,
+   "eps": "1/4294967296",
+   "methods": {
+    "direct": {
+     "clt": 0.029229645106631074,
+     "conf": 0.95,
+     "eb": 0.09951558675815542,
+     "law_max": null,
+     "max": 111.0,
+     "mean": 98.6100975609756,
+     "min": 83.0,
+     "n": 20500,
+     "range": 111.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.135267952273244,
+     "search_incomplete": 0,
+     "seconds_mean": 0.053758840505853875,
+     "upper": 98.70961314773376
+    }
+   }
+  },
+  {
+   "bits": 32.25,
+   "eps": "1/5107605667",
+   "methods": {
+    "direct": {
+     "clt": 0.029224801057492252,
+     "conf": 0.95,
+     "eb": 0.09950827009682134,
+     "law_max": null,
+     "max": 111.0,
+     "mean": 99.37131707317073,
+     "min": 83.0,
+     "n": 20500,
+     "range": 111.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1349140874607353,
+     "search_incomplete": 0,
+     "seconds_mean": 0.05297174044082336,
+     "upper": 99.47082534326755
+    }
+   }
+  },
+  {
+   "bits": 32.5,
+   "eps": "1/6074001000",
+   "methods": {
+    "direct": {
+     "clt": 0.02941520170790639,
+     "conf": 0.95,
+     "eb": 0.09979585947441483,
+     "law_max": null,
+     "max": 111.0,
+     "mean": 100.1160487804878,
+     "min": 83.0,
+     "n": 20500,
+     "range": 111.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.148823131016966,
+     "search_incomplete": 0,
+     "seconds_mean": 0.05414984912032316,
+     "upper": 100.21584463996221
+    }
+   }
+  },
+  {
+   "bits": 32.75,
+   "eps": "1/7223245206",
+   "methods": {
+    "direct": {
+     "clt": 0.029092861491681776,
+     "conf": 0.95,
+     "eb": 0.09896451524552104,
+     "law_max": null,
+     "max": 113.0,
+     "mean": 100.88842857142858,
+     "min": 88.0,
+     "n": 21000,
+     "range": 113.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.151037569190862,
+     "search_incomplete": 0,
+     "seconds_mean": 0.053662276530225164,
+     "upper": 100.9873930866741
+    }
+   }
+  },
+  {
+   "bits": 33.0,
+   "eps": "1/8589934592",
+   "methods": {
+    "direct": {
+     "clt": 0.02881356249685695,
+     "conf": 0.95,
+     "eb": 0.09854264996349892,
+     "law_max": null,
+     "max": 113.0,
+     "mean": 101.65228571428571,
+     "min": 88.0,
+     "n": 21000,
+     "range": 113.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1303870521876718,
+     "search_incomplete": 0,
+     "seconds_mean": 0.053802073461243015,
+     "upper": 101.75082836424922
+    }
+   }
+  },
+  {
+   "bits": 33.25,
+   "eps": "1/10215211334",
+   "methods": {
+    "direct": {
+     "clt": 0.02902161274633964,
+     "conf": 0.95,
+     "eb": 0.09983072812836055,
+     "law_max": null,
+     "max": 115.0,
+     "mean": 102.4024761904762,
+     "min": 88.0,
+     "n": 21000,
+     "range": 115.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.145769653965938,
+     "search_incomplete": 0,
+     "seconds_mean": 0.054193236962382714,
+     "upper": 102.50230691860456
+    }
+   }
+  },
+  {
+   "bits": 33.5,
+   "eps": "1/12148002000",
+   "methods": {
+    "direct": {
+     "clt": 0.028983562039751592,
+     "conf": 0.95,
+     "eb": 0.09977325469536098,
+     "law_max": null,
+     "max": 115.0,
+     "mean": 103.15214285714286,
+     "min": 91.0,
+     "n": 21000,
+     "range": 115.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1429563006136543,
+     "search_incomplete": 0,
+     "seconds_mean": 0.0549867276847874,
+     "upper": 103.25191611183823
+    }
+   }
+  },
+  {
+   "bits": 33.75,
+   "eps": "1/14446490411",
+   "methods": {
+    "direct": {
+     "clt": 0.029096040419291834,
+     "conf": 0.95,
+     "eb": 0.09994314690473287,
+     "law_max": null,
+     "max": 115.0,
+     "mean": 103.90866666666666,
+     "min": 91.0,
+     "n": 21000,
+     "range": 115.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.15127260941614,
+     "search_incomplete": 0,
+     "seconds_mean": 0.05515613295206376,
+     "upper": 104.0086098135714
+    }
+   }
+  },
+  {
+   "bits": 34.0,
+   "eps": "1/17179869184",
+   "methods": {
+    "direct": {
+     "clt": 0.028826071883656563,
+     "conf": 0.95,
+     "eb": 0.09918428135826249,
+     "law_max": null,
+     "max": 117.0,
+     "mean": 104.66688372093023,
+     "min": 91.0,
+     "n": 21500,
+     "range": 117.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1565354628512625,
+     "search_incomplete": 0,
+     "seconds_mean": 0.05575367730521383,
+     "upper": 104.76606800228849
+    }
+   }
+  },
+  {
+   "bits": 34.25,
+   "eps": "1/20430422668",
+   "methods": {
+    "direct": {
+     "clt": 0.02845046253510807,
+     "conf": 0.95,
+     "eb": 0.09861694475236121,
+     "law_max": null,
+     "max": 117.0,
+     "mean": 105.42181395348837,
+     "min": 93.0,
+     "n": 21500,
+     "range": 117.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1284353844363975,
+     "search_incomplete": 0,
+     "seconds_mean": 0.055166891172460285,
+     "upper": 105.52043089824073
+    }
+   }
+  },
+  {
+   "bits": 34.5,
+   "eps": "1/24296004000",
+   "methods": {
+    "direct": {
+     "clt": 0.028672491893376457,
+     "conf": 0.95,
+     "eb": 0.09895230749830244,
+     "law_max": null,
+     "max": 117.0,
+     "mean": 106.19051162790697,
+     "min": 93.0,
+     "n": 21500,
+     "range": 117.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1450458399584815,
+     "search_incomplete": 0,
+     "seconds_mean": 0.05679781885626209,
+     "upper": 106.28946393540528
+    }
+   }
+  },
+  {
+   "bits": 34.75,
+   "eps": "1/28892980823",
+   "methods": {
+    "direct": {
+     "clt": 0.028509769019064317,
+     "conf": 0.95,
+     "eb": 0.09965770563598192,
+     "law_max": null,
+     "max": 119.0,
+     "mean": 106.95376744186046,
+     "min": 93.0,
+     "n": 21500,
+     "range": 119.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.132872219824336,
+     "search_incomplete": 0,
+     "seconds_mean": 0.056306388545601715,
+     "upper": 107.05342514749644
+    }
+   }
+  },
+  {
+   "bits": 35.0,
+   "eps": "1/34359738368",
+   "methods": {
+    "direct": {
+     "clt": 0.028417344441141027,
+     "conf": 0.95,
+     "eb": 0.09951810355593921,
+     "law_max": null,
+     "max": 119.0,
+     "mean": 107.68627906976744,
+     "min": 93.0,
+     "n": 21500,
+     "range": 119.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.125957754310787,
+     "search_incomplete": 0,
+     "seconds_mean": 0.05695596525088158,
+     "upper": 107.78579717332337
+    }
+   }
+  },
+  {
+   "bits": 35.25,
+   "eps": "1/40860845337",
+   "methods": {
+    "direct": {
+     "clt": 0.028600643975539512,
+     "conf": 0.95,
+     "eb": 0.09979496710076521,
+     "law_max": null,
+     "max": 119.0,
+     "mean": 108.42962790697675,
+     "min": 96.0,
+     "n": 21500,
+     "range": 119.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1396707550918115,
+     "search_incomplete": 0,
+     "seconds_mean": 0.05806632364301765,
+     "upper": 108.52942287407751
+    }
+   }
+  },
+  {
+   "bits": 35.5,
+   "eps": "1/48592008000",
+   "methods": {
+    "direct": {
+     "clt": 0.028455739635316096,
+     "conf": 0.95,
+     "eb": 0.09957609731788997,
+     "law_max": null,
+     "max": 119.0,
+     "mean": 109.19111627906977,
+     "min": 96.0,
+     "n": 21500,
+     "range": 119.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1288301747423937,
+     "search_incomplete": 0,
+     "seconds_mean": 0.05871999174328499,
+     "upper": 109.29069237638767
+    }
+   }
+  },
+  {
+   "bits": 35.75,
+   "eps": "1/57785961645",
+   "methods": {
+    "direct": {
+     "clt": 0.02804609301496891,
+     "conf": 0.95,
+     "eb": 0.09860059671599533,
+     "law_max": null,
+     "max": 121.0,
+     "mean": 109.94486363636364,
+     "min": 98.0,
+     "n": 22000,
+     "range": 121.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1224409655197523,
+     "search_incomplete": 0,
+     "seconds_mean": 0.05750352550084777,
+     "upper": 110.04346423307963
+    }
+   }
+  },
+  {
+   "bits": 36.0,
+   "eps": "1/68719476736",
+   "methods": {
+    "direct": {
+     "clt": 0.028210712985912694,
+     "conf": 0.95,
+     "eb": 0.09977880889441153,
+     "law_max": null,
+     "max": 123.0,
+     "mean": 110.70372727272728,
+     "min": 98.0,
+     "n": 22000,
+     "range": 123.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1348988921866603,
+     "search_incomplete": 0,
+     "seconds_mean": 0.05732922726199819,
+     "upper": 110.80350608162169
+    }
+   }
+  },
+  {
+   "bits": 36.25,
+   "eps": "1/81721690674",
+   "methods": {
+    "direct": {
+     "clt": 0.02806787388316034,
+     "conf": 0.95,
+     "eb": 0.09956305853553823,
+     "law_max": null,
+     "max": 123.0,
+     "mean": 111.46313636363637,
+     "min": 99.0,
+     "n": 22000,
+     "range": 123.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1240892737846293,
+     "search_incomplete": 0,
+     "seconds_mean": 0.05739861258514913,
+     "upper": 111.5626994221719
+    }
+   }
+  },
+  {
+   "bits": 36.5,
+   "eps": "1/97184015999",
+   "methods": {
+    "direct": {
+     "clt": 0.02826032440385256,
+     "conf": 0.95,
+     "eb": 0.09938896259878041,
+     "law_max": null,
+     "max": 122.0,
+     "mean": 112.21586363636364,
+     "min": 99.0,
+     "n": 22000,
+     "range": 122.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.138653329773988,
+     "search_incomplete": 0,
+     "seconds_mean": 0.05903164093209295,
+     "upper": 112.31525259896242
+    }
+   }
+  },
+  {
+   "bits": 36.75,
+   "eps": "1/115571923291",
+   "methods": {
+    "direct": {
+     "clt": 0.028004597473028487,
+     "conf": 0.95,
+     "eb": 0.09910592898257364,
+     "law_max": null,
+     "max": 125.0,
+     "mean": 112.97288888888889,
+     "min": 99.0,
+     "n": 22500,
+     "range": 125.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1432483729745937,
+     "search_incomplete": 0,
+     "seconds_mean": 0.05997942413651783,
+     "upper": 113.07199481787146
+    }
+   }
+  },
+  {
+   "bits": 37.0,
+   "eps": "1/137438953472",
+   "methods": {
+    "direct": {
+     "clt": 0.027880152212559774,
+     "conf": 0.95,
+     "eb": 0.09891796147865593,
+     "law_max": null,
+     "max": 125.0,
+     "mean": 113.73795555555556,
+     "min": 99.0,
+     "n": 22500,
+     "range": 125.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.133724325993349,
+     "search_incomplete": 0,
+     "seconds_mean": 0.059411142664167145,
+     "upper": 113.83687351703422
+    }
+   }
+  },
+  {
+   "bits": 37.25,
+   "eps": "1/163443381347",
+   "methods": {
+    "direct": {
+     "clt": 0.027959505879155605,
+     "conf": 0.95,
+     "eb": 0.09903782068888667,
+     "law_max": null,
+     "max": 125.0,
+     "mean": 114.49804444444445,
+     "min": 100.0,
+     "n": 22500,
+     "range": 125.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.139797422276375,
+     "search_incomplete": 0,
+     "seconds_mean": 0.05950460101198538,
+     "upper": 114.59708226513334
+    }
+   }
+  },
+  {
+   "bits": 37.5,
+   "eps": "1/194368031998",
+   "methods": {
+    "direct": {
+     "clt": 0.027624644579806283,
+     "conf": 0.95,
+     "eb": 0.0990753435126897,
+     "law_max": null,
+     "max": 129.0,
+     "mean": 115.24765217391304,
+     "min": 100.0,
+     "n": 23000,
+     "range": 129.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.137531512692793,
+     "search_incomplete": 0,
+     "seconds_mean": 0.060739652566796316,
+     "upper": 115.34672751742573
+    }
+   }
+  },
+  {
+   "bits": 37.75,
+   "eps": "1/231143846582",
+   "methods": {
+    "direct": {
+     "clt": 0.027361050648090322,
+     "conf": 0.95,
+     "eb": 0.09832716429827348,
+     "law_max": null,
+     "max": 131.0,
+     "mean": 116.00497872340425,
+     "min": 100.0,
+     "n": 23500,
+     "range": 131.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1400238335456447,
+     "search_incomplete": 0,
+     "seconds_mean": 0.06092712860290932,
+     "upper": 116.10330588770252
+    }
+   }
+  },
+  {
+   "bits": 38.0,
+   "eps": "1/274877906944",
+   "methods": {
+    "direct": {
+     "clt": 0.02740165568437895,
+     "conf": 0.95,
+     "eb": 0.09838849590133264,
+     "law_max": null,
+     "max": 131.0,
+     "mean": 116.75272340425532,
+     "min": 100.0,
+     "n": 23500,
+     "range": 131.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.143199725675566,
+     "search_incomplete": 0,
+     "seconds_mean": 0.06170677735927657,
+     "upper": 116.85111190015665
+    }
+   }
+  },
+  {
+   "bits": 38.25,
+   "eps": "1/326886762695",
+   "methods": {
+    "direct": {
+     "clt": 0.027565242822289678,
+     "conf": 0.95,
+     "eb": 0.09943019328484841,
+     "law_max": null,
+     "max": 130.0,
+     "mean": 117.50169565217391,
+     "min": 100.0,
+     "n": 23000,
+     "range": 130.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.132935141208836,
+     "search_incomplete": 0,
+     "seconds_mean": 0.061111333967591,
+     "upper": 117.60112584545875
+    }
+   }
+  },
+  {
+   "bits": 38.5,
+   "eps": "1/388736063997",
+   "methods": {
+    "direct": {
+     "clt": 0.027672011872522717,
+     "conf": 0.95,
+     "eb": 0.09836174022272828,
+     "law_max": null,
+     "max": 130.0,
+     "mean": 118.26493617021276,
+     "min": 100.0,
+     "n": 23500,
+     "range": 130.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1643454299694396,
+     "search_incomplete": 0,
+     "seconds_mean": 0.06205627456438812,
+     "upper": 118.36329791043549
+    }
+   }
+  },
+  {
+   "bits": 38.75,
+   "eps": "1/462287693163",
+   "methods": {
+    "direct": {
+     "clt": 0.027496214837517005,
+     "conf": 0.95,
+     "eb": 0.09853132213610438,
+     "law_max": null,
+     "max": 131.0,
+     "mean": 119.03174468085106,
+     "min": 103.0,
+     "n": 23500,
+     "range": 131.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1505955981512983,
+     "search_incomplete": 0,
+     "seconds_mean": 0.06307763214498993,
+     "upper": 119.13027600298717
+    }
+   }
+  },
+  {
+   "bits": 39.0,
+   "eps": "1/549755813888",
+   "methods": {
+    "direct": {
+     "clt": 0.02750410747191859,
+     "conf": 0.95,
+     "eb": 0.0985432435124767,
+     "law_max": null,
+     "max": 131.0,
+     "mean": 119.78748936170213,
+     "min": 103.0,
+     "n": 23500,
+     "range": 131.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.151212914567473,
+     "search_incomplete": 0,
+     "seconds_mean": 0.06306845671707859,
+     "upper": 119.88603260521461
+    }
+   }
+  },
+  {
+   "bits": 39.25,
+   "eps": "1/653773525390",
+   "methods": {
+    "direct": {
+     "clt": 0.02737359046810563,
+     "conf": 0.95,
+     "eb": 0.0992163317020392,
+     "law_max": null,
+     "max": 133.0,
+     "mean": 120.55531914893616,
+     "min": 103.0,
+     "n": 23500,
+     "range": 133.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1410046260614832,
+     "search_incomplete": 0,
+     "seconds_mean": 0.06340211635664483,
+     "upper": 120.6545354806382
+    }
+   }
+  },
+  {
+   "bits": 39.5,
+   "eps": "1/777472127994",
+   "methods": {
+    "direct": {
+     "clt": 0.026846341388786367,
+     "conf": 0.95,
+     "eb": 0.09891846753073966,
+     "law_max": null,
+     "max": 137.0,
+     "mean": 121.30520833333334,
+     "min": 105.0,
+     "n": 24000,
+     "range": 137.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.121986606397127,
+     "search_incomplete": 0,
+     "seconds_mean": 0.06348395512298156,
+     "upper": 121.40412680086408
+    }
+   }
+  },
+  {
+   "bits": 39.75,
+   "eps": "1/924575386327",
+   "methods": {
+    "direct": {
+     "clt": 0.02691545026151311,
+     "conf": 0.95,
+     "eb": 0.09902285256120273,
+     "law_max": null,
+     "max": 137.0,
+     "mean": 122.065375,
+     "min": 105.0,
+     "n": 24000,
+     "range": 137.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1274491049992865,
+     "search_incomplete": 0,
+     "seconds_mean": 0.06418749527798745,
+     "upper": 122.16439785256121
+    }
+   }
+  },
+  {
+   "bits": 40.0,
+   "eps": "1/1099511627776",
+   "methods": {
+    "direct": {
+     "clt": 0.026814826205182503,
+     "conf": 0.95,
+     "eb": 0.09887086563432981,
+     "law_max": null,
+     "max": 137.0,
+     "mean": 122.822375,
+     "min": 108.0,
+     "n": 24000,
+     "range": 137.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1194955854964737,
+     "search_incomplete": 0,
+     "seconds_mean": 0.06507619750742966,
+     "upper": 122.92124586563432
+    }
+   }
+  },
+  {
+   "bits": 40.25,
+   "eps": "1/1307547050779",
+   "methods": {
+    "direct": {
+     "clt": 0.02691659690213101,
+     "conf": 0.95,
+     "eb": 0.0990245844967865,
+     "law_max": null,
+     "max": 137.0,
+     "mean": 123.557125,
+     "min": 108.0,
+     "n": 24000,
+     "range": 137.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.127539737685443,
+     "search_incomplete": 0,
+     "seconds_mean": 0.06620394153252232,
+     "upper": 123.65614958449679
+    }
+   }
+  },
+  {
+   "bits": 40.5,
+   "eps": "1/1554944255988",
+   "methods": {
+    "direct": {
+     "clt": 0.02672081216163068,
+     "conf": 0.95,
+     "eb": 0.09920702999153352,
+     "law_max": null,
+     "max": 141.0,
+     "mean": 124.31257142857143,
+     "min": 110.0,
+     "n": 24500,
+     "range": 141.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1339517978439555,
+     "search_incomplete": 0,
+     "seconds_mean": 0.06520428760898851,
+     "upper": 124.41177845856296
+    }
+   }
+  },
+  {
+   "bits": 40.75,
+   "eps": "1/1849150772653",
+   "methods": {
+    "direct": {
+     "clt": 0.026668618357977163,
+     "conf": 0.95,
+     "eb": 0.09912819421300913,
+     "law_max": null,
+     "max": 141.0,
+     "mean": 125.06359183673469,
+     "min": 112.0,
+     "n": 24500,
+     "range": 141.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1297835465023036,
+     "search_incomplete": 0,
+     "seconds_mean": 0.06687713990502216,
+     "upper": 125.1627200309477
+    }
+   }
+  },
+  {
+   "bits": 41.0,
+   "eps": "1/2199023255552",
+   "methods": {
+    "direct": {
+     "clt": 0.0268592649324195,
+     "conf": 0.95,
+     "eb": 0.09941615504489151,
+     "law_max": null,
+     "max": 141.0,
+     "mean": 125.81710204081632,
+     "min": 112.0,
+     "n": 24500,
+     "range": 141.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.14500877984563,
+     "search_incomplete": 0,
+     "seconds_mean": 0.06670125162843396,
+     "upper": 125.91651819586122
+    }
+   }
+  },
+  {
+   "bits": 41.25,
+   "eps": "1/2615094101559",
+   "methods": {
+    "direct": {
+     "clt": 0.02694585580158141,
+     "conf": 0.95,
+     "eb": 0.09954694563890149,
+     "law_max": null,
+     "max": 141.0,
+     "mean": 126.57044897959183,
+     "min": 112.0,
+     "n": 24500,
+     "range": 141.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1519240165460425,
+     "search_incomplete": 0,
+     "seconds_mean": 0.06606502757890807,
+     "upper": 126.66999592523074
+    }
+   }
+  },
+  {
+   "bits": 41.5,
+   "eps": "1/3109888511975",
+   "methods": {
+    "direct": {
+     "clt": 0.026793599967461647,
+     "conf": 0.95,
+     "eb": 0.0997343247464598,
+     "law_max": null,
+     "max": 142.0,
+     "mean": 127.32714285714286,
+     "min": 112.0,
+     "n": 24500,
+     "range": 142.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1397647075779322,
+     "search_incomplete": 0,
+     "seconds_mean": 0.06630423279020341,
+     "upper": 127.42687718188932
+    }
+   }
+  },
+  {
+   "bits": 41.75,
+   "eps": "1/3698301545306",
+   "methods": {
+    "direct": {
+     "clt": 0.026950165905129712,
+     "conf": 0.95,
+     "eb": 0.09997080871050279,
+     "law_max": null,
+     "max": 142.0,
+     "mean": 128.07567346938777,
+     "min": 112.0,
+     "n": 24500,
+     "range": 142.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1522682258896864,
+     "search_incomplete": 0,
+     "seconds_mean": 0.06725835275510218,
+     "upper": 128.17564427809828
+    }
+   }
+  },
+  {
+   "bits": 42.0,
+   "eps": "1/4398046511104",
+   "methods": {
+    "direct": {
+     "clt": 0.02687488114053686,
+     "conf": 0.95,
+     "eb": 0.0998570953458455,
+     "law_max": null,
+     "max": 142.0,
+     "mean": 128.83273469387754,
+     "min": 112.0,
+     "n": 24500,
+     "range": 142.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.146255906436917,
+     "search_incomplete": 0,
+     "seconds_mean": 0.06725899678065513,
+     "upper": 128.93259178922338
+    }
+   }
+  },
+  {
+   "bits": 42.25,
+   "eps": "1/5230188203118",
+   "methods": {
+    "direct": {
+     "clt": 0.026731218581716783,
+     "conf": 0.95,
+     "eb": 0.09964010120331138,
+     "law_max": null,
+     "max": 142.0,
+     "mean": 129.58938775510205,
+     "min": 112.0,
+     "n": 24500,
+     "range": 142.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1347828653548353,
+     "search_incomplete": 0,
+     "seconds_mean": 0.06854664815783033,
+     "upper": 129.68902785630536
+    }
+   }
+  },
+  {
+   "bits": 42.5,
+   "eps": "1/6219777023951",
+   "methods": {
+    "direct": {
+     "clt": 0.026922904239719072,
+     "conf": 0.95,
+     "eb": 0.09992963151194514,
+     "law_max": null,
+     "max": 142.0,
+     "mean": 130.34236734693877,
+     "min": 115.0,
+     "n": 24500,
+     "range": 142.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.150091080989922,
+     "search_incomplete": 0,
+     "seconds_mean": 0.07016319329201268,
+     "upper": 130.4422969784507
+    }
+   }
+  },
+  {
+   "bits": 42.75,
+   "eps": "1/7396603090613",
+   "methods": {
+    "direct": {
+     "clt": 0.026382309176506403,
+     "conf": 0.95,
+     "eb": 0.09997279124783853,
+     "law_max": null,
+     "max": 147.0,
+     "mean": 131.11064,
+     "min": 115.0,
+     "n": 25000,
+     "range": 147.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1283091829899,
+     "search_incomplete": 0,
+     "seconds_mean": 0.07059815204150313,
+     "upper": 131.21061279124783
+    }
+   }
+  },
+  {
+   "bits": 43.0,
+   "eps": "1/8796093022208",
+   "methods": {
+    "direct": {
+     "clt": 0.026356352095439347,
+     "conf": 0.95,
+     "eb": 0.09993358454989933,
+     "law_max": null,
+     "max": 147.0,
+     "mean": 131.84864,
+     "min": 115.0,
+     "n": 25000,
+     "range": 147.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1262151777370235,
+     "search_incomplete": 0,
+     "seconds_mean": 0.06907517494100361,
+     "upper": 131.94857358454988
+    }
+   }
+  },
+  {
+   "bits": 43.25,
+   "eps": "1/10460376406236",
+   "methods": {
+    "direct": {
+     "clt": 0.02636275329815172,
+     "conf": 0.95,
+     "eb": 0.09994325320334088,
+     "law_max": null,
+     "max": 147.0,
+     "mean": 132.61964,
+     "min": 119.0,
+     "n": 25000,
+     "range": 147.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1267315744793924,
+     "search_incomplete": 0,
+     "seconds_mean": 0.07068831806415285,
+     "upper": 132.71958325320335
+    }
+   }
+  },
+  {
+   "bits": 43.5,
+   "eps": "1/12439554047902",
+   "methods": {
+    "direct": {
+     "clt": 0.026228889301196386,
+     "conf": 0.95,
+     "eb": 0.09974105923245463,
+     "law_max": null,
+     "max": 147.0,
+     "mean": 133.36388,
+     "min": 120.0,
+     "n": 25000,
+     "range": 147.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.115932520761779,
+     "search_incomplete": 0,
+     "seconds_mean": 0.06734777007223477,
+     "upper": 133.46362105923245
+    }
+   }
+  },
+  {
+   "bits": 43.75,
+   "eps": "1/14793206181226",
+   "methods": {
+    "direct": {
+     "clt": 0.026357325661637683,
+     "conf": 0.95,
+     "eb": 0.09993505506639397,
+     "law_max": null,
+     "max": 147.0,
+     "mean": 134.13644,
+     "min": 120.0,
+     "n": 25000,
+     "range": 147.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1262937171046845,
+     "search_incomplete": 0,
+     "seconds_mean": 0.07031932252564987,
+     "upper": 134.2363750550664
+    }
+   }
+  },
+  {
+   "bits": 44.0,
+   "eps": "1/17592186044416",
+   "methods": {
+    "direct": {
+     "clt": 0.02592688802459216,
+     "conf": 0.95,
+     "eb": 0.09854545595862668,
+     "law_max": null,
+     "max": 151.0,
+     "mean": 134.91803846153846,
+     "min": 120.0,
+     "n": 26000,
+     "range": 151.0,
+     "range_rule": "observed max (conditional)",
+     "sd": 2.1329907642623347,
+     "search_incomplete": 0,
+     "seconds_mean": 0.0688393390317796,
+     "upper": 135.0165839174971
+    }
+   }
+  }
+ ],
+ "population": "turn = r/(2^521-1), r = 1 + SHA-512 stream mod (2^521-2), index-addressed",
+ "provenance": {
+  "builder_sha256": "87755a9c4948da2ad0105c5dd840120c9a1851dc30946bc073a72093de021055",
+  "pygridsynth": "2.0.0",
+  "python": "3.12.14",
+  "synthback_commit": "e25ce9de9d06336664dae5a1755d16453553824b",
+  "synthback_dirty": false,
+  "synthback_root": "$SYNTHBACK"
+ },
+ "round": 500,
+ "salt": "f5-synthesis-table-v1",
+ "schema": "forshor.f5-synthesis-table/v1",
+ "sha256": "8e90ee74c165012000fe0b04061757a7a20124a4804a929a7990476b63385786",
+ "target_halfwidth": 0.1,
+ "value": "per-angle T: direct = T of the certified word; fallback / mixed_fallback = upper end of the certified E[T] enclosure",
+ "wall_s": 58190.65997004509
+}

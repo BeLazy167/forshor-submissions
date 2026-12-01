@@ -136,6 +136,8 @@ def full_run_of(view: Raw, lean_peak: Any = False) -> Raw:
         **({"readoutQft": f["readoutQft"]} if "readoutQft" in f else {}),
         # The expected price, present only on a panel priced with an expected-T method (`expected_t`).
         **({"expected": f["expected"]} if "expected" in f else {}),
+        # The synthesis methods the expected price was priced with (`fallback_overlay.synthesis_of`), beside it.
+        **({"synthesis": f["synthesis"]} if "synthesis" in f else {}),
         # The HRS-PP-hybrid comparator's price (`comparator_overlay.project`): present only when `price_views` was given
         # a bound hybrid, so every other panel is byte-identical. Never beside `qft` or `readoutQft`; a measured hybrid
         # sits beside the `readout` block it starts from (`ranked_price_of`).

@@ -38,7 +38,7 @@ def test_the_measured_conversion_splits_the_rotations_and_converts_the_rest():
 
 
 @pytest.mark.parametrize("qft,cls", [({"exponent": {"rotation_backend": "fallback"}}, "R:fallback-exponent"),
-                                     ({"data": {"rotation_backend": "ross_selinger"}}, "R:fallback-value"),
+                                     ({"data": {"rotation_backend": "adaptive_b3"}}, "R:fallback-value"),
                                      ({"work": {"backend": "catalytic", "target": "exact", "rotation_backend": "fallback"}},
                                       "R:fallback-catalytic")])
 def test_what_the_split_cannot_name_is_refused_by_name(qft, cls):

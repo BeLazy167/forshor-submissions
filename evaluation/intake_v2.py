@@ -1220,7 +1220,7 @@ def _verify_submission(policy_doc, lean_policy, summary, login, url, token, tree
         # The selection's rotation-fallback families, admitted and named. The price is an expected T count
         # (`export_v2.fallback_overlay`), published as one.
         from export_v2 import fallback_overlay
-        out["localFallbackQualification"] = {"families": rotations, "pricingRule": fallback_overlay.RULE,
+        out["localFallbackQualification"] = {"sites": rotations, "pricingRule": fallback_overlay.RULE,
                                              "ruleSha256": fallback_overlay.rule_fingerprint(), "publishable": True,
                                              "tKind": "expected"}
     if qualify_primitive:
@@ -1335,9 +1335,12 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
     # because it never publishes at all.
     if "localPrimitiveQualification" in v or (isinstance(printed, dict) and PRIMITIVE_KEY in printed):
         raise Refused("format", "primitive qualification is local only; publishing is not enabled")
-    # A rotation-fallback selection is published, as an expected T (`request` splits it off and prices it
-    # at DESIGN_DELTA as `fullRun.expected`). What the split cannot name is refused here, by name, before anything is priced.
-    fallback_rotations(printed, hybrid=isinstance(printed, dict) and COMPARATOR_KEY in printed)
+    # A synthesis-method selection (fallback, mixed fallback, direct) is published, as an expected T (`request` splits it
+    # off and prices it at DESIGN_DELTA as `fullRun.expected`). What the split cannot name is refused here, by name, before
+    # anything is priced. Its resolved per-site methods are this result's synthesis axis in the archive.
+    synthesis_hybrid = isinstance(printed, dict) and COMPARATOR_KEY in printed
+    from export_v2.fallback_overlay import duplicate_key as _synthesis_key
+    synthesis_key = _synthesis_key(fallback_rotations(printed, hybrid=synthesis_hybrid)[1], hybrid=synthesis_hybrid)
     hybrid = "localComparatorQualification" in v or (isinstance(printed, dict) and any(k in printed for k in HYBRID_EXPORT_KEYS))
     if hybrid:
         # The hybrid's refusal is lifted on the VERIFIER route and here: a hybrid qualified by the readout route
@@ -1563,7 +1566,8 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
         template = price_with()
         price = lambda: template                                # noqa: E731
         archived = archive_write(v, readout="semiclassical" if measured else "coherent", primitive=None, design=design,
-                                 **({"comparator": comparator} if comparator is not None else {}))
+                                 **({"comparator": comparator} if comparator is not None else {}),
+                                 **({"synthesis": synthesis_key} if synthesis_key is not None else {}))
         # The archive entry says which boards this submission occupies: your own earlier copy priced the other way keeps
         # the boards both results price alike, so this one is a variant of it and enters the full board alone. The
         # request is priced again with that earlier entry named (`primitiveFrom`) so it carries the same boards; only a
@@ -1708,7 +1712,7 @@ def _run_args(a, ap, verification_path):
     archive_view = (lambda: __import__("publish_v2")._archive_view(a.archive)) if a.archive else None
     archive_write = None
     if a.archive and a.publish_from is not None:
-        def archive_write(v, *, readout="coherent", primitive=None, design=None, comparator=None):
+        def archive_write(v, *, readout="coherent", primitive=None, design=None, comparator=None, synthesis=None):
             # The result kind is the CALLER's: `publish_verification` is the only thing that has checked the compiled
             # document, so it says which result is being archived and this closure only carries it through. The
             # defaults are `archive_policy`'s own (`KIND_DEFAULT`), so a caller that names no axis still writes the
@@ -1724,7 +1728,8 @@ def _run_args(a, ap, verification_path):
             published = set(state.get("submissionIds", []))   # the heads the publisher has actually published
             return ap_.archive_policy(a.archive, v, login=a.login, pull=a.pull, head_sha=a.head_sha, run_id=a.run_id, source=source, summary=summary, token=token_gh,
                                       published_ids=published, readout=readout, primitive=primitive, design=design,
-                                      **({"comparator": comparator} if comparator is not None else {}))
+                                      **({"comparator": comparator} if comparator is not None else {}),
+                                      **({"synthesis": synthesis} if synthesis is not None else {}))
     try:
         if a.publish_from is not None:
             # The trusted workflow supplies the origin; the receipt never does. `trusted_origin` reads GH_TOKEN only

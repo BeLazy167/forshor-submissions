@@ -212,6 +212,7 @@ the QFT design rules and the refusals. The short form:
 |---|---|
 | the default design (coherent readout, exact logical QFT, Ross–Selinger synthesis, `oneQubit` negation), whether left out or written out in full; several tables of the same `k` selected per width band | **submittable for a score**: hosted intake accepts, publishes and ranks it |
 | on the PhaseProduct board: the semiclassical (measured) readout, and beside it a per-family QFT design for the full order-finding run | **submittable for a score**: hosted intake accepts, publishes and ranks it |
+| on the PhaseProduct board, beside the semiclassical readout: synthesis methods (`synthesis`, `<family>Rotations`, `step1`…`step5` := `.fallback`, `.mixedFallback`, `.direct` or `.rossSelinger`; beside the HRS streamed comparator too, where the steps name its own phase products) | **submittable for a score**: published and ranked as an expected T (fallback and mixed fallback by the KLMPP laws, direct by its measured mean, upper 95%); `starter.py forshor-doc` prints it |
 | the standalone synthesis primitives `.catalyticB2` and `.adaptiveB3` | **local only; does not publish**: attested and priced locally; not accepted by hosted intake; no score |
 | the HRS-PP-hybrid comparator (`def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid`), its approximate CT (`submittedHybridApproxCT`, one optional cutoff per transform), its catalytic a = −M route (`submittedScaledCatalyticRoute`, B-Y / B-ext / B-pp) and the `comparator` QFT family | **verified and priced by hosted intake** (draft): accepted only in the shipped forms; published on the full board (draft hybrid publication); a design and its route are priced at `1e-2` only, the design-free hybrid at the other deltas |
 | anything else, including any precision other than δ = 1e-2 | refused, naming what it found |
@@ -446,8 +447,9 @@ you name with `--out` or `--json`.
   synthesis primitive as a way to score: it is local only, attested and priced locally, not accepted by hosted intake, no
   score. Say that plainly rather than hedging.
 - Never put a design key in the table policy JSON. Design options are declared in `Policy.lean` only.
-- Never promise a QFT design on the `exponent` family or on any field other than `data`, `work` and `scratch`, a design
-  without the semiclassical readout, or any precision other than δ = 1e-2. Quote a design's price only from
+- Never promise a QFT design on the `exponent` family or on any field other than `data`, `work` and `scratch` (plus the
+  synthesis-method fields), a design without the semiclassical readout, or any precision other than δ = 1e-2. A synthesis
+  method's T is an expected T, never a worst case: say so whenever you quote it. Quote a design's price only from
   `starter.py forshor-doc` on the measured document ForShor printed for that file, never from the table JSON.
 - Never report a timeout or memory stop as a refusal or as a pass. It is incomplete, it is not a verdict, and it may be retried.
 - Never present a local number as final. The site prices the policy again, and its numbers count.

@@ -7,7 +7,7 @@ DESIGN_KEYS = {"readout", "submittedDesign", "submitted_design", "submitted_read
                "submittedHybridApproxCT", "submitted_hybrid_approx_ct",
                "submittedScaledCatalyticRoute", "submitted_scaled_catalytic_route",
                "submittedHybridStep3", "submitted_hybrid_step3",
-               "phase_product", "synthesis", "synthesis_backend"}
+               "phase_product", "synthesis", "synthesis_backend", "rotation_backend"}
 
 
 # A refusal says WHICH cause refused, because the causes need different actions: a valid request that this check
