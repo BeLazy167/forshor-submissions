@@ -109,6 +109,51 @@ def test_the_aqft_driver_calibrates(band, as_tree):
         assert _numbers(b) == _numbers(t) and b["roles"] == t["roles"]
 
 
+def test_the_standalone_primitive_calibrates(band, as_tree):
+    """The standalone layout (`primitive_overlay._schedule`) over the tree that defers to the bands is the band policy's,
+    and so is the primitive priced on it: a tree's standalone price is the one policy's rule, over its own calls."""
+    from export_v2 import primitive_overlay as po
+    P, _, raw = band
+    tp, _ = as_tree
+    eng = engine.load()
+    import tcost.bloqs  # noqa: F401  (the layout reads eng.tcost.bloqs)
+    a = po._schedule(eng, P.with_widths("exact"), 2048)
+    b = po._schedule(eng, tp, 2048)
+    assert {k: v for k, v in b.items() if k != "paths"} == {k: a[k] for k in b if k != "paths"}
+    for carry in (0, 7, 30):
+        assert po._peak(a, carry) == po._peak(b, carry)
+    fa = eng.fullalg
+    view_band = eng.policy_view.view(P.with_widths("exact"), 2048, 1e-2, "t")
+    view_tree = tree_view_of(raw)
+    sel = {"schema": po.SELECTION_SCHEMA, "scope": "pp", "backend": "catalytic-b2"}
+    bits, _ = po.uniform_b(a["sites"], __import__("fractions").Fraction("0.01"))
+    words = {f"{(1 << j) - 1}/{1 << j}": "H" for j in range(4, bits + 1)}
+    assert po.project(P, view_band, sel, preparation=words) == po.project(tp, view_tree, sel, preparation=words)
+    assert fa.HERO_N == 2048
+
+
+def tree_view_of(raw):
+    from export_v2 import tree_view
+    return tree_view.pp_view(raw, 2048, 1e-2, "t")
+
+
+def test_a_mixed_trees_standalone_layout_is_its_own_calls(mixed):
+    """Over explicit nodes the layout is the sum over the tree's calls, and the peak the deepest of its paths."""
+    from export_v2 import primitive_overlay as po, tree_view
+    tp, _ = mixed
+    import tcost.bloqs  # noqa: F401
+    sched = po._schedule(engine.load(), tp, 2048)
+    view = tree_view.pp_view(tp.raw, 2048, 1e-2, "t")
+    assert sched["sites"] == view["gate_counts"]["rotation"] and sched["leafCalls"] == view["leaf_calls"]
+    assert len(sched["paths"]) > 1
+    assert po._peak(sched, 5) == sched["liveBase"] + 5 + max(
+        max(p["tablePeak"], p["parentExtra"] + max(p["leafHold"], p["leafProducts"] + 5)) for p in sched["paths"])
+    bits, _ = po.uniform_b(sched["sites"], __import__("fractions").Fraction("0.01"))
+    words = {f"{(1 << j) - 1}/{1 << j}": "H" for j in range(4, bits + 1)}
+    out = po.project(tp, view, {"schema": po.SELECTION_SCHEMA, "scope": "pp", "backend": "catalytic-b2"}, preparation=words)
+    assert out["rankedT"] > sched["arithmeticT"] and out["qubits"] > 2 * 2048 and out["sites"] == sched["sites"]
+
+
 def test_the_step_census_calibrates(band, as_tree):
     P, coherent, _ = band
     tp, tc = as_tree
