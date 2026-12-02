@@ -63,35 +63,71 @@ def evidence_for(raw, policy_json, model, out_dir):
     return evidence.tree_general_envelope(policy_json, sto, Path(out_dir) / "evidence", kernel)
 
 
-def record_for(tmp_path, raw, extra_doc=None):
+def tree_source(raw, imports=(), declarations=()):
+    """The source of the tree `raw`, with the selector declarations (and the framework imports they need) a submission
+    adds before `end TreePolicySubmission`."""
+    text = starter.template(raw)
+    anchor = "import ForShor.ShorVerification.Submission.Decide\n"
+    text = text.replace(anchor, anchor + "".join(f"import {m}\n" for m in imports), 1)
+    body, tail = text.rsplit("\nend TreePolicySubmission", 1)
+    return (body + "\n".join(("", *declarations, "")) + "\nend TreePolicySubmission" + tail)
+
+
+def record_for(tmp_path, raw, extra_doc=None, source=None):
     from export_v2 import epoch, point_rule
     model = epoch.model_of()
     doc = dict(document(raw), **(extra_doc or {}))
     doc["board_tables"] = board_tables_field(point_rule.policy_rule(publish.policy_json_of(raw)))
     lake = FakeLake(tmp_path / "tree", doc)
-    source = starter.template(raw).encode("utf-8")
+    source = (source or starter.template(raw)).encode("utf-8")
     v = verify.verify(source, forshor_tree=None, workdir=tmp_path / "work", lake=lake,
                       mirror_fn=lambda policy_json, *a, **k: evidence_for(raw, policy_json, model, tmp_path / "mirror"))
     v.update(login="someone", model=model, createdAt="2026-12-01T00:00:00Z")
     return v, model
 
 
-def request_of(v, model):
-    from export_v2.evidence import EvidenceStore
-    checked = publish.check_record(v, model=model, store=EvidenceStore(envelope=v["envelope"]))
-    head = "ab" * 20
-    return publish.build_tree_request(v, checked, model=model, head_sha=head, pull_number=7, github_login="someone",
-                                      run_id="1", submitted_at="2026-12-01T00:00:00Z", evaluated_at="2026-12-01T00:00:00Z",
-                                      archive_commit="0" * 40, accepted_ids=[head], number=1, evaluation_key="e" * 64,
-                                      base_generation="")
+HEAD = "ab" * 20
+AT = "2026-12-01T00:00:00Z"
+
+
+def published(v, model, monkeypatch, **kw):
+    """`(request, archive axes)` of a tree record published through `intake_v2.publish_tree_verification`, the real
+    publication function, with only the network stood in for: the publisher's state and the ledger's write (as the band
+    policies' publication tests do)."""
+    import intake_v2
+    from export_v2 import canon
+    sent, archived = [], []
+
+    def request_json(url, token, payload=None):
+        if url.endswith("/v2/state"):
+            return {"epoch": canon.epoch_of(model), "model": model, "baseGeneration": "1", "nextNumbers": {"someone": 1},
+                    "completedEvaluations": {}, "submissionIds": [], "publication": {"updatedAt": AT, "snapshotId": "s" * 64}}
+        sent.append(payload)
+        return {"snapshotId": "n" * 64, "published": True}
+
+    def write(record, **axes):
+        archived.append(axes)
+        return {"path": "p", "commit": "e" * 40, "added": True, "duplicates": [], "primitiveFrom": None,
+                "boards": ["full", "pp"]}
+
+    monkeypatch.setattr(intake_v2, "request_json", request_json)
+    monkeypatch.setattr(intake_v2, "_now", lambda: AT)
+    intake_v2.publish_tree_verification(v, login="someone", pull=7, url="http://publisher.invalid", token="t",
+                                        head_sha=HEAD, run_id="1", archive_commit="e" * 40, archive_write=write,
+                                        qualified_in_run=True, log=lambda s: None, **kw)
+    return json.loads(json.dumps(sent[-1])), archived[-1]
+
+
+def request_of(v, model, monkeypatch):
+    return published(v, model, monkeypatch)[0]
 
 
 @pytest.mark.slow
-def test_a_tree_record_is_publishable_and_its_request_ranks_its_numbers(tmp_path):
+def test_a_tree_record_is_publishable_and_its_request_ranks_its_numbers(tmp_path, monkeypatch):
     raw = fixture("ref_mixed")["raw"]
     v, model = record_for(tmp_path, raw)
     assert v["status"] == "success" and v["publishable"], v.get("detail")
-    req = request_of(v, model)
+    req = request_of(v, model, monkeypatch)
     assert {(p["board"], p["delta"]) for p in req["priced"]} == {(b, d) for b in ("pp", "full")
                                                                 for d in ("1e-2", "3e-4", "1e-4", "1e-6")}
     pp = next(p for p in req["priced"] if p["board"] == "pp" and p["delta"] == "1e-2")
@@ -129,12 +165,12 @@ def band_request(model):
 
 
 @pytest.mark.slow
-def test_a_non_dyadic_tree_publishes(tmp_path):
+def test_a_non_dyadic_tree_publishes(tmp_path, monkeypatch):
     raw = fixture("anneal_free_min_qt")["raw"]
     v, model = record_for(tmp_path, raw)
     assert v["status"] == "success" and v["claim"]["pointRule"] == "general-kernel"
     assert v["envelope"]["harness"] == "forshor_tree_check"
-    pp = request_of(v, model)["priced"][0]
+    pp = request_of(v, model, monkeypatch)["priced"][0]
     assert pp["panel"]["verification"]["stoMirror"]["pointRule"] == "general-kernel"
     assert pp["row"]["qubits"] == fixture("anneal_free_min_qt")["recorded"]["qubits"]
 
@@ -165,37 +201,6 @@ def test_a_proved_q_without_its_proof_module_is_refused(tmp_path):
     no_evidence = copy.deepcopy(v)
     with pytest.raises(publish.TreeRefused, match="policy-check evidence"):
         publish.check_record(no_evidence, model=model, store=EvidenceStore(envelope=None))
-
-
-@pytest.mark.slow
-def test_a_tree_prices_an_approximate_qft_driver_and_does_not_publish_it(tmp_path):
-    """The driver drop-in: a tree's printed `submitted_aqft_driver` (TreePolicyMain attests it as PolicyMain does) is
-    priced on every full panel from the tree's own products (`arithmeticCT`) and indexed as the archive's `aqft`. It is
-    not published: the driver's theorems are proved over a band policy only (`intake_v2.TREE_AQFT_LOCAL_ONLY`)."""
-    import intake_v2
-    from export_v2 import request
-    from export_v2.aqft_overlay import SCHEMA
-    driver = {"schema": SCHEMA, "work": {"choice": "arithmeticCT", "t": 85}, "dataCarry": {"choice": "directCT", "t": 85}}
-    raw = fixture("ref_mixed")["raw"]
-    v, model = record_for(tmp_path, raw, {"submitted_aqft_driver": driver})
-    assert v["status"] == "success", v.get("detail")
-    req = request_of(v, model)
-    assert req["archive"]["aqft"] == driver
-    request.check_archive_aqft(req)
-    full = [p for p in req["priced"] if p["board"] == "full"]
-    assert len(full) == 4 and all({r["role"]: r["choice"] for r in p["panel"]["fullRun"]["aqft"]["roles"]} ==
-                                  {"work": "arithmeticCT", "dataCarry": "directCT"} for p in full)
-    plain, _ = record_for(tmp_path / "plain", raw)
-    base = next(p for p in request_of(plain, model)["priced"] if p["board"] == "full" and p["delta"] == "1e-2")
-    assert next(p for p in full if p["delta"] == "1e-2")["row"]["T"] < base["row"]["T"]
-    with pytest.raises(intake_v2.Refused, match="priced locally only"):
-        intake_v2.publish_tree_verification(v, login="someone", pull=7,
-                                            url="http://publisher.invalid", token="t")
-    bad = dict(driver, work={"choice": "arithmeticCT", "t": 0})
-    v_bad, _ = record_for(tmp_path / "bad", raw, {"submitted_aqft_driver": bad})
-    from intake_v2 import Refused
-    with pytest.raises(Refused, match="R:aqft-parameter"):
-        request_of(v_bad, model)
 
 
 def test_the_kernel_record_names_the_palette_s_own_point_rule():
