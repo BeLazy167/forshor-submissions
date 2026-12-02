@@ -328,10 +328,35 @@ def submittedFullRunDesign : Shor.FullRunDesign :=
 * refused: `exponentRotations` (the semiclassical run has no exponent QFT), a method on a catalytic family, a selective
   kick or a catalytic step beside a method, and any multiplier topology but the reference one.
 
+**Synthesis methods beside the HRS streamed comparator: two more combinations.** Beside `.hrsPPHybrid`, methods are also
+accepted in these two forms. Both are priced, published and ranked on the full board at `1e-2` only, on an expected T
+(the labels above apply), and the hybrid's allowances (cutoffs, the comparator term, the driver's cuts) must fit that
+row's pool.
+
+* *On the coherent readout.* The file leaves `submittedDesign` out, or writes `{ readout := .coherent }`, declares
+  `submittedComparator := .hrsPPHybrid` and a `submittedFullRunDesign` that carries synthesis methods only:
+  `synthesis`, `dataRotations`, `workRotations`, `comparatorRotations`, `step1`, `step2`, `step5`, each `.fallback`,
+  `.mixedFallback`, `.direct` or `.rossSelinger`. A global `synthesis` also sets the comparator's Step 3 and Step 4
+  products, its phase-gradient rotations and the exponent register's inverse QFT, which the coherent run keeps. A QFT
+  family design, a catalytic step or kick, a method on `step4` and `exponentRotations` are refused by name. The measured
+  ancilla of fallback and mixed fallback is counted in the ranked Q, not in a proved count. The rotation count R of the
+  pool division is the coherent run's (it includes the exponent QFT's rotations), where on the semiclassical readout it is the
+  run's feed-forward phases.
+* *Beside the approximate-QFT driver.* `def submittedAqftDriver : Shor.AqftDriver := { work := .directCT 85, dataCarry := .classic 60 }`
+  (with `import ForShor.ShorVerification.Framework.AqftDriver`; one public `def` at column 0 directly in
+  `namespace PolicySubmission`, one literal on its own line setting only `work`, `dataCarry`, `scratch`, each `.exact`,
+  `.classic m`, `.directCT t` or `.arithmeticCT t`). Beside the hybrid the driver is the hybrid's own cuts: `work` is
+  `t1` and `t5`, `dataCarry` is `t2`, `.directCT t` the leading-bit cut, `.arithmeticCT t` the truncated cut and
+  `.classic m` the classic cut. A `scratch` role (`R:aqft-hybrid-scratch`) and a role on a transform the file already
+  cuts (`R:aqft-stacked`) are refused. The pool division is one: the cuts' allowance is carved first, then the families,
+  the comparator term and the catalyst preparation, and the rest is divided over the run's rotations; each site's
+  method is priced at that ε. A catalytic step beside the driver is refused (`R:aqft-catalytic-step`). A method beside
+  the driver **without** the hybrid (on the reference multiplier) is refused (`R:aqft-synthesis`).
+
 **What hosted intake refuses.** Each of these is refused by name, with the line and the cause, before anything is priced. A
 refused submission is not published and nothing is written to the archive.
 
-* a design in a file that does not declare the semiclassical readout;
+* a QFT design in a file that does not declare the semiclassical readout (the methods-only design of the first combination above is the one design the coherent readout takes);
 * a design on the PhaseTripleProduct board;
 * the `exponent` family;
 * any field other than `data`, `work`, `scratch`, the catalytic steps of the next section and the synthesis methods below;
