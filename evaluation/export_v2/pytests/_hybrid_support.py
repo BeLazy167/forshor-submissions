@@ -8,6 +8,10 @@ A coherent exact, B measured exact, C measured `{t1, t2, t5} truncated 85`, D co
 same, H measured members 85 + data catalytic/exact. F, G and H are byte-identical to earlier runs (made with
 a temporary `comparatorPriced` patch); A-E were re-emitted and differ from earlier runs only by the keys
 The member cuts and the intake binding added (`families.cmp*`, `checks.selection`, the v2 approximate-CT object, the longer agreement list).
+All eight (and I, J below and in the other hybrid tests) were re-printed the same way at the operational pin once the
+hybrid's definitions moved into ForShor's own tree (`hybrid/`): only the hybrid block's provenance text
+(`checks.definitions_from` for `checks.vendored_from`, the census and agreement-scope wording, a template's provenance,
+`not_emitted`) and the IR agreement list (the approximate-QFT driver's probes) differ; every count is unchanged.
 `doc(key)` re-labels a v1 approximate-CT object to v2 (none of the current exports carries one; kept for the mutants);
 `raw(key)` is the recorded document unchanged. `explicit_scratch_semiclassical` is the same executable's default
 measured document with an explicit `.scratch`, byte-identical to the baseline (sha256 below).
@@ -32,14 +36,14 @@ DOCS = {"A": "hybrid_e2e_A_coherent", "B": "hybrid_e2e_B_measured", "C": "hybrid
         "F": "hybrid_e2e_F_measured_members85", "G": "hybrid_e2e_G_coherent_members85",
         "H": "hybrid_e2e_H_measured_members85_data_cat"}
 #: sha256 of the printed bytes, before compression.
-DOC_SHA256 = {"A": "9cceca94666cff9c941f9fb7e22f231d30b475931299f69b430ed232b2fe4649",
-              "B": "cd08ee849cdd2ca19f467cf54244e96468ad1df67b751e474d03720c31e4a10b",
-              "C": "ac09dbf1362ae37fd9a259d4908b3047d6b35e33e7c5eba3da731ca6034f77a5",
-              "D": "4542826fe5922ba1df61e84b7ef9aa8e2c32bf8fdbfe7634cdf9bfd45718a5f1",
-              "E": "1a06a5f38198b478b692c1931c17dedeabd5a904808456d2c34a6f6cac241ba4",
-              "F": "6881823179903ab75a51089887e7f569363fc31c28d3502a76b10e0e15cebac1",
-              "G": "d4bdab9a3274780bb3e2db183e68d5296a7c1bd45ec652dbf47f692d3ac7f536",
-              "H": "abdc082d18737fe66672fcac9ec8c8cbc1c4a6e5c050714e729a45897c260355"}
+DOC_SHA256 = {"A": "462729419ba5e0ddc7586a4308cf886d3926e977aa285cd7f42ddfcf6ff92af3",
+              "B": "4f97ece48a2f9bc6dc1a660ede3cd594f7a2c24c24d9fe326c6f97378c2aa50f",
+              "C": "bb847de371da34938278ff67eb5c21b2bf051eb933457d87356808fc2dc76405",
+              "D": "ec0da022cffb777daa60b210e0bcc2b822e65579ab8868608b5cf201db7e21a2",
+              "E": "5d6946f0fa68301341a54e5c531c82d7bdf80a7ac9b60a34b663c5c2e5d15e21",
+              "F": "fed3627749de5cd92457389417ad3f58b0e31b28a306ebabe3e8a167015945d3",
+              "G": "f50021d8e2775e8081507ec3693371f6836d5ba9eafad53973a4e86d9b235264",
+              "H": "5228f6bbef731821aed5749835e5993ade62a960b7b225e6753a43f88f231291"}
 EXPLICIT_SCRATCH_SHA256 = "b28e1912b7c071d724893662c6b0c77a433e32e731a1e27597fb1c9865457961"
 
 #: The frozen reference model lives outside this repository; it is named only by its environment variable, and the
