@@ -164,3 +164,15 @@ def test_the_plan_of_a_design_that_carries_synthesis_methods(priced):
     methods["submitted_full_run"]["design"]["synthesis"] = {"global": "mixed_fallback"}
     assert phase_shard.plan(plain) == [{"step": "step1", "index": 0, "count": 1}, {"step": "step5", "index": 0, "count": 1}]
     assert phase_shard.plan(methods) == phase_shard.plan(plain)
+
+
+@pytest.mark.slow
+def test_the_plan_of_a_tree_document_reads_the_tree_through_its_provider():
+    """A tree's print plans shards as a band policy's does: the same leaf census, over the tree's own calls."""
+    from tree_route import starter
+    from tree_route.tests.test_tree_route import document
+    doc = document(starter.EXAMPLES["bands"]())
+    doc["submitted_readout"] = "semiclassical"
+    plan = phase_shard.plan(document_with(doc, "step1", "step2", "step5"))
+    assert [(e["step"], e["index"]) for e in plan] == [("step1", 0), ("step5", 0)] and plan[0]["count"] == plan[1]["count"]
+    assert phase_shard.plan(document_with(doc, "step2", "step4")) == []

@@ -75,11 +75,21 @@ The T count is evaluated, not proved.
 
 ## Publication
 
-`intake_v2.publish_tree_verification` publishes a tree's record on the path a policy's takes (handle, model and epoch
-against the live publisher, the archive entry, `publish_v2_with_recovery`). Nothing in the record is trusted:
-`tree_route/publish.py` re-checks the printed tree against the digest, the Python mirror, the board rules, the bands'
-policy-check evidence and the PhaseProduct board's qubit proof, then prices every board and delta from
-`export_v2/tree_view.py` and maps them with `mapping.panel_of` / `mapping.row_of`.
+A tree is verified and published as a band policy is, with the tree's PhaseProduct provider
+(`export_v2/pp_provider.py`) as the only difference. `tree_route.verify` binds the printed document's selections with the
+functions a policy's verification uses (`intake_v2.gate_readout_selections`, `bind_readout_route`,
+`qualification_record`: the document gates, the readout evidence, the hybrid's census and its pool, the full-board
+primitive, the driver) and writes the same `local*Qualification` keys. `intake_v2.publish_verification` (also reached as
+`publish_tree_verification`) publishes the record on the path a policy's takes: handle, model and epoch against the live
+publisher, the trusted origin of a readout receipt, the archive entry, `publish_v2_with_recovery`, and the request
+builders of `export_v2/request.py`. Nothing in the record is trusted: `tree_route/publish.py` re-checks the printed tree
+against the digest, the Python mirror, the board rules, the bands' policy-check evidence and the kernel proofs of the
+qubit counts, and every selection is bound again from the printed document and the source. Every board and delta is then
+priced by `pricing.price_views` from `export_v2/tree_view.py` and mapped with `mapping.panel_of` / `mapping.row_of`.
+
+The HRS-PP-hybrid and the approximate-QFT driver are refused at verification, by name (`R:tree-lowerer-proofs`), until
+their Lean proofs are stated over a tree's lowerer: `pp_provider.TREE_SELECTORS_AWAITING_PROOFS` lists them, and removing
+a name from it admits that selector on the same rules as a policy's.
 
 - **Rows** are rows like any other (the site's strict row schema), ranked by Q × T with every other row of the board.
 - **Panels** carry the tree (`panel.tree`), which the site draws instead of the band ladder. Their `levels` are the tree
@@ -90,7 +100,8 @@ policy-check evidence and the PhaseProduct board's qubit proof, then prices ever
   `QubitCount.TreeReferenceBalancedPeakIs`, both 2048-bit exponent widths), labelled kernel-checked; the panel carries
   the module's sha256 as `tree.fullQubitsProof`, and a record without the module, or whose module states another
   number, is refused.
-- **Archive.** The entry records `"route": "tree"` and the same readout, design and comparator axes a policy's does.
+- **Archive.** The entry records `"route": "tree"` and the same readout, design, synthesis, full-board primitive,
+  comparator and driver axes a policy's does.
 
 ## Open decisions
 
