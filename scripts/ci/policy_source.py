@@ -118,15 +118,15 @@ _HYBRID_FORMS = {
 }
 _HYBRID_DECL = {name: re.compile(rf'def[ \t]+{name}[ \t]*{form}[ \t]*(?:\n|\Z)') for name, (form, _) in _HYBRID_FORMS.items()}
 # The approximate-QFT driver's declaration, under the same discipline: one public `def` at column 0 directly inside
-# `namespace PolicySubmission`, the repo's type, one structure literal on the declaration's own line that sets only roles
-# (`work`, `dataCarry`, `scratch`), each to `.exact` or a constructor with a numeral (`.classic m`, `.directCT t`,
-# `.arithmeticCT t`). `{ }` is the all-exact driver, identical to omission. Lean decides validity (`R:aqft-*`).
+# `namespace PolicySubmission` (or a tree's `namespace TreePolicySubmission`), the repo's type, one structure literal on
+# the declaration's own line that sets only roles (`work`, `dataCarry`, `scratch`), each to `.exact` or a constructor
+# with a numeral (`.classic m`, `.directCT t`, `.arithmeticCT t`). `{ }` is the all-exact driver, identical to omission. Lean decides validity (`R:aqft-*`).
 AQFT_SELECTOR = re.compile(r"(?<![\w'])submittedAqftDriver(?![\w'])")
 _AQFT_CHOICE = rf'(?:\.|{_SHOR}AqftChoice\.)(?:exact|(?:classic|directCT|arithmeticCT)[ \t]+\d+)'
 _AQFT_ROLE = rf'(?:work|dataCarry|scratch)[ \t]*:=[ \t]*{_AQFT_CHOICE}'
 _AQFT_FORMS = {
     'submittedAqftDriver': (rf':[ \t]*{_SHOR}AqftDriver[ \t]*:=[ \t]*\{{[ \t]*(?:{_AQFT_ROLE}(?:[ \t]*,[ \t]*{_AQFT_ROLE})*)?[ \t]*\}}',
-                            ('PolicySubmission',)),
+                            _PP_BOARDS),
 }
 _AQFT_DECL = {name: re.compile(rf'def[ \t]+{name}[ \t]*{form}[ \t]*(?:\n|\Z)') for name, (form, _) in _AQFT_FORMS.items()}
 _AQFT_EXACT = re.compile(rf'def[ \t]+submittedAqftDriver[ \t]*:[ \t]*{_SHOR}AqftDriver[ \t]*:=[ \t]*\{{[ \t]*'
@@ -813,10 +813,14 @@ def validate_tree(text):
                          "file's header, before the first command")
     design = check_full_run_selector(text) or 'submittedFullRunDesign' in default_selectors(text)[1]
     comparator = check_comparator_selector(text) or any(n in default_selectors(text)[1] for n in COMPARATOR_SELECTORS)
-    allowed = (set(TREE_IMPORTS) | ({FULL_RUN_IMPORT} if design else set()) | ({COMPARATOR_IMPORT} if comparator else set()))
+    check_aqft_selector(text)
+    aqft = aqft_mentioned(text)
+    allowed = (set(TREE_IMPORTS) | ({FULL_RUN_IMPORT} if design else set()) | ({COMPARATOR_IMPORT} if comparator else set())
+               | ({AQFT_IMPORT} if aqft else set()))
     if (unapproved := [m for m in imports if m not in allowed]):
-        raise ValueError(f'{IMPORT_REFUSAL}: a tree submission imports only {", ".join(TREE_IMPORTS)} (and the full-run '
-                         f'or comparator framework beside the selector that needs it); this file imports {", ".join(unapproved)}')
+        raise ValueError(f'{IMPORT_REFUSAL}: a tree submission imports only {", ".join(TREE_IMPORTS)} (and the full-run, '
+                         f'comparator or approximate-QFT driver framework beside the selector that needs it); this file '
+                         f'imports {", ".join(unapproved)}')
     if len(set(imports)) != len(imports) or TREE_REQUIRED_IMPORT not in imports:
         raise ValueError(f'{IMPORT_REFUSAL}: a tree submission imports {TREE_REQUIRED_IMPORT}, and each module once')
     rest = '\n'.join(lines[index:])

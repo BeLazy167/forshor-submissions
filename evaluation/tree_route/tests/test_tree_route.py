@@ -195,6 +195,16 @@ def test_tree_tokens_and_shape_rules():
                     "def submittedDesign : Shor.SubmissionDesign := { readout := .semiclassical }\n\ndef tree"))
     assert "the flag-carry Step 3" in refusal(GOOD.replace(
         "def tree", "def submittedHybridStep3 : Shor.HybridStep3 := .flagCarry\n\ndef tree"))
+    # The approximate-QFT driver: its framework is imported beside its declaration, and only there.
+    with_import = GOOD.replace("import ForShor.ShorVerification.Framework.Policy\n",
+                               "import ForShor.ShorVerification.Framework.Policy\n"
+                               f"import {policy_source.AQFT_IMPORT}\n", 1)
+    policy_source.validate(with_import.replace(
+        "def tree", "def submittedAqftDriver : Shor.AqftDriver := { work := .arithmeticCT 85, dataCarry := .directCT 85 }"
+                    "\n\ndef tree", 1))
+    assert "imports " + policy_source.AQFT_IMPORT in refusal(with_import)
+    assert policy_source.AQFT_REFUSAL in refusal(with_import.replace(
+        "def tree", "def submittedAqftDriver : Shor.AqftDriver := default\n\ndef tree", 1))
     fewer = GOOD.replace("import ForShor.ShorVerification.Framework.ToomCookTable\n", "")
     policy_source.validate(fewer)
 
