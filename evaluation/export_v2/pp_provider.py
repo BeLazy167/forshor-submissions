@@ -32,6 +32,15 @@ from typing import Any, Dict
 from . import engine
 
 
+#: The selectors a tree's lowerer does not yet carry the Lean proofs for: the HRS-PP-hybrid's and the approximate-QFT
+#: driver's error and peak theorems are stated over a band policy, and their versions over `PhaseProductLowerer.ofTree`
+#: have not landed. A tree that selects one is refused at verification by name (`PhaseProduct.refused_selectors`), and
+#: this tuple is the only place that says so: once the proofs land, empty it (or drop the name) and a tree with that
+#: selector is verified and published through the same path as a band policy (`pytests/test_tree_publication.py` holds
+#: the enabled-state tests, which run once a name leaves this list).
+TREE_SELECTORS_AWAITING_PROOFS = ("hrs-pp-hybrid", "aqft-driver")
+
+
 def _fa():
     return engine.load().fullalg
 
@@ -40,9 +49,33 @@ class PhaseProduct:
     """The interface. Concrete providers are hashable (the overlays memoize per provider)."""
 
     route = "?"
+    #: The selectors (`TREE_SELECTORS_AWAITING_PROOFS`'s names) whose Lean proofs this provider's lowerer still lacks.
+    awaiting_proofs: tuple = ()
 
     def to_json(self) -> Dict[str, Any]:
         raise NotImplementedError
+
+    def export_view(self, printed: Dict[str, Any]) -> Dict[str, Any]:
+        """`printed` as the export the readout route's gates rule on: the document itself for a band policy."""
+        return printed
+
+    def panel(self, view: Dict[str, Any], *, board: str, **panel_args) -> Dict[str, Any]:
+        """The panel of one board's view (`mapping.panel_of`)."""
+        from . import mapping
+        return mapping.panel_of(view, board=board, **panel_args)
+
+    def readout_evidence(self, document: Dict[str, Any], verifier_pin: str, lean_source: bytes) -> Dict[str, Any]:
+        """The measured readout's evidence for a submission whose document is not a policy export: the rule, the pin,
+        the document's digest, the priced bands and the source (`readout_overlay.bind_compiled_readout`'s fields, from the
+        document as it is given, for a provider that has no reference IR to re-check)."""
+        from hashlib import sha256
+        from . import readout_overlay
+        from .canon import policy_digest, sha256_hex
+        if verifier_pin != readout_overlay.VERIFIER_PIN:
+            raise ValueError("readout requires the pinned verifier build")
+        return {"mode": "semiclassical", "pricingRule": readout_overlay.RULE, "ruleSha256": readout_overlay.rule_fingerprint(),
+                "verifierPin": verifier_pin, "irSha256": sha256_hex(document),
+                "policyDigest": policy_digest(self.policy.to_json()), "sourceSha256": sha256(lean_source).hexdigest()}
 
 
 class BandProvider(PhaseProduct):
@@ -109,10 +142,13 @@ class TreeProvider(PhaseProduct):
     every phase-product call, the board's exact widths and one-qubit negation."""
 
     route = "tree"
+    awaiting_proofs = TREE_SELECTORS_AWAITING_PROOFS
 
-    def __init__(self, raw: dict):
+    def __init__(self, raw: dict, proofs=None):
         from . import tree_overlay
         self.raw = raw
+        #: The record's kernel proofs the panel names (`widths`, `fullQubits`), set by the publisher from the checked record.
+        self.proofs = proofs
         self.run = tree_overlay.run_of(raw)
         self.policy = self.run.policy
         from .canon import policy_digest
@@ -129,6 +165,28 @@ class TreeProvider(PhaseProduct):
         """The identity a cache keys on: the bands (a policy's own `mode` and `bands`) and the tree."""
         doc = self.policy.to_json()
         return {"mode": f"tree:{doc['mode']}", "bands": {"bands": doc["bands"], "tree": list(self.raw["tree"])}}
+
+    def export_view(self, printed):
+        """A printed tree document as the policy export the readout route's gates read: the same keys, under the schema
+        its readout selects (a tree prints no reference IR; the gates read the selection keys)."""
+        from .readout_overlay import MEASURED_SCHEMA
+        readout = printed.get("submitted_readout", "coherent")
+        schema = MEASURED_SCHEMA if readout == "semiclassical" else "forshor.policy-submission/v1"
+        return {**printed, "schema": schema, "submitted_readout": readout}
+
+    def panel(self, view, *, board, **panel_args):
+        """The panel of `view`: the band policy's own (`mapping.panel_of`), with the tree the site draws and the kernel
+        proofs of the widths and of the full board's Q."""
+        from . import tree_view
+        panel = tree_view.tree_panel(view, self.raw, board=board, **panel_args)
+        if self.proofs is not None:
+            panel["tree"]["widthsProof"] = {"theorem": self.proofs["widths"]["theorem"],
+                                            "moduleSha256": self.proofs["widths"]["sha256"]}
+            if board == "full":
+                panel["tree"]["fullQubitsProof"] = {"theorem": self.proofs["fullQubits"]["theorem"],
+                                                    "moduleSha256": self.proofs["fullQubits"]["sha256"],
+                                                    "extra": self.proofs["fullQubits"]["extra"]}
+        return panel
 
     def _impl(self, impl):
         if impl != self.run.impl:
@@ -184,6 +242,50 @@ class TreeProvider(PhaseProduct):
     def leaf_census(self, coherent, step, inst):
         from . import leaf_census
         return leaf_census.tree_leaf_census(self, coherent, step, inst)
+
+    def standalone_schedule(self, eng, n):
+        """`primitive_overlay._schedule`'s layout of one root, over the tree's calls: each recursing call's own level
+        (the engine's call graph at the call's width and its common child width), each leaf's four Ands per product
+        cell, one phase site on each operand bit of every leaf, and the live-slot peak along every distinct root-to-leaf
+        path (`paths`), which the overlay's bound takes the deepest of. A tree that defers to the bands at its root is
+        the band policy's schedule exactly (`pytests/test_primitive_overlay.py`)."""
+        from . import tree_view
+        tb, currency = eng.tcost.bloqs, eng.tcost.currency
+        from qualtran.resource_counting import QECGatesCost, get_cost_value
+        policy, calls = tree_view.walk(self.raw, n)
+        sides = tb.arity(policy.mode)
+        table_t = table_meas = leaf_t = leaf_meas = sites = leaves = 0
+        stack, paths = [], set()
+        for call in calls:
+            depth = call[1]
+            del stack[depth:]
+            above = stack[-1] if stack else (0, 0)             # (parent extra, table peak) of the call's parent
+            if call[0] == "node":
+                _, _, w, _, table, child, _ = call
+                for bloq, mult in tb._level_call_graph(policy.mode, table, w, child, ()).items():
+                    g = get_cost_value(bloq, QECGatesCost())
+                    if g.rotation:
+                        raise ValueError("standalone arithmetic must not contain an uncharged rotation")
+                    table_t += mult * int(g.t + currency.TS_PER_TOFFOLI * (g.toffoli + g.and_bloq + g.cswap))
+                    table_meas += mult * int(g.measurement)
+                extra = above[0] + sides * (table.k * child - w)
+                ops = {op[0] for op in table.ops}
+                stack.append((extra, max(above[1], extra + max(child - 1 if "addScaled" in ops else 0,
+                                                              int("negate" in ops)))))
+            else:
+                w = call[2]
+                products, cells = (2 * w, w * w) if sides == 2 else (5 * w, 3 * w * w)
+                leaves += 1
+                sites += 2 * w if sides == 2 else 3 * w - 2
+                leaf_t += currency.TS_PER_TOFFOLI * 4 * cells
+                leaf_meas += 4 * cells
+                paths.add((above[1], above[0], products, products + 2 * (sides - 1) * w + 1))
+        deepest = max(c[1] for c in calls)
+        width = max(c[2] for c in calls if c[1] == deepest)
+        return {"sides": sides, "leafCalls": leaves, "leafWidth": width, "sites": sites,
+                "arithmeticT": table_t + leaf_t, "arithmeticMeasurements": table_meas + leaf_meas,
+                "liveBase": sides * n,
+                "paths": [dict(zip(("tablePeak", "parentExtra", "leafProducts", "leafHold"), p)) for p in sorted(paths)]}
 
 
 def of(policy) -> PhaseProduct:

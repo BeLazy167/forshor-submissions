@@ -804,8 +804,9 @@ def bind_compiled_hybrid(policy, document, *, verifier_pin, lean_source, selecti
 
     `provider` (a `pp_provider` PhaseProduct) is a submission whose document is not a policy export (a tree's,
     `tree_route.publish`): the block is checked exactly as a policy's, against the provider's reserves and peaks, and
-    the checks that read a policy export's own fields (its measured readout IR, its retained reference templates, its
-    bands as the priced policy) are the provider's to make, not this function's."""
+    the checks that read a policy export's own fields (its retained reference templates, its bands as the priced policy)
+    are the provider's to make, not this function's; a measured hybrid's readout evidence is the provider's
+    (`PhaseProduct.readout_evidence`), bound on the document given here, as a policy's is."""
     from intake_v2 import policy_from_document
     from .canon import policy_digest
     from . import readout_overlay
@@ -834,7 +835,8 @@ def bind_compiled_hybrid(policy, document, *, verifier_pin, lean_source, selecti
              f"provider {block.get('provider')!r} is not one of {PROVIDERS} (the board prices the balanced route)")
         evidence = {}
         if provider is not None:
-            pass
+            if readout == "measured":
+                evidence["readout"] = provider.readout_evidence(document, verifier_pin, lean_source)
         elif readout == "measured":
             evidence["readout"] = readout_overlay.bind_compiled_readout(policy, document, verifier_pin=verifier_pin,
                                                                          lean_source=lean_source)

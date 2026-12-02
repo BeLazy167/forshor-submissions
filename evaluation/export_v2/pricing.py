@@ -85,7 +85,13 @@ def price_views(policy: Any, title: str, delta_key: str, boards: Iterable[str], 
     (`full_board_primitive.expected_with`); the global method is refused beside the primitive."""
     eng = engine.load()
     delta = DELTA_VALUES[delta_key]
-    P = policy.with_widths("exact")
+    from . import pp_provider
+    # A PhaseProduct provider other than a band policy (a tree) is priced through the same guards and hooks below; only
+    # the two views come from its own recursion (`tree_view`).
+    pp = policy if isinstance(policy, pp_provider.PhaseProduct) and policy.route != "policy" else None
+    if isinstance(policy, pp_provider.BandProvider):
+        policy = policy.policy
+    P = policy.with_widths("exact") if pp is None else None
     boards = list(boards)
     if hybrid is not None:
         # A precondition on the caller, as the design's below: a hybrid's full-board row exists at HYBRID_DELTA only
@@ -122,7 +128,19 @@ def price_views(policy: Any, title: str, delta_key: str, boards: Iterable[str], 
     price_full = pricer or eng.fullalg.price_full
     out: Dict[str, Dict[str, Any]] = {}
     for board in boards:
-        if board == "full":
+        if pp is not None:
+            from . import tree_view
+            title_here = f"{title}, full order finding, n = {N}" if board == "full" else title
+            if board == "full":
+                view = tree_view.full_view(pp, N, delta, delta_key, title_here, measured=measured, design=design,
+                                           hybrid=hybrid, full_primitive=full_primitive, fallback=fallback, aqft=aqft)
+            else:
+                view = tree_view.pp_view(pp.raw, N, delta, title_here)
+                if primitive:
+                    from .primitive_overlay import project
+                    view["primitive"] = project(pp, view, primitive, preparation=preparation)
+            out[board] = view
+        elif board == "full":
             if P.mode != eng.tables.PAIR:
                 raise ValueError("only a PhaseProduct policy is priced on the full order-finding board")
             full = price_full(P, N, delta, detail=True)
