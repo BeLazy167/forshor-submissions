@@ -2012,6 +2012,14 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
     return result
 
 
+#: A tree's approximate-QFT driver is checked and priced (`tree_route.publish.build_tree_request`), not published: the
+#: driver's error and peak theorems the panel cites (`Hybrid.aqftLowSpec`, `aqftCore_factAll`, ...) are proved over a band
+#: policy, and their versions over a tree's phase-product lowerer wait for the hybrid in ForShor (wave 1.5).
+TREE_AQFT_LOCAL_ONLY = ("a tree's approximate-QFT driver is priced locally only: the driver's error and peak theorems are "
+                        "proved over a band policy, not yet over a tree's phase-product lowerer, so its panel would cite "
+                        "a proof of another circuit")
+
+
 def publish_tree_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, token: str,
                                head_sha: Optional[str] = None, run_id: Optional[str] = None,
                                archive_commit: Optional[str] = None, archive_view: Optional[Callable[[], Any]] = None,
@@ -2035,6 +2043,8 @@ def publish_tree_verification(v: Dict[str, Any], *, login: str, pull: int, url: 
     source = v.get("leanSource")
     if not isinstance(source, str) or v.get("leanSha256") != hashlib.sha256(source.encode()).hexdigest():
         raise Refused("format", "the verification's Lean source does not match its own digest")
+    if isinstance(v.get("printed"), dict) and AQFT_KEY in v["printed"]:
+        raise Refused("format", TREE_AQFT_LOCAL_ONLY)
     state_of = lambda: request_json(url.rstrip("/") + "/v2/state", token)   # noqa: E731
     state = state_of()
     policy_name(state, login)

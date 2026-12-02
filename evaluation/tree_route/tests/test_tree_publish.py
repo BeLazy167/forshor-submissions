@@ -155,9 +155,11 @@ def test_a_proved_q_without_its_proof_module_is_refused(tmp_path):
 
 
 @pytest.mark.slow
-def test_a_tree_publishes_with_an_approximate_qft_driver(tmp_path):
+def test_a_tree_prices_an_approximate_qft_driver_and_does_not_publish_it(tmp_path):
     """The driver drop-in: a tree's printed `submitted_aqft_driver` (TreePolicyMain attests it as PolicyMain does) is
-    priced on every full panel from the tree's own products (`arithmeticCT`) and indexed as the archive's `aqft`."""
+    priced on every full panel from the tree's own products (`arithmeticCT`) and indexed as the archive's `aqft`. It is
+    not published: the driver's theorems are proved over a band policy only (`intake_v2.TREE_AQFT_LOCAL_ONLY`)."""
+    import intake_v2
     from export_v2 import request
     from export_v2.aqft_overlay import SCHEMA
     driver = {"schema": SCHEMA, "work": {"choice": "arithmeticCT", "t": 85}, "dataCarry": {"choice": "directCT", "t": 85}}
@@ -173,6 +175,9 @@ def test_a_tree_publishes_with_an_approximate_qft_driver(tmp_path):
     plain, _ = record_for(tmp_path / "plain", raw)
     base = next(p for p in request_of(plain, model)["priced"] if p["board"] == "full" and p["delta"] == "1e-2")
     assert next(p for p in full if p["delta"] == "1e-2")["row"]["T"] < base["row"]["T"]
+    with pytest.raises(intake_v2.Refused, match="priced locally only"):
+        intake_v2.publish_tree_verification(v, login="someone", pull=7,
+                                            url="http://publisher.invalid", token="t")
     bad = dict(driver, work={"choice": "arithmeticCT", "t": 0})
     v_bad, _ = record_for(tmp_path / "bad", raw, {"submitted_aqft_driver": bad})
     from intake_v2 import Refused
