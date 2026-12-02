@@ -154,6 +154,32 @@ def test_a_proved_q_without_its_proof_module_is_refused(tmp_path):
         publish.check_record(no_evidence, model=model, store=EvidenceStore(envelope=None))
 
 
+@pytest.mark.slow
+def test_a_tree_publishes_with_an_approximate_qft_driver(tmp_path):
+    """The driver drop-in: a tree's printed `submitted_aqft_driver` (TreePolicyMain attests it as PolicyMain does) is
+    priced on every full panel from the tree's own products (`arithmeticCT`) and indexed as the archive's `aqft`."""
+    from export_v2 import request
+    from export_v2.aqft_overlay import SCHEMA
+    driver = {"schema": SCHEMA, "work": {"choice": "arithmeticCT", "t": 85}, "dataCarry": {"choice": "directCT", "t": 85}}
+    raw = fixture("ref_mixed")["raw"]
+    v, model = record_for(tmp_path, raw, {"submitted_aqft_driver": driver})
+    assert v["status"] == "success", v.get("detail")
+    req = request_of(v, model)
+    assert req["archive"]["aqft"] == driver
+    request.check_archive_aqft(req)
+    full = [p for p in req["priced"] if p["board"] == "full"]
+    assert len(full) == 4 and all({r["role"]: r["choice"] for r in p["panel"]["fullRun"]["aqft"]["roles"]} ==
+                                  {"work": "arithmeticCT", "dataCarry": "directCT"} for p in full)
+    plain, _ = record_for(tmp_path / "plain", raw)
+    base = next(p for p in request_of(plain, model)["priced"] if p["board"] == "full" and p["delta"] == "1e-2")
+    assert next(p for p in full if p["delta"] == "1e-2")["row"]["T"] < base["row"]["T"]
+    bad = dict(driver, work={"choice": "arithmeticCT", "t": 0})
+    v_bad, _ = record_for(tmp_path / "bad", raw, {"submitted_aqft_driver": bad})
+    from intake_v2 import Refused
+    with pytest.raises(Refused, match="R:aqft-parameter"):
+        request_of(v_bad, model)
+
+
 def test_the_kernel_record_names_the_palette_s_own_point_rule():
     """A tree's palette is the kernel's whatever its points; the record must name the palette's own rule."""
     from export_v2 import point_rule

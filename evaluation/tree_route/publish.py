@@ -97,9 +97,11 @@ def check_record(v: Dict[str, Any], *, model: Dict[str, Any], store) -> Dict[str
 
 def selections_of(printed: Dict[str, Any]) -> Dict[str, Any]:
     """The full board's selections from the printed tree document, by the converters a policy document's go through:
-    the readout, the full-run design (`intake_v2.compiled_full_run`) and the hybrid comparator's census
-    (`hybrid_census.bind_tree_hybrid`). Returns `price_views`-style keywords for `pricing.full_hooks`."""
-    from intake_v2 import COMPARATOR_KEY, compiled_full_run, fallback_rotations
+    the readout, the full-run design (`intake_v2.compiled_full_run`), the approximate-QFT driver (`intake_v2.compiled_aqft`:
+    priced on the reference multiplication at every delta, `aqft`; on the hybrid its cuts, `aqftHybrid`, the archive's key)
+    and the hybrid comparator's census (`hybrid_census.bind_tree_hybrid`). Returns `price_views`-style keywords for
+    `pricing.full_hooks`."""
+    from intake_v2 import COMPARATOR_KEY, compiled_aqft, compiled_full_run, fallback_rotations
 
     measured = printed.get("submitted_readout") == "semiclassical"
     hybrid = COMPARATOR_KEY in printed
@@ -107,8 +109,9 @@ def selections_of(printed: Dict[str, Any]) -> Dict[str, Any]:
     if not hybrid and "submitted_full_run" in printed:
         selection, design = compiled_full_run(printed, measured=measured)
     rotations = fallback_rotations(printed, hybrid=hybrid)[1] if "submitted_full_run" in printed else {}
+    aqft = compiled_aqft(printed)
     return {"measured": measured, "design": design, "selection": selection, "hybrid": hybrid,
-            "fallback": rotations or None}
+            "fallback": rotations or None, "aqft": None if hybrid else aqft, "aqftHybrid": aqft if hybrid else None}
 
 
 def build_tree_request(v: Dict[str, Any], checked: Dict[str, Any], *, model, head_sha: str, pull_number: int,
@@ -120,7 +123,7 @@ def build_tree_request(v: Dict[str, Any], checked: Dict[str, Any], *, model, hea
     delta priced from `tree_view`, mapped by `mapping`, with the panel's `tree`."""
     from export_v2 import mapping, pp_provider, tree_view
     from export_v2.canon import epoch_of, policy_digest
-    from export_v2.request import SUBMISSIONS_REPO, archive_comparator_of
+    from export_v2.request import SUBMISSIONS_REPO, archive_aqft_of, archive_comparator_of
 
     raw, policy = checked["raw"], checked["policy"]
     sel = selections_of(v["printed"])
@@ -140,6 +143,8 @@ def build_tree_request(v: Dict[str, Any], checked: Dict[str, Any], *, model, hea
             hooks["fallback"] = sel["fallback"]
         if hybrid is not None:
             hooks["hybrid"] = hybrid
+        if sel["aqft"] is not None:
+            hooks["aqft"] = sel["aqft"]
         views = {"pp": tree_view.pp_view(raw, N, value, f"Submission {head_sha[:12]}"),
                  "full": tree_view.full_view(pp, N, value, delta, f"Submission {head_sha[:12]}, full order finding, "
                                                                   f"n = {N}", **hooks)}
@@ -154,13 +159,15 @@ def build_tree_request(v: Dict[str, Any], checked: Dict[str, Any], *, model, hea
                                  pull_request_url=pr_url, submission_id=head_sha, detail=detail)
             priced.append({"board": board, "delta": delta, "row": row, "panel": json.loads(json.dumps(panel))})
     comparator = archive_comparator_of(priced)
+    aqft = archive_aqft_of(priced, sel["aqftHybrid"])
     return {
         "schema": "forshor.publish/v2", "evaluationKey": evaluation_key, "baseGeneration": base_generation,
         "evaluation": {"repository": SUBMISSIONS_REPO, "headSha": head_sha, "archiveCommit": archive_commit, "runId": run_id,
                        "githubLogin": github_login, "pullRequestUrl": pr_url, "evaluatedAt": evaluated_at,
                        "submittedAt": submitted_at},
         "archive": {"policyId": head_sha, "runId": run_id, "pullRequestNumber": str(pull_number), "acceptedIds": accepted_ids,
-                    **({"comparator": comparator} if comparator is not None else {})},
+                    **({"comparator": comparator} if comparator is not None else {}),
+                    **({"aqft": aqft} if aqft is not None else {})},
         "model": model,
         "submission": {"id": head_sha, "pullRequestUrl": pr_url, "submittedAt": submitted_at,
                        "contributors": [{"githubLogin": github_login, "role": "submitter", "evidenceUrl": pr_url}],

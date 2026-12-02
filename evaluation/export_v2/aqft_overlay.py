@@ -79,7 +79,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from . import comparator_overlay, engine, epoch, qft_overlay, readout_overlay
+from . import comparator_overlay, engine, epoch, pp_provider, qft_overlay, readout_overlay
 from .canon import epoch_of
 from .mapping import DELTA_VALUES
 
@@ -207,7 +207,7 @@ def role_bound(choice: str, n: int, p: int) -> Fraction:
 
 # ----------------------------------------------------------------------------- the price
 def project(policy, coherent, driver_body, design=None, measured=True) -> Dict[str, Any]:
-    """Price `policy`'s run with the driver, from the frozen detailed coherent result: the MEASURED run (from
+    """Price `policy`'s run (a band policy or a PhaseProduct provider, `pp_provider`) with the driver, from the frozen detailed coherent result: the MEASURED run (from
     `readout_overlay.project`'s census) by default, the COHERENT run (from the coherent census itself, the exponent IQFT
     kept; Lean `aqftCoherent_dist`, `aqftCoherent_fact`) with `measured=False`."""
     eng = engine.load()
@@ -235,7 +235,8 @@ def project(policy, coherent, driver_body, design=None, measured=True) -> Dict[s
         start = None
         base, rotations, rounds = int(coherent["T_base"]), int(coherent["rotations"]), int(coherent["widths"]["xW"])
         start_qubits, start_peak = int(coherent["qubits_peak"]), coherent["peak_extra"]
-    lp = fa.to_l2q_full(policy, "exact")
+    # The run's PhaseProduct (`pp_provider`): a band policy's L2Q policy, or a tree's own recursion.
+    lp = pp_provider.of(policy)
     spec = fa.HEADLINE.with_(negate=coherent["negate"])
     families = [ROLE_FAMILY[r] for r in driver]
     sites = qft_overlay._family_sites(fa, coherent, families)
@@ -244,7 +245,7 @@ def project(policy, coherent, driver_body, design=None, measured=True) -> Dict[s
         w, count, row = sites[ROLE_FAMILY[role]]
         _require(count == CALLS_PER_ROUND[role] * rounds, "R:aqft-census",
                  f"{role}: {count} QFT calls at width {w}, expected {CALLS_PER_ROUND[role]} per round x {rounds} rounds")
-        exact = fa.cc.split(fa.pr.PolicyQFT(lp, w, spec))
+        exact = lp.qft_cost(w, spec)
         scaled = exact.scale(count)
         _require(int(row["rotations"]) == scaled.rot and row["T"] == scaled.base + scaled.rot * coherent["T_per_rotation"],
                  "R:aqft-census", f"{role}: the coherent part at width {w} disagrees with PolicyQFT({w})")

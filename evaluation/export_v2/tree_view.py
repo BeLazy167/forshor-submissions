@@ -210,7 +210,8 @@ def profile(run, node, wx, wz):
 def full_view(pp, n: int, delta: float, delta_key: str, title: str, **hooks) -> Dict[str, Any]:
     """The full board's view of a tree submission: the PhaseProduct fields of `pp_view`, and `full` from the tree's
     coherent run (`pp_provider.TreeProvider.coherent`) with every overlay hook a band policy's full board takes
-    (`pricing.full_hooks`: readout, QFT design, composed pair, hybrid comparator, full-board primitive, expected price),
+    (`pricing.full_hooks`: readout, approximate-QFT driver, QFT design, composed pair, hybrid comparator, full-board
+    primitive, expected price),
     called with the provider. The run's gate counts and its cross-check tiers are the tree's own
     (`tree_overlay.full_census`), so a tree's panel carries every field a band policy's does."""
     from . import pricing

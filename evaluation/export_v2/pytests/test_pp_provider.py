@@ -17,12 +17,16 @@ EVALUATION = Path(__file__).resolve().parents[2]
 if str(EVALUATION) not in sys.path:
     sys.path.insert(0, str(EVALUATION))
 
-from export_v2 import (engine, hybrid_census as hc, comparator_overlay as co, leaf_census as lc,  # noqa: E402
-                       pp_provider as ppv, qft_overlay, readout_overlay, readout_qft_overlay as rq, tree_overlay)
+from export_v2 import (aqft_overlay as ao, engine, hybrid_census as hc, comparator_overlay as co,  # noqa: E402
+                       leaf_census as lc, pp_provider as ppv, qft_overlay, readout_overlay, readout_qft_overlay as rq,
+                       tree_overlay)
 from tree_route import starter  # noqa: E402
 
 CAT = {"backend": "catalytic", "target": "approximate", "max_error": "25e-5"}
 QFT3 = {f: CAT for f in ("data", "work", "scratch")}
+#: An approximate-QFT driver with every choice, `arithmeticCT` priced from the run's own phase products.
+DRIVER = {"schema": ao.SCHEMA, "work": {"choice": "arithmeticCT", "t": 38}, "dataCarry": {"choice": "directCT", "t": 85},
+          "scratch": {"choice": "classic", "m": 60}}
 NUMBERS = ("T", "TBase", "rotations", "tPerRotation", "eps", "catalystQubits", "workspaceQubits", "qubits")
 
 
@@ -97,6 +101,14 @@ def test_the_hybrid_comparator_calibrates(band, as_tree):
         assert _numbers(co.project(P, coherent, b_band)) == _numbers(co.project(tp, tc, b_tree))
 
 
+def test_the_aqft_driver_calibrates(band, as_tree):
+    P, coherent, _ = band
+    tp, tc = as_tree
+    for measured in (True, False):
+        b, t = ao.project(P, coherent, DRIVER, measured=measured), ao.project(tp, tc, DRIVER, measured=measured)
+        assert _numbers(b) == _numbers(t) and b["roles"] == t["roles"]
+
+
 def test_the_step_census_calibrates(band, as_tree):
     P, coherent, _ = band
     tp, tc = as_tree
@@ -120,6 +132,11 @@ def test_a_mixed_tree_through_every_consumer(mixed):
     assert j["T"] < r["T"]
     h = co.project(tp, tc, hc.port_binding(tp, readout="measured"))
     assert h["T"] > 0 and h["qubits"] > 0
+    a = ao.project(tp, tc, DRIVER)
+    assert a["readoutTBase"] == r["TBase"] and a["rotations"] < r["rotations"]
+    # arithmeticCT's twiddles are the tree's own products (`comparator_overlay._approx_split` on the provider)
+    work = a["roles"]["work"]
+    assert (work["TBase"], work["rotations"]) == co._approx_split(tp, work["width"], 38, tc["negate"])
     c = lc.leaf_census(tp, tc, "step2")
     assert c.sites == int(lc.part_of(tc, "step2")["rotations"])
 

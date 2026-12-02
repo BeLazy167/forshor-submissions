@@ -2058,7 +2058,8 @@ def publish_tree_verification(v: Dict[str, Any], *, login: str, pull: int, url: 
     if sel["hybrid"]:
         from export_v2 import hybrid_census, pp_provider
         try:
-            hybrid = hybrid_census.bind_tree_hybrid(pp_provider.TreeProvider(checked["raw"]), v["printed"],
+            # A driver on the hybrid is its cuts, restated in the approximate CT before binding, as for a policy.
+            hybrid = hybrid_census.bind_tree_hybrid(pp_provider.TreeProvider(checked["raw"]), aqft_folded(v["printed"]),
                                                     lean_source=source.encode())
         except hybrid_census.HybridRefused as error:
             raise Refused("forshor", str(error)) from error
@@ -2092,9 +2093,11 @@ def publish_tree_verification(v: Dict[str, Any], *, login: str, pull: int, url: 
         comparator = None
         if hybrid is not None:
             comparator = json.loads(json.dumps(hybrid.evidence["selection"]))
+        aqft = sel["aqft"] if sel["aqft"] is not None else sel["aqftHybrid"]
         archived = archive_write(v, readout="semiclassical" if sel["measured"] else "coherent", primitive=None,
                                  design=sel["design"], route="tree",
-                                 **({"comparator": comparator} if comparator is not None else {}))
+                                 **({"comparator": comparator} if comparator is not None else {}),
+                                 **({"aqft": aqft} if aqft is not None else {}))
         log(f"archived {archived['path']} on submission-results ({archived['commit'][:12]})" if archived["added"]
             else f"already archived: {archived['path']}")
     result = publish_v2_with_recovery(metadata, model, state_of, price, accepted_now, send)

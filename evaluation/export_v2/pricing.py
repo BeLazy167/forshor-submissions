@@ -159,8 +159,9 @@ def full_hooks(P: Any, full: Dict[str, Any], view_full: Dict[str, Any], delta_ke
                aqft: Optional[Dict[str, Any]] = None) -> None:
     """The full board's overlay hooks on the frozen coherent result `full` of `P` (a policy or a PhaseProduct provider,
     `pp_provider`), written into `view_full`: the readout, the approximate-QFT driver, the QFT design, the composed pair,
-    the hybrid comparator, the full-board primitive and the expected price. `price_views` calls it for a band policy; a tree submission's full
-    board calls it with its provider (`tree_route.publish`), so both are priced by the same hooks."""
+    the hybrid comparator, the full-board primitive and the expected price. `price_views` calls it for a band policy; a
+    tree submission's full board calls it with its provider (`tree_route.publish`), so both are priced by the same
+    hooks."""
     if measured:
         from .readout_overlay import project
         view_full["readout"] = project(P, full)
