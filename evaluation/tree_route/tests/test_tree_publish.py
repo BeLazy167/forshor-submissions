@@ -1,8 +1,9 @@
 """A tree submission's publication seam: the verification record, its re-check, and the publish request built from it.
 
 Short seam checks (no Lean, no STO run): the record comes from `verify.verify` with a scripted lake and a policy-check
-envelope written for the bands, so every number in the request is the real pricing. `TREE_PUBLISH_OUT=path` also writes
-the request, for a site-side round trip.
+envelope written for the bands, so every number in the request is the real pricing. The request is the one
+`intake_v2.publish_tree_verification` sends (the network stood in for: `published`). `TREE_PUBLISH_OUT=path` also writes
+it, for a site-side round trip.
 """
 from __future__ import annotations
 
