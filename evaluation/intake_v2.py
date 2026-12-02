@@ -1001,12 +1001,38 @@ def check_coherent_full_run_export(document: Any) -> None:
     _qft_choice_of("exponent", body["qft"]["exponent"])
 
 
+#: Why a coherent hybrid's design is refused when it holds more than synthesis methods, or a method on a site the
+#: coherent run does not offer one.
+COHERENT_METHODS_REFUSAL = "compiled submitted_full_run is not accepted beside the coherent HRS-PP-hybrid"
+
+
+def check_coherent_hybrid_methods(document: Any) -> None:
+    """The gate for a full-run selection on a coherent HRS-PP-hybrid export that names synthesis methods. Beside the
+    coherent readout a methods design holds methods ALONE (`FullRunDesign.methodsOnly`): no QFT choice (the exponent
+    family and its methods stay refused, as on the coherent reference run), no catalytic phase-product step, and no
+    Step 4 method (the hybrid removes that product). Raises `Refused`."""
+    from export_v2 import fallback_overlay
+    rest, methods = fallback_rotations(document, hybrid=True)
+    if methods.get("step4", fallback_overlay.DEFAULT) != fallback_overlay.DEFAULT:
+        raise Refused("format", f"{COHERENT_METHODS_REFUSAL}: a synthesis method on Step 4 names the scratch comparator's "
+                                "product, which the hybrid removes; Steps 1, 2 and 5 take methods")
+    if FULL_RUN_KEY in rest:
+        raise Refused("format", f"{COHERENT_METHODS_REFUSAL}: beside the coherent readout a design holds synthesis methods "
+                                f"alone, and the export also names {json.dumps(rest[FULL_RUN_KEY].get('design'), sort_keys=True)} "
+                                "(the `exponent` family, a QFT choice or a catalytic step is refused beside a method)")
+
+
 def readout_route_gate(document: Any) -> bool:
     """The export gate of the readout route (`--readout submitted`): the hybrid's keys set aside (they are bound by
     `bind_comparator`), then -- the exponent family beside the coherent readout -- a coherent export's exponent design checked by `check_coherent_full_run_export` and
     set aside too, and the measured gate on the rest (which, with no selection left, rules only on the comparator keys).
-    Returns whether the export is a coherent design. Raises `Refused`."""
-    gated = without_comparator(document) if isinstance(document, dict) and COMPARATOR_KEY in document else document
+    A coherent HRS-PP-hybrid whose design names synthesis methods is checked by `check_coherent_hybrid_methods`, which also
+    sets it aside. Returns whether the export is a coherent exponent design. Raises `Refused`."""
+    hybrid = isinstance(document, dict) and COMPARATOR_KEY in document
+    gated = without_comparator(document) if hybrid else document
+    if hybrid and coherent_full_run(gated) and fallback_rotations(gated, hybrid=True)[1]:
+        check_coherent_hybrid_methods(gated)
+        gated = without_full_run(gated)
     coherent = coherent_full_run(gated)
     if coherent:
         check_coherent_full_run_export(gated)

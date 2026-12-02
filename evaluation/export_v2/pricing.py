@@ -198,9 +198,9 @@ def full_hooks(P: Any, full: Dict[str, Any], view_full: Dict[str, Any], delta_ke
         from .comparator_overlay import project
         # As JSON: the block holds the bound census's own evidence object, which every delta's block shares.
         view_full["hybrid"] = json.loads(json.dumps(project(P, full, hybrid)))
-    if fallback and (delta_key != DESIGN_DELTA or not measured):
-        raise ValueError(f"a rotation-fallback design is priced beside the semiclassical readout at delta "
-                         f"{DESIGN_DELTA} only, not {delta_key}")
+    if fallback and (delta_key != DESIGN_DELTA or not (measured or (hybrid is not None and hybrid.readout == "coherent"))):
+        raise ValueError(f"a rotation-fallback design is priced beside the semiclassical readout or the "
+                         f"coherent HRS-PP-hybrid at delta {DESIGN_DELTA} only, not {delta_key}")
     if full_primitive is not None:
         # The full-board primitive's hook, on top of the frozen full result like the hooks above: the composed
         # price (readout, design or hybrid, and the primitive in one census, one division of the pool, one
@@ -218,9 +218,11 @@ def full_hooks(P: Any, full: Dict[str, Any], view_full: Dict[str, Any], delta_ke
             view_full["expected"] = json.loads(json.dumps(expected))
             view_full["synthesis"] = json.loads(json.dumps(synthesis))
     elif fallback:
-        if delta_key != DESIGN_DELTA or not measured:
-            raise ValueError(f"a rotation-fallback design is priced beside the semiclassical readout at delta "
-                             f"{DESIGN_DELTA} only, not {delta_key}")
+        # Beside the semiclassical readout, or beside the coherent HRS-PP-hybrid (whose base census holds the
+        # exponent IQFT); the coherent reference run offers no method.
+        if delta_key != DESIGN_DELTA or not (measured or (hybrid is not None and hybrid.readout == "coherent")):
+            raise ValueError(f"a rotation-fallback design is priced beside the semiclassical readout or the "
+                             f"coherent HRS-PP-hybrid at delta {DESIGN_DELTA} only, not {delta_key}")
         from .fallback_overlay import priced_of
         expected, synthesis = priced_of(P, full, view_full, fallback)
         view_full["expected"] = json.loads(json.dumps(expected))

@@ -469,6 +469,11 @@ _HYBRID_DESIGN_FIELDS = _DESIGN_FIELDS + ('comparator',)
 #: `exponent` QFT family alone -- the coherent run keeps its exponent IQFT -- for the reference multiplier and the hybrid
 #: alike (Lean's `Shor.OptIn.attestableOn`; `FullRunDesign.coherentBody?`).
 _COHERENT_DESIGN_FIELDS = ('exponent',)
+#: Beside the coherent readout AND the HRS-PP-hybrid a design may instead hold synthesis methods alone (Lean's
+#: `FullRunDesign.methodsOnly`): the global method, the data, work and comparator families' rotations, and the hybrid's
+#: Step 1, 2 and 5 products. No QFT choice, catalytic step, Step 4 method or exponent family; the coherent run's exponent
+#: IQFT is reached by the global method.
+_COHERENT_METHOD_FIELDS = ('synthesis', 'step1', 'step2', 'step5', 'dataRotations', 'workRotations', 'comparatorRotations')
 #: The `exponent` axis of `_REFUSED_AXES`, which the coherent readout lifts.
 _EXPONENT_AXIS = _REFUSED_AXES[-1]
 #: A phase-product step set to the catalytic route. It is priced on the reference multiplier's Step 1/2/4/5 products, so
@@ -609,10 +614,17 @@ def check_full_run_selector(text):
                              f'(`{method[0]}`) beside an approximate-QFT driver (`submittedAqftDriver`); the driver\'s '
                              'transforms have their own rotation inventory and division of the pool, and the two are '
                              'not priced together (R:aqft-synthesis, `Shor.OptIn.aqftSynthesis`)')
-    if not _measured_readout_declared(text) and not coherent:
-        raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, {cause}')
     first, end = _declaration_span(lines, index)
     where = re.search(r":=|(?<![\w'])where(?![\w'])", '\n'.join(lines[first:end]))[0] == 'where'
+    coherent_methods = False
+    if hybrid and not coherent and _coherent_readout_declared(text) and _synthesis_method(rotation_families, value):
+        if (problem := _design_literal_problem(value, where, _COHERENT_METHOD_FIELDS)) is not None:
+            raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, beside the coherent readout and `{SHIPPED_HYBRID_FORM}` a '
+                             f'full-run design holds synthesis methods alone (`synthesis`, `dataRotations`, `workRotations`, '
+                             f'`comparatorRotations`, and `step1`, `step2`, `step5`), and this declaration does not: {problem}')
+        coherent_methods = True
+    if not _measured_readout_declared(text) and not coherent and not coherent_methods:
+        raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, {cause}')
     fields = (_HYBRID_DESIGN_FIELDS if hybrid else _DESIGN_FIELDS) + tuple(f'{f}Rotations' for f in rotation_families)
     if coherent:
         # Beside the coherent readout the literal sets the exponent family and nothing else.
@@ -621,7 +633,7 @@ def check_full_run_selector(text):
                              f'only the `exponent` QFT family, and this declaration cannot be read as one: {problem}; '
                              'write `{ exponent := some ⟨..⟩ }`, or declare the semiclassical readout for a design on '
                              'the data, work and scratch families')
-    elif (problem := _design_literal_problem(value, where, fields)) is not None:
+    elif not coherent_methods and (problem := _design_literal_problem(value, where, fields)) is not None:
         raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, this declaration cannot be read as a design: {problem}; a full-run '
                          'design is written as one structure literal that sets only the QFT families, '
                          '`{ data := some ⟨..⟩, work := some ⟨..⟩, scratch := some ⟨..⟩ }` (or the same fields after `where`)')
@@ -651,8 +663,9 @@ def check_full_run_selector(text):
 
 
 def declared_coherent_design(source):
-    """Whether `source` declares a full-run design beside the coherent readout (True: the exponent family alone, the
-    one design offered there), or not (False). `ValueError` when the full-run declaration is refused."""
+    """Whether `source` declares a full-run design beside the coherent readout (True: the exponent family alone, or
+    synthesis methods alone beside the HRS-PP-hybrid), or not (False). `ValueError` when the full-run declaration is
+    refused."""
     text = strip_lean_comments(source)
     return check_full_run_selector(text) and _coherent_readout_declared(text)
 

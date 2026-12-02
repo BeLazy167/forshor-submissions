@@ -49,9 +49,14 @@ def declared_cuts(doc, text):
 
 def request_of(ctx, doc, text):
     from export_v2 import request
-    P = H.policy_json_of(ctx, doc)
+    extra = {}
+    if doc["submitted_readout"] == "coherent":
+        bare = intake_v2.without_full_run(intake_v2.without_aqft(intake_v2.without_comparator(doc)))
+        P = ctx["eng"].tables.Policy.from_json(H.policy_json_of(ctx, doc))
+        extra["forshor"] = intake_v2.forshor_record(ctx["eng"], P, bare, ctx["model"]["forshor"]["pin"])
     return json.loads(json.dumps(request.build_hybrid_request(
-        P, compiled=doc, verifier_pin=comparator_overlay.VERIFIER_PIN, lean_source=text.encode(), **ctx["common"])))
+        H.policy_json_of(ctx, doc), compiled=doc, verifier_pin=comparator_overlay.VERIFIER_PIN, lean_source=text.encode(),
+        **{**ctx["common"], **extra})))
 
 
 def without_hashes(value):
@@ -195,3 +200,19 @@ def test_verify_then_publish_binds_the_same_document(ctx, publisher, monkeypatch
     kind = publisher.archived[-1]
     assert kind["aqft"] == req["archive"]["aqft"] and kind["comparator"] == req["archive"]["comparator"]
     assert set(kind["synthesis"].values()) == {method}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name, method", [("aqft_F_hybrid_classic", "fallback"), ("aqft_D_hybrid_coherent", "mixed_fallback"),
+                                          ("aqft_D_hybrid_coherent", "direct")])
+def test_the_other_recorded_drivers_verify_and_publish_beside_a_method(ctx, publisher, monkeypatch, tmp_path, name, method):
+    # Fails if the classic driver (measured) or the coherent driver, which share the folding of the cuts, is refused
+    # beside a method on either route, or the two routes bind different documents.
+    doc, text = driver_with_methods(method, name=name)
+    v = json.loads(json.dumps(SS.verify(ctx, monkeypatch, tmp_path, doc, text, login=H.LOGIN)))
+    publisher.publish(v, tmp_path)
+    payload, req = json.loads(json.dumps(publisher.sent[-1])), request_of(ctx, doc, text)
+    assert payload["priced"] == req["priced"] and payload["archive"]["aqft"] == doc["submitted_aqft_driver"]
+    run = H._full_blocks(payload)["1e-2"]["panel"]["fullRun"]
+    assert run["synthesis"]["route"] == ("hybrid-coherent" if doc["submitted_readout"] == "coherent" else "hybrid-measured")
+    assert set(publisher.archived[-1]["synthesis"].values()) == {method}
