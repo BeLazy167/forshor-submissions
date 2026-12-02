@@ -105,7 +105,7 @@ REFUSAL_CLASSES = (
     "unknown-backend",      # a backend qft_overlay.BACKENDS does not name
     "unknown-target",       # a target qft_overlay.TARGETS does not name
     "max-error",            # not '<units>e-<scale>', or not a precision in (0, 1), or missing/unexpected
-    "phase-product",        # step1/step2/step4/step5: certified word banks, out of scope
+    "phase-product",        # step1/step2/step4/step5: any route but catalytic (or the explicit default)
     "rotation-backend",     # the `<family>Rotations` axis; the contract has no field for it
     "unknown-family",       # a key that is not data/work/scratch/exponent
     "multiplier",           # anything but `reference`: the overlay prices the frozen reference census
@@ -251,14 +251,30 @@ def _design_of_body(body: Any, profile: Optional[str] = None) -> Optional[Dict[s
             f"is refused: a full-run design is priced on the reference topology only, and a {multiplier!r} run "
             f"is never priced as the reference one")
 
+    # THE PHASE-PRODUCT STEPS. A step is carried only as `{"backend": "catalytic", "max_error": ...}`, which joins the
+    # flat design beside the families (`phase_overlay` prices it); `{"backend": "ross_selinger"}` is the default route,
+    # equal to omission. Every other step value is refused by name.
     phases = body.get(PHASE_KEY) or {}
+    catalytic: Dict[str, Any] = {}
     if phases:
         if not _is_mapping(phases):
             raise ValueError(f"{named} {PHASE_KEY!r} is not an object: {phases!r}")
-        steps = sorted(set(phases) & set(PHASE_STEPS)) or sorted(phases)
-        raise ValueError(
-            f"{named} selects the phase-product step backend(s) {steps}, which this path does not "
-            f"price. They are refused by name, never ignored and never priced as {MULTIPLIERS[0]!r} defaults")
+        refused = sorted(set(phases) - set(PHASE_STEPS))
+        for step in PHASE_STEPS:
+            if step not in phases:
+                continue
+            value = phases[step]
+            if _is_mapping(value) and dict(value) == {"backend": "ross_selinger"}:
+                continue
+            if _is_mapping(value) and value.get("backend") == "catalytic" and set(value) == {"backend", "max_error"}:
+                catalytic[step] = copy.deepcopy(value)
+                continue
+            refused.append(step)
+        if refused:
+            steps = sorted(set(refused))
+            raise ValueError(
+                f"{named} selects the phase-product step backend(s) {steps}, which this path does not "
+                f"price. They are refused by name, never ignored and never priced as {MULTIPLIERS[0]!r} defaults")
 
     qft = body.get(QFT_KEY)
     if qft is None:
@@ -269,6 +285,10 @@ def _design_of_body(body: Any, profile: Optional[str] = None) -> Optional[Dict[s
     design: Dict[str, Any] = {}
     for family in qft:
         choice = qft[family]
+        if family in PHASE_STEPS:
+            raise ValueError(
+                f"{named} {QFT_KEY!r} names the phase-product step {family!r}, which is not a QFT family; a step is "
+                f"declared under {PHASE_KEY!r}. It is refused by name")
         if _is_mapping(choice) and ROTATION_FIELD in choice:
             raise ValueError(
                 f"QFT family {family!r} names a {ROTATION_FIELD!r} ({choice[ROTATION_FIELD]!r}), the "
@@ -279,11 +299,15 @@ def _design_of_body(body: Any, profile: Optional[str] = None) -> Optional[Dict[s
 
     # The overlay owns the value rules. Validate EAGERLY -- before any board is priced -- so an
     # unconvertible design is reported at conversion time and prices nothing.
+    from . import phase_overlay
+
+    design.update(catalytic)
     plan = qft_overlay.parse_design(design)
     for family, (_backend, target, max_error) in plan.items():
         if target == "approximate":
             qft_overlay.parse_max_error(family, max_error)
-    qft_overlay.check_budget(plan)
+    phase = phase_overlay.parse_phase(design)
+    qft_overlay.check_budget(plan, phase=phase)
 
     # EXACT MEANS UNTOUCHED -- ON THE CONSTRUCTION AXIS ONLY.
     #
@@ -297,8 +321,9 @@ def _design_of_body(body: Any, profile: Optional[str] = None) -> Optional[Dict[s
     #
     # The collapse therefore tests BOTH axes. A design asks for nothing only when no family asks for an
     # approximate target AND no family asks for the catalytic currency.
-    if not any(target == "approximate" or backend == "catalytic"
-               for backend, target, _m in plan.values()):
+    # A catalytic phase-product step asks for something too.
+    if not phase and not any(target == "approximate" or backend == "catalytic"
+                             for backend, target, _m in plan.values()):
         return None
     return design
 

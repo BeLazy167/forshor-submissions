@@ -212,7 +212,9 @@ the QFT design rules and the refusals. The short form:
 |---|---|
 | the default design (coherent readout, exact logical QFT, Ross–Selinger synthesis, `oneQubit` negation), whether left out or written out in full; several tables of the same `k` selected per width band | **submittable for a score**: hosted intake accepts, publishes and ranks it |
 | on the PhaseProduct board: the semiclassical (measured) readout, and beside it a per-family QFT design for the full order-finding run | **submittable for a score**: hosted intake accepts, publishes and ranks it |
+| on the PhaseProduct board, beside the semiclassical readout: synthesis methods (`synthesis`, `<family>Rotations`, `step1`…`step5` := `.fallback`, `.mixedFallback`, `.direct` or `.rossSelinger`; beside the HRS streamed comparator too, where the steps name its own phase products) | **submittable for a score**: published and ranked as an expected T (fallback and mixed fallback by the KLMPP laws, direct by its measured mean, upper 95%); `starter.py forshor-doc` prints it |
 | the standalone synthesis primitives `.catalyticB2` and `.adaptiveB3` | **local only; does not publish**: attested and priced locally; not accepted by hosted intake; no score |
+| the HRS-PP-hybrid comparator (`def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid`), its approximate CT (`submittedHybridApproxCT`, one optional cutoff per transform), its catalytic a = −M route (`submittedScaledCatalyticRoute`, B-Y / B-ext / B-pp) and the `comparator` QFT family | **verified and priced by hosted intake** (draft): accepted only in the shipped forms; published on the full board (draft hybrid publication); a design and its route are priced at `1e-2` only, the design-free hybrid at the other deltas |
 | anything else, including any precision other than δ = 1e-2 | refused, naming what it found |
 
 **The default design in full.** Leaving the selectors out gives the default path: coherent readout, exact QFT, and Ross–Selinger synthesis, with `oneQubit` negation.
@@ -220,7 +222,11 @@ Writing a default out in full changes nothing:
 hosted intake treats an explicit default declaration as **identical to omission**, so
 `def submittedPrimitive : Shor.PrimitiveSynthesis := .rossSelinger`,
 `def submittedDesign : Shor.SubmissionDesign := { readout := .coherent }` and, on the PhaseProduct board only,
-`def submittedFullRunDesign : Shor.FullRunDesign := .reference` are accepted, build the same document, price the same and
+`def submittedFullRunDesign : Shor.FullRunDesign := .reference` (and, beside
+`import ForShor.ShorVerification.Framework.ComparatorChoice`, `def submittedComparator : Shor.ComparatorChoice := .scratch`,
+`def submittedHybridApproxCT : Shor.HybridApproxCT := {}` and
+`def submittedScaledCatalyticRoute : Shor.ScaledCatalyticRoute := .inPlaceMultiply`)
+are accepted, build the same document, price the same and
 count as the same submission in either arrival order. The recogniser is exact: one `def` at column 0, directly in the
 board's namespace, ForShor's own type, the default value, nothing else on the statement, once. Prefer **omitting** the
 selectors — it is shorter and cannot be mis-shaped.
@@ -420,6 +426,7 @@ you name with `--out` or `--json`.
 | `readout qualification only supports PhaseProduct` | the semiclassical readout declared on the PhaseTripleProduct board | the readout is for the PhaseProduct board only; remove the declaration from a PhaseTripleProduct file |
 | a refusal that starts with `submittedPrimitive` | the file asks for `.catalyticB2` or `.adaptiveB3` (local only), or mis-shapes the `.rossSelinger` default, or mentions the name elsewhere | leave the selector out, or write exactly the default declaration. The standalone primitives have no hosted publication route |
 | `submittedFullRunDesign is not accepted as written: line N, …` | the QFT design breaks a rule, and the rest of the message names it: the file does not declare the semiclassical readout; the design names the `exponent` family or a field other than `data`, `work` and `scratch`; the declaration is not the one admitted form (column 0 directly in `namespace PolicySubmission`, no attribute or modifier line, once, the name mentioned nowhere else); or it is on the PhaseTripleProduct board; or `.reference` is mis-shaped | fix what the message names (`SUBMISSION_FORMAT.md` section 2, "Choose a QFT design"). If you meant the default, delete the declaration |
+| `submittedComparator is not accepted as written: line N, …` | the file writes `.hrsPPHybrid`, a cutting `submittedHybridApproxCT` or a route other than `.inPlaceMultiply` off its shipped form (or without the hybrid, or on PhaseTripleProduct), mis-shapes one of the three defaults, or mentions a name elsewhere | write the shipped form the message names, once, at column 0 directly in `namespace PolicySubmission`, or leave them out |
 | `the compiled full-run design does not match the submitted Lean file: …` | the document the build printed names a different design from the one the file declares (for example, a document from another file) | build and check the file you submit, with `./forshor check` |
 | `Policy.lean imports must be the approved template modules, in the file's header: …` | an import outside the template's three, or `ForShor.ShorVerification.Framework.FullRunDesign` in a file that declares no design (or only the `.reference` default) | keep the template's imports; add the `FullRunDesign` import only with a `submittedFullRunDesign` declaration |
 | `full-run synthesis requires saved semiclassical readout and --balanced --readout submitted` | a manual ForShor build of a file with a QFT design, exported without the readout, or a file that declares the design without the semiclassical readout | declare the readout, and export with `lake exe forshor_policy_submission --balanced --readout submitted` (`./forshor check` does this for you) |
@@ -440,8 +447,9 @@ you name with `--out` or `--json`.
   synthesis primitive as a way to score: it is local only, attested and priced locally, not accepted by hosted intake, no
   score. Say that plainly rather than hedging.
 - Never put a design key in the table policy JSON. Design options are declared in `Policy.lean` only.
-- Never promise a QFT design on the `exponent` family or on any field other than `data`, `work` and `scratch`, a design
-  without the semiclassical readout, or any precision other than δ = 1e-2. Quote a design's price only from
+- Never promise a QFT design on the `exponent` family or on any field other than `data`, `work` and `scratch` (plus the
+  synthesis-method fields), a design without the semiclassical readout, or any precision other than δ = 1e-2. A synthesis
+  method's T is an expected T, never a worst case: say so whenever you quote it. Quote a design's price only from
   `starter.py forshor-doc` on the measured document ForShor printed for that file, never from the table JSON.
 - Never report a timeout or memory stop as a refusal or as a pass. It is incomplete, it is not a verdict, and it may be retried.
 - Never present a local number as final. The site prices the policy again, and its numbers count.

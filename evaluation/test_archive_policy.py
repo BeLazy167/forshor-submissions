@@ -819,3 +819,54 @@ def test_the_duplicate_rules_still_refuse_and_accept_exactly_what_they_did(remot
     index = archived_entry({"policies": []})
     assert ap.plan_readout_variant(index, digest="d" * 16, login="tester", head_sha=HEAD, mode="pair",
                                    readout="semiclassical", published_ids={"ef" * 20}) == "ef" * 20
+
+
+# ---- the synthesis methods: the duplicate key carries the RESOLVED per-site methods
+
+def resolved(**sites):
+    out = {s: "ross_selinger" for s in ap.SYNTHESIS_SITES["reference"]}
+    out.update(sites)
+    return out
+
+
+FALLBACK_ALL = {s: "fallback" for s in ap.SYNTHESIS_SITES["reference"]}
+HEAD3 = "ef" * 20
+SOURCE3 = "namespace PolicySubmission\n-- the same policy, third copy\n"
+
+
+def test_the_archive_synthesis_sites_and_methods_are_the_overlays():
+    # Fails if the two lists drift: the archive would refuse (or admit) a resolution the overlay does not price.
+    from export_v2 import fallback_overlay
+    assert ap.SYNTHESIS_METHODS == fallback_overlay.METHODS
+    assert fallback_overlay.duplicate_key({"global": "fallback"}) == FALLBACK_ALL
+    assert set(fallback_overlay.duplicate_key({"comparator": "direct"}, hybrid=True)) == set(ap.SYNTHESIS_SITES["hybrid"])
+
+
+def test_a_synthesis_entry_records_its_resolution_and_an_expected_t_kind(tmp_path):
+    # Fails if write_policy drops the axis, so an expected T would be archived as the default result.
+    checkout = plain(tmp_path)
+    assert put(checkout, synthesis=FALLBACK_ALL) is True
+    entry = entry_of(checkout, HEAD)
+    assert entry["synthesis"] == FALLBACK_ALL and entry["tKind"] == "expected" and entry["boards"] == ["pp", "full"]
+    with pytest.raises(ap.ArchiveRefused, match="expected T"):
+        ap.check_entry({"policy_id": HEAD, "synthesis": FALLBACK_ALL, "tKind": "deterministic"})
+
+
+def test_another_synthesis_resolution_is_a_full_only_variant_and_the_same_one_a_repeat(tmp_path):
+    # Fails if the planner compares the spelling or ignores the axis: a different resolution is a variant of the earlier
+    # entry on the full board only; the same resolution is the repeat the rules refuse.
+    checkout = plain(tmp_path)
+    put(checkout, synthesis=FALLBACK_ALL)
+    assert put(checkout, verification(SOURCE2, created="2026-11-09T10:00:00Z"), head=HEAD2, source=SOURCE2,
+               synthesis=resolved(step2="direct")) is True
+    assert entry_of(checkout, HEAD2)["boards"] == ["full"]
+    with pytest.raises(ap.DuplicatePolicy, match="already submitted"):
+        put(checkout, verification(SOURCE3, created="2026-11-10T10:00:00Z"), head=HEAD3, source=SOURCE3,
+            synthesis=dict(FALLBACK_ALL))
+
+
+def test_a_malformed_or_all_default_synthesis_resolution_is_refused(tmp_path):
+    # Fails if an all-Ross-Selinger map (the default, recorded as no key) or an unknown method is archived.
+    for i, bad in enumerate((resolved(), {**FALLBACK_ALL, "step3": "fallback"}, {**FALLBACK_ALL, "step1": "adaptive_b3"})):
+        with pytest.raises(ap.ArchiveRefused, match="unknown synthesis design"):
+            put(plain(tmp_path, f"bad{i}"), synthesis=bad)

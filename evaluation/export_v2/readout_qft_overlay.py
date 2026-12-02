@@ -43,6 +43,11 @@ readout's patched census to `qft_overlay.price_design`, the same function `qft_o
 With no design it IS `readout_overlay.project`'s numbers, and with the readout off it IS `qft_overlay.project`'s,
 bit for bit (`pytests/test_readout_qft_overlay.py` pins both reductions against the real engine).
 
+A catalytic phase-product step (`phase_overlay`) is a third disjoint patch: its step's part of the census (the product
+leaves' shell and rows replace their rotations), its allowance in the same carve, and its leaves' additions into the same
+gradient, whose width becomes the larger of the families' and the steps' needs. It is priced on this measured route
+only.
+
 THE QUBIT BOUND. `readout_overlay`'s measured count is the multiplier's peak: the maximum over its sequential phases,
 three of which are the data, work and scratch QFTs. `qft_overlay.price_design` replaces each designed QFT site's extra on
 that timeline (a catalytic family's merged additions hold 2 k_max temporaries, which can exceed what the native template
@@ -74,12 +79,12 @@ naming the family and the value. Nothing here is priced by either overlay alone.
 from hashlib import sha256
 from pathlib import Path
 
-from . import engine, epoch, qft_overlay, readout_overlay
+from . import engine, epoch, phase_overlay, qft_overlay, readout_overlay
 from .canon import epoch_of
 from .mapping import DELTA_VALUES
 
 EPOCH = "ab1f8887b1b50e56"
-RULE = "readout-qft-compose-v3"
+RULE = "readout-qft-compose-v4"
 MODE = "semiclassical-readout-with-qft-design"
 
 
@@ -122,7 +127,7 @@ def check_design_under_readout(design):
     for family, (_backend, target, max_error) in plan.items():
         if target == "approximate":
             qft_overlay.parse_max_error(family, max_error)
-    qft_overlay.check_budget(plan)
+    qft_overlay.check_budget(plan, phase=phase_overlay.parse_phase(design))
     return plan
 
 
@@ -165,6 +170,10 @@ def _joint(policy, coherent, design, *, readout):
              "`qubits_peak` and `qubits`")
 
     plan = check_design_under_readout(design) if readout else qft_overlay.parse_design(design)
+    steps = phase_overlay.parse_phase(design)
+    _require(readout or not steps,
+             f"the catalytic phase-product step(s) {sorted(steps)} are priced beside the semiclassical readout only")
+    phase_plan = phase_overlay.phase_plan(policy, coherent, steps, refuse=_refuse) if steps else None
     measured = None
     if readout:
         # The readout's census patch, taken from the pinned rule itself rather than restated: its TBase and
@@ -174,7 +183,8 @@ def _joint(policy, coherent, design, *, readout):
     else:
         base, rotations, peak_extra = int(coherent["T_base"]), int(coherent["rotations"]), coherent["peak_extra"]
     j = qft_overlay.price_design(policy, coherent, plan, base=base, rotations=rotations, peak_extra=peak_extra,
-                                 refuse=_refuse, skip_width=measured["rounds"] if measured else None)
+                                 refuse=_refuse, skip_width=measured["rounds"] if measured else None,
+                                 phase_plan=phase_plan)
     return dict(j, measured=measured)
 
 
@@ -206,4 +216,5 @@ def project(policy, coherent, design):
         "qubitsNote": "the measured circuit's qubits (readoutQubits) plus catalystQubits and workspaceQubits: whatever the "
                       "design's QFT sites (a catalytic family's 2 k_max addition temporaries per call) add to the measured "
                       "live-qubit peak; where they stay under the peak set by the other steps they add nothing",
+        **({"phaseSteps": j["phaseSteps"]} if "phaseSteps" in j else {}),
     }

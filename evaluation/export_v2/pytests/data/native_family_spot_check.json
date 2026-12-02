@@ -1,0 +1,44 @@
+{
+ "band": 0.05,
+ "eps": "3700477790589299/9903520314283042199192993792",
+ "families": {
+  "data": {
+   "distinctTurns": 72293,
+   "exactMeanT": 45.67884573270587,
+   "exactTotalT": "460808185349320197042464973669863424850027820749296935403679954649845631397969745301389338149319063907/66749594872528440074844428317798503581334516323645399060845050244444366430645017188217565216768",
+   "law": 47.24186802959669,
+   "relative": -0.033085531162984516,
+   "sitesPerInstance": 151132
+  },
+  "scratch": {
+   "distinctTurns": 205393,
+   "exactMeanT": 46.438051625074,
+   "exactTotalT": "358424455981740239501957161509872723932006471024396153621490752651737166202192901394175638395304499632830439/17498005798264095394980017816940970922825355447145699491406164851279623993595007385788105416184430592",
+   "law": 47.24186802959669,
+   "relative": -0.017014915752677218,
+   "sitesPerInstance": 441098
+  },
+  "work": {
+   "distinctTurns": 100267,
+   "exactMeanT": 45.4950187112836,
+   "exactTotalT": "508410640865576020319816449472996405634132391756425342057213281090234901174217789119395036244587640401/66749594872528440074844428317798503581334516323645399060845050244444366430645017188217565216768",
+   "law": 47.24186802959669,
+   "relative": -0.03697671982866346,
+   "sitesPerInstance": 167418
+  }
+ },
+ "method": "fallback",
+ "provenance": {
+  "certifiedTurns": 377853,
+  "document": "the shipped template's policy (pytests/data template): every Toom-Cook twiddle of its QFT families",
+  "driverSha256AsRun": "86b6c7f747eb5bbbe574fa83d04896db9ff571cc9c04c73d080a920349e8b5ad",
+  "errorsAboveEps": 0,
+  "method": "certified fallback words (KLMPP 2023 fallback synthesis, the external certified synthesiser) for every distinct turn, at the reference run's per-site tolerance",
+  "multisetsSha256": "982e46bb25d64cbdd70bce84236620aa5c9f2d0bc622d154c2f89871d14b6431",
+  "pygridsynth": "2.0.0",
+  "rawSha256": "f013ca9c52d0218b4641785962f97e8acee2fdfcf99272f98adb548219fbe6ed",
+  "synthesiserCommit": "e25ce9de9d06336664dae5a1755d16453553824b"
+ },
+ "schema": "forshor.native-family-spot-check/v1",
+ "what": "evidence, not a price: the closed-form fallback law on the reference run's native QFT families, spot-checked exactly: every distinct turn of each family's exact multiset certified with fallback at the reference run's per-site tolerance, its mean T against the law"
+}

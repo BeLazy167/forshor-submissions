@@ -449,6 +449,27 @@ class DeclaredReadout(unittest.TestCase):
             declared_readout(text)
         return str(caught.exception)
 
+    def test_the_coherent_default_beside_the_semiclassical_readout_is_refused_by_validate(self):
+        # the double-declaration audit, closed for `submittedDesign` : fails if `validate` admits the coherent
+        # default and the semiclassical readout declared together, in either order. `declared_readout` (which the
+        # verifier calls before it builds) refused this already, and its message is unchanged.
+        for decls, second in (((DESIGN, MEASURED), 4), ((MEASURED, DESIGN), 4)):
+            with self.subTest(order=decls[0][-20:]):
+                with self.assertRaises(ValueError) as caught:
+                    validate(source(*decls))
+                self.assertEqual(str(caught.exception),
+                                 f'submittedDesign is not accepted as written: line {second}, `submittedDesign` is '
+                                 'declared twice, at lines 3 and 4 (its explicit default and a non-default value); a '
+                                 'selector is declared exactly once, so keep the one you mean and delete the other')
+                self.assertNotIn('declared twice', self.refusal(source(*decls)))
+
+    def test_one_readout_declaration_of_either_value_is_unchanged_in_validate(self):
+        # The other direction: either declaration alone passes `validate` and `declared_readout` answers as before.
+        for decl, answer in ((DESIGN, 'coherent'), (MEASURED, 'semiclassical')):
+            with self.subTest(answer=answer):
+                validate(source(decl))
+                self.assertEqual(self.readout(source(decl)), answer)
+
     def test_omission_and_the_explicit_default_are_the_same_answer(self):
         # Production change that would fail this: recognising the
         # declaration by its token instead of by `default_selectors`, which would send `{ readout := .coherent }`
@@ -557,6 +578,73 @@ class AdmittedDesign(unittest.TestCase):
         self.assertIs(policy_source.declared_full_run(source(MEASURED, FULL, imports=FULL_IMPORT)), False)
         self.assertIs(policy_source.declared_full_run(source(MEASURED)), False)
 
+    def test_the_reference_default_beside_a_design_is_refused_by_name(self):
+        # the double-declaration audit, closed for the full run : fails if `check_full_run_selector` admits
+        # `.reference` and a design declared together (the default pass blanks one before the other is read). Both
+        # orders; the gate's own entry points and the intake's delegation all refuse.
+        import policy_source
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'evaluation'))
+        import intake_v2
+        for decls, first, second in (((MEASURED, FULL, DESIGN_BODY), 5, 6), ((MEASURED, DESIGN_BODY, FULL), 5, 7)):
+            text = source(*decls, imports=FULL_IMPORT)
+            with self.subTest(order=decls[1][:40]):
+                want = (f'{self.FULL_REFUSAL}: line {second}, `submittedFullRunDesign` is declared twice, at lines {first} '
+                        f'and {second} (its explicit default and a non-default value); a selector is declared exactly '
+                        'once, so keep the one you mean and delete the other')
+                self.assertEqual(self.reason(text), want)
+                for check in (policy_source.declared_full_run, intake_v2.check_legacy_full_run_source):
+                    with self.assertRaises(ValueError) as caught:
+                        check(text)
+                    self.assertEqual(str(caught.exception), want)
+
+    def test_one_full_run_declaration_of_either_value_is_unchanged(self):
+        # The other direction: `.reference` alone, a design alone (beside the readout), and two `.reference`s (refused as
+        # before, with the mis-shaped-default message) keep their outcomes.
+        import policy_source
+        validate(source(MEASURED, FULL, imports=FULL_IMPORT))
+        self.assertIs(policy_source.declared_full_run(source(MEASURED, FULL, imports=FULL_IMPORT)), False)
+        validate(source(MEASURED, DESIGN_BODY, imports=FULL_IMPORT))
+        self.assertIs(policy_source.declared_full_run(source(MEASURED, DESIGN_BODY, imports=FULL_IMPORT)), True)
+        self.assertNotIn('declared twice', self.reason(source(MEASURED, FULL, FULL, imports=FULL_IMPORT)))
+
+    def test_a_fallback_rotation_backend_is_admitted_beside_the_semiclassical_readout(self):
+        # the rotation fallback. Fails if the gate keeps refusing `<family>Rotations := some .fallback` on data/work/scratch, or admits it
+        # without the readout declaration.
+        import policy_source
+        for value in ('{ scratchRotations := some .fallback }',
+                      '{ data := some ⟨.rossSelinger, .exact⟩, dataRotations := some .fallback }',
+                      '{ work := some ⟨.rossSelinger, .approximate ⟨25, 5, by decide, by decide, by decide⟩⟩,\n'
+                      '    workRotations := some Shor.RotationBackend.fallback, dataRotations := some .fallback }',
+                      '{ step2 := some .fallback }', '{ scratchRotations := some .fallback, step2 := some Shor.PhaseBackend.fallback }',
+                      '{ step1 := some .fallback, step2 := some .fallback, step4 := some .fallback, step5 := some .fallback }',
+                      '{ dataRotations := some .mixedFallback, step2 := some .mixedFallback, step4 := some Shor.PhaseBackend.mixedFallback }'):
+            with self.subTest(value=value):
+                text = source(MEASURED, f'def submittedFullRunDesign : Shor.FullRunDesign :=\n  {value}', imports=FULL_IMPORT)
+                validate(text)
+                self.assertIs(policy_source.declared_full_run(text), True)
+                self.assertIn(self.FULL_REFUSAL, self.reason(
+                    source(f'def submittedFullRunDesign : Shor.FullRunDesign :=\n  {value}', imports=FULL_IMPORT)))
+
+    def test_a_catalytic_phase_product_step_is_admitted_and_every_other_step_route_refused(self):
+        # Production change that would fail this: keeping the gate closed to the catalytic step the verifier serializes,
+        # or admitting a step by its field name whatever route it selects.
+        import policy_source
+        ceiling = '⟨1, 3, by decide, by decide, by decide⟩'
+        for value in (f'{{ step2 := some (.catalytic {ceiling}) }}',
+                      f'{{ data := some ⟨.catalytic, .exact⟩, step4 := some (Shor.PhaseBackend.catalytic {ceiling}) }}',
+                      f'{{ step1 := some (.catalytic {ceiling}), step5 := some .rossSelinger }}'):
+            with self.subTest(value=value):
+                text = source(MEASURED, f'def submittedFullRunDesign : Shor.FullRunDesign :=\n  {value}', imports=FULL_IMPORT)
+                validate(text)
+                self.assertIs(policy_source.declared_full_run(text), True)
+        for value in ('{ step2 := some .adaptiveB3 }', '{ step4 := some .selectiveKick }', '{ step2 := s }',
+                      f'{{ step2 := (some (.catalytic {ceiling})) }}', '{ step5 := none }'):
+            with self.subTest(value=value):
+                reason = self.reason(source(MEASURED, f'def submittedFullRunDesign : Shor.FullRunDesign :=\n  {value}',
+                                            imports=FULL_IMPORT))
+                self.assertIn(self.FULL_REFUSAL, reason)
+                self.assertIn('names a phase-product step backend', reason)
+
     def test_without_the_readout_declaration_it_is_refused_and_named_as_the_design_it_is(self):
         # Production change that would fail this: admitting a design alone, or reading only the
         # declaration's first line and telling a multi-line design that it "selects the default full run".
@@ -574,7 +662,12 @@ class AdmittedDesign(unittest.TestCase):
         for value, named in (('{ multiplier := .splitCompare }', 'multiplier topology'),
                              ('.splitStep4Kicks', 'names a profile'),
                              ('Shor.FullRunDesign.quotientCatalytic', 'names a profile'),
-                             ('{ data := some ⟨.rossSelinger, .exact⟩, workRotations := some .fallback }', 'per-family rotation backend'),
+                             ('{ data := some ⟨.rossSelinger, .exact⟩, workRotations := some .adaptiveB3 }', 'per-family rotation backend'),
+                             ('{ exponentRotations := some .fallback }', 'per-family rotation backend'),
+                             ('{ exponentRotations := some .direct }', 'per-family rotation backend'),
+                             ('{ dataRotations := some .fallback, step2 := some .selectiveKick }', 'phase-product step backend'),
+                             ('{ synthesis := some .adaptiveB3 }', 'synthesis'),
+                             ('{ dataRotations := some .fallback, multiplier := .quotientStream }', 'multiplier topology'),
                              ('{ step4 := some .selectiveKick }', 'phase-product step backend'),
                              ('{ exponent := some ⟨.rossSelinger, .exact⟩ }', '`exponent` QFT family')):
             with self.subTest(value=value):
@@ -711,3 +804,421 @@ class DesignFields(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ComparatorSelector(unittest.TestCase):
+    """`submittedComparator` / `submittedHybridApproxCT`: the explicit default is identical to omission, the HRS-PP-hybrid
+    is accepted in its shipped form, and every other form is refused by name, at least two examples per cause class
+    with the exact message. Each test names the production change that would fail it."""
+
+    import policy_source as ps
+    HEAD = f'import ForShor.ShorVerification.Framework.Policy\nimport {ps.COMPARATOR_IMPORT}\n'
+    DEFAULT = 'def submittedComparator : Shor.ComparatorChoice := .scratch'
+    PREFIX = 'submittedComparator is not accepted as written: line '
+    SHAPE = ('one public `def` at column 0 directly inside `namespace PolicySubmission`, with the repo type, the value on '
+             'the same line, nothing continuing it on the next line, no attribute or modifier line before it, and '
+             'declared exactly once')
+    HYBRID = 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid'
+    SHIPPED_ONLY = (f'the HRS-PP-hybrid comparator is accepted only in its shipped form `{HYBRID}` ({SHAPE}), on the '
+                    'PhaseProduct board')
+    APPROX_ONLY = (f'`submittedHybridApproxCT` is accepted only beside `{HYBRID}`, as one structure literal on the line of '
+                   'its declaration that sets only cutoff slots -- `t1`, `t2`, `t5` to `some (.truncated t)` or '
+                   '`some (.leadingBit t)`, `wide`, `carry`, `accum`, `low` to `some t` (each may be `none`) -- with t a '
+                   f'numeral, as {SHAPE}')
+
+    def src(self, body, head=None, board='PolicySubmission'):
+        return f'{self.HEAD if head is None else head}namespace {board}\n{body}\ndef points := #[1, 2, 3]\nend {board}\n'
+
+    def refusal(self, source):
+        with self.assertRaises(ValueError) as caught:
+            validate(source)
+        return str(caught.exception)
+
+    def wrong_shape(self, line):
+        return (f'{self.PREFIX}{line}, this declaration selects the default scratch comparator, but not in the shipped form '
+                f'`{self.DEFAULT}` ({self.SHAPE}); rewrite it, or omit it, and the ordinary route accepts the policy')
+
+    def test_the_explicit_default_is_identical_to_omission(self):
+        # Fails if `_DEFAULT_FORMS` loses the comparator form: the explicit default would then be refused.
+        import policy_source as ps
+        omitted = ps.strip_lean_comments(self.src('', head='import ForShor.ShorVerification.Framework.Policy\n'))
+        for body in (self.DEFAULT, 'def submittedComparator : _root_.Shor.ComparatorChoice := .scratch',
+                     'def submittedComparator : Shor.ComparatorChoice := Shor.ComparatorChoice.scratch'):
+            with self.subTest(body=body):
+                text = ps.strip_lean_comments(self.src(body))
+                validate(self.src(body))
+                self.assertFalse(ps.check_comparator_selector(text))
+                self.assertEqual(ps.default_selectors(text)[1], {'submittedComparator': 'PolicySubmission'})
+                # the residual is the omitting file's residual, line for line, apart from the import line
+                self.assertEqual(ps.without_default_selectors(text).split('\n')[2:], omitted.split('\n')[1:])
+        self.assertFalse(ps.check_comparator_selector(omitted))
+
+    def test_the_hybrid_is_accepted_in_its_shipped_form(self):
+        # Fails if `_HYBRID_FORMS` loses the hybrid (it would be refused again) or the gate stops reporting it.
+        import policy_source as ps
+        for body in (self.HYBRID, 'def submittedComparator : Shor.ComparatorChoice := Shor.ComparatorChoice.hrsPPHybrid',
+                     'def submittedComparator : _root_.Shor.ComparatorChoice := .hrsPPHybrid'):
+            with self.subTest(body=body):
+                validate(self.src(body))
+                self.assertTrue(ps.check_comparator_selector(ps.strip_lean_comments(self.src(body))))
+                self.assertTrue(ps.declared_comparator(self.src(body)))
+
+    def test_the_hybrid_off_its_shipped_form_is_refused_by_name(self):
+        # Fails if a continued, attributed, repeated or PhaseTripleProduct hybrid declaration is consumed as the shipped form.
+        for body, line, board in ((self.HYBRID + '\n  |> id', 4, 'PolicySubmission'),
+                                  ('@[simp]\n' + self.HYBRID, 5, 'PolicySubmission'),
+                                  (self.HYBRID + '\n' + self.HYBRID, 5, 'PolicySubmission'),
+                                  (self.HYBRID, 4, 'PTPPolicySubmission')):
+            with self.subTest(body=body, board=board):
+                self.assertEqual(self.refusal(self.src(body, board=board)),
+                                 f'{self.PREFIX}{line}, this declaration selects the non-default comparator `.hrsPPHybrid'
+                                 + (' |> id' if '|> id' in body else '') + f'`, and {self.SHIPPED_ONLY}')
+
+    def test_a_selector_declared_as_its_default_and_a_non_default_value_is_refused_by_name(self):
+        # the double-declaration audit. Fails if `check_comparator_selector` stops refusing a selector that both the explicit-default pass
+        # and the hybrid's shipped-form pass consume -- the comparator, the approximate CT and the route, either order.
+        CT_DEFAULT = 'def submittedHybridApproxCT : Shor.HybridApproxCT := {}'
+        CT = 'def submittedHybridApproxCT : Shor.HybridApproxCT := { wide := some 85 }'
+        ROUTE_A = 'def submittedScaledCatalyticRoute : Shor.ScaledCatalyticRoute := .inPlaceMultiply'
+        ROUTE = 'def submittedScaledCatalyticRoute : Shor.ScaledCatalyticRoute := .extendedHalf'
+        DESIGN = ('def submittedDesign : Shor.SubmissionDesign := { readout := .semiclassical }\n'
+                  'def submittedFullRunDesign : Shor.FullRunDesign := { comparator := some ⟨.catalytic, .exact⟩ }')
+        head = self.HEAD + 'import ForShor.ShorVerification.Framework.FullRunDesign\n'
+        cases = [(self.DEFAULT + '\n' + self.HYBRID, 'submittedComparator', 4, 5, None),
+                 (self.HYBRID + '\n' + self.DEFAULT, 'submittedComparator', 4, 5, None),
+                 (self.HYBRID + '\n' + CT_DEFAULT + '\n' + CT, 'submittedHybridApproxCT', 5, 6, None),
+                 (self.HYBRID + '\n' + CT + '\n' + CT_DEFAULT, 'submittedHybridApproxCT', 5, 6, None),
+                 (self.HYBRID + '\n' + ROUTE_A + '\n' + ROUTE + '\n' + DESIGN, 'submittedScaledCatalyticRoute', 6, 7, head),
+                 (self.HYBRID + '\n' + ROUTE + '\n' + ROUTE_A + '\n' + DESIGN, 'submittedScaledCatalyticRoute', 6, 7, head)]
+        for body, selector, first, second, header in cases:
+            with self.subTest(body=body):
+                for qualify in (False, True):
+                    with self.assertRaises(ValueError) as caught:
+                        validate(self.src(body, head=header), qualify_full_run=qualify)
+                    self.assertEqual(str(caught.exception),
+                                     f'{self.PREFIX}{second}, `{selector}` is declared twice, at lines {first} and {second} '
+                                     '(its explicit default and a non-default value); a selector is declared exactly once, '
+                                     'so keep the one you mean and delete the other')
+
+    def test_one_declaration_of_either_value_is_unchanged(self):
+        # The other direction: one declaration, default or non-default, is read exactly as before (and the defaults of
+        # different selectors side by side, or the default comparator beside a refused cut, keep their own outcomes).
+        import policy_source as ps
+        for body, hybrid in ((self.DEFAULT, False), (self.HYBRID, True),
+                             (self.HYBRID + '\ndef submittedHybridApproxCT : Shor.HybridApproxCT := { wide := some 85 }', True),
+                             (self.DEFAULT + '\ndef submittedHybridApproxCT : Shor.HybridApproxCT := {}\n'
+                              'def submittedScaledCatalyticRoute : Shor.ScaledCatalyticRoute := .inPlaceMultiply', False)):
+            with self.subTest(body=body):
+                validate(self.src(body))
+                self.assertIs(ps.check_comparator_selector(ps.strip_lean_comments(self.src(body))), hybrid)
+        self.assertEqual(self.refusal(self.src(self.DEFAULT + '\ndef submittedHybridApproxCT : Shor.HybridApproxCT := '
+                                                              '{ wide := some 85 }')),
+                         f'{self.PREFIX}5, {self.APPROX_ONLY}')
+
+    def test_the_default_written_the_wrong_way_is_told_to_rewrite_it(self):
+        # Fails if a mis-shaped default is consumed as the default (twice, private, attribute, indented, untyped).
+        cases = [(self.DEFAULT + '\n' + self.DEFAULT, 5), ('private ' + self.DEFAULT, 4), ('@[simp]\n' + self.DEFAULT, 5),
+                 ('  ' + self.DEFAULT, 4), ('def submittedComparator := .scratch', 4)]
+        for body, line in cases:
+            with self.subTest(body=body):
+                self.assertEqual(self.refusal(self.src(body)), self.wrong_shape(line))
+
+    def test_a_bare_mention_is_told_to_delete_it(self):
+        for body, line in (('def other := submittedComparator', 4), (self.DEFAULT + '\ndef other := submittedComparator', 5)):
+            with self.subTest(body=body):
+                self.assertEqual(self.refusal(self.src(body)),
+                                 f'{self.PREFIX}{line}, the name is used here but does not declare a selector, and an '
+                                 'ordinary submission may not mention it at all; remove the mention')
+
+    def test_the_approximate_ct_is_refused_by_name(self):
+        # Fails if a cutoff declaration is accepted without the hybrid, or one that is not the literal is accepted beside it.
+        expected = f'{self.PREFIX}4, {self.APPROX_ONLY}'
+        for body in ('def submittedHybridApproxCT : Shor.HybridApproxCT := { t1 := some (.truncated 85) }',
+                     'def submittedHybridApproxCT : Shor.HybridApproxCT := ⟨1, 2, 3⟩',
+                     self.DEFAULT + '\ndef submittedHybridApproxCT : Shor.HybridApproxCT := { wide := some 85 }',
+                     self.HYBRID + '\ndef submittedHybridApproxCT : Shor.HybridApproxCT := { t1 := 85, t2 := 85, t5 := 85 }',
+                     self.HYBRID + '\ndef submittedHybridApproxCT : Shor.HybridApproxCT := ⟨1, 2, 3⟩'):
+            with self.subTest(body=body):
+                line = 5 if body.startswith((self.DEFAULT, self.HYBRID)) else 4
+                self.assertEqual(self.refusal(self.src(body)), expected.replace('line 4', f'line {line}'))
+
+    def test_the_hybrid_approximate_ct_literal_is_accepted_beside_the_hybrid(self):
+        # Fails if the cutoff literal's recogniser drops a slot or a cut label.
+        for ct in ('{ t1 := some (.truncated 85), t2 := some (.truncated 85), t5 := some (.truncated 85) }',
+                   '{ wide := some 85, carry := some 85, accum := some 85, low := some 85 }',
+                   '{ t1 := some (.truncated 85), t2 := some (.leadingBit 85), low := none }',
+                   '{ t2 := some (Shor.HybridCut.leadingBit 12) }'):
+            with self.subTest(ct=ct):
+                validate(self.src(self.HYBRID + f'\ndef submittedHybridApproxCT : Shor.HybridApproxCT := {ct}'))
+
+    def test_the_comparator_qft_family_is_accepted_beside_the_hybrid(self):
+        # Fails if the `comparator` family stays refused by name beside the shipped hybrid.
+        measured = 'def submittedDesign : Shor.SubmissionDesign := { readout := .semiclassical }\n'
+        head = (f'import ForShor.ShorVerification.Framework.Policy\nimport {self.ps.COMPARATOR_IMPORT}\n'
+                'import ForShor.ShorVerification.Framework.FullRunDesign\n')
+        for value in ('{ comparator := some ⟨.catalytic, .exact⟩ }', '{ data := some ⟨.catalytic, .exact⟩, comparator := some ⟨.rossSelinger, .exact⟩ }'):
+            with self.subTest(value=value):
+                self.assertTrue(self.ps.declared_full_run(self.src(
+                    measured + self.HYBRID + f'\ndef submittedFullRunDesign : Shor.FullRunDesign :=\n  {value}', head=head)))
+
+    def test_comparator_rotations_fallback_is_accepted_beside_the_hybrid_only(self):
+        # the rotation fallback. Fails if `comparatorRotations := some .fallback` is refused beside the shipped hybrid, or admitted without it.
+        measured = 'def submittedDesign : Shor.SubmissionDesign := { readout := .semiclassical }\n'
+        head = (f'import ForShor.ShorVerification.Framework.Policy\nimport {self.ps.COMPARATOR_IMPORT}\n'
+                'import ForShor.ShorVerification.Framework.FullRunDesign\n')
+        value = '{ comparator := some ⟨.rossSelinger, .exact⟩, comparatorRotations := some .fallback }'
+        self.assertTrue(self.ps.declared_full_run(self.src(
+            measured + self.HYBRID + f'\ndef submittedFullRunDesign : Shor.FullRunDesign :=\n  {value}', head=head)))
+        alone = '{ comparatorRotations := some .fallback }'
+        plain = 'import ForShor.ShorVerification.Framework.Policy\nimport ForShor.ShorVerification.Framework.FullRunDesign\n'
+        self.assertIn('the `comparator` QFT family', self.refusal(
+            self.src(measured + f'def submittedFullRunDesign : Shor.FullRunDesign :=\n  {alone}', head=plain)))
+
+    def test_a_catalytic_phase_product_step_is_refused_beside_the_hybrid_and_beside_a_rotation_fallback(self):
+        # Fails if the gate admits a catalytic step beside the shipped hybrid (Lean's `comparatorCatalyticStep`) or beside
+        # a rotation-fallback backend (Lean's `body?` has none), or refuses the explicit default step beside the hybrid.
+        measured = 'def submittedDesign : Shor.SubmissionDesign := { readout := .semiclassical }\n'
+        head = (f'import ForShor.ShorVerification.Framework.Policy\nimport {self.ps.COMPARATOR_IMPORT}\n'
+                'import ForShor.ShorVerification.Framework.FullRunDesign\n')
+        plain = 'import ForShor.ShorVerification.Framework.Policy\nimport ForShor.ShorVerification.Framework.FullRunDesign\n'
+        step = 'step2 := some (.catalytic ⟨1, 3, by decide, by decide, by decide⟩)'
+        design = 'def submittedFullRunDesign : Shor.FullRunDesign :=\n  {{ {} }}'
+        reason = self.refusal(self.src(measured + self.HYBRID + '\n' + design.format(step), head=head))
+        self.assertIn('sets a catalytic phase-product step (`step2`) beside `' + self.HYBRID + '`', reason)
+        for rotation in ('dataRotations := some .fallback', 'scratchRotations := some Shor.RotationBackend.fallback'):
+            with self.subTest(rotation=rotation):
+                reason = self.refusal(self.src(measured + design.format(f'{step}, {rotation}'), head=plain))
+                self.assertIn('together with a synthesis method', reason)
+        self.assertTrue(self.ps.declared_full_run(self.src(
+            measured + design.format(step), head=plain)))
+        self.assertTrue(self.ps.declared_full_run(self.src(
+            measured + self.HYBRID + '\n' + design.format('comparator := some ⟨.catalytic, .exact⟩, step2 := some .rossSelinger'),
+            head=head)))
+
+    def test_the_comparator_qft_family_is_refused_by_name_in_a_design(self):
+        # Fails if a design naming the `comparator` family WITHOUT the hybrid reaches the design-literal check (and is
+        # told the field is unknown) instead of being refused by name.
+        measured = 'def submittedDesign : Shor.SubmissionDesign := { readout := .semiclassical }\n'
+        head = 'import ForShor.ShorVerification.Framework.Policy\nimport ForShor.ShorVerification.Framework.FullRunDesign\n'
+        for family in ('some ⟨.rossSelinger, .exact⟩', 'some ⟨.catalytic, .exact⟩'):
+            with self.subTest(family=family):
+                value = f'{{ comparator := {family} }}'
+                self.assertEqual(self.refusal(self.src(measured + f'def submittedFullRunDesign : Shor.FullRunDesign :=\n  {value}', head=head)),
+                                 f'submittedFullRunDesign is not accepted as written: line 5, this declaration selects the '
+                                 f'non-default full-run design `{value}`, which names the `comparator` QFT family (it names '
+                                 f'the HRS-PP-hybrid comparator transforms, and is accepted only beside `{self.HYBRID}`) '
+                                 '(`comparator`); a full-run '
+                                 'design chooses only the data, work and scratch QFT families (Ross-Selinger or catalytic, '
+                                 'exact or approximate), catalytic phase-product steps and synthesis methods (fallback, '
+                                 'mixedFallback, direct) on the reference topology')
+
+    def test_the_import_is_allowed_only_beside_the_explicit_default(self):
+        import policy_source as ps
+        expected = (f'{ps.IMPORT_REFUSAL}: line 2 imports {ps.COMPARATOR_IMPORT}, which an ordinary submission may import '
+                    f'only together with the explicit default `{self.DEFAULT}`')
+        for body in ('', 'def other := 1'):
+            with self.subTest(body=body):
+                self.assertEqual(self.refusal(self.src(body)), expected)
+
+    def test_the_default_is_recognised_on_the_phaseproduct_board_only(self):
+        # PTPPolicyCheck refuses any submittedComparator, `.scratch` included.
+        message = self.refusal(self.src(self.DEFAULT, board='PTPPolicySubmission'))
+        self.assertTrue(message.startswith(f'{self.PREFIX}4, this declaration selects the default scratch comparator, but not in the shipped form'), message)
+        self.assertIn('inside `namespace PolicySubmission`', message)
+
+    def test_the_qualification_mode_does_not_relax_the_comparator(self):
+        # `qualify_full_run` qualifies a full run, not a comparator: fails if the flag skips this gate.
+        with self.assertRaisesRegex(ValueError, '^submittedComparator is not accepted as written'):
+            validate(self.src(self.HYBRID + '\n  |> id'), qualify_full_run=True)
+
+    def test_the_three_comparator_cause_classes_never_share_a_message(self):
+        causes = {self.refusal(self.src(b)).split(', ', 1)[1].split(' (')[0] for b in
+                  (self.HYBRID + '\n  |> id', 'private ' + self.DEFAULT,
+                   'def other := submittedComparator')}
+        self.assertEqual(len(causes), 3)
+
+
+class ComparatorRulingsD21ToD36(unittest.TestCase):
+    """The comparator framework after the comparator framework's cut and route rules: the catalytic a = -M route selector (route A its default),
+    the approximate CT's per-slot cutoffs and its one default `{}`, and selective-kick parameters in a design. Now a
+    non-default route or cutoff is accepted beside the shipped hybrid only, and refused by name everywhere else; each
+    explicit default is identical to omission. At least two examples per class, exact messages; each test names the production change that
+    would fail it."""
+
+    import policy_source as ps
+    HEAD = f'import ForShor.ShorVerification.Framework.Policy\nimport {ps.COMPARATOR_IMPORT}\n'
+    ROUTE_A = 'def submittedScaledCatalyticRoute : Shor.ScaledCatalyticRoute := .inPlaceMultiply'
+    EMPTY_CT = 'def submittedHybridApproxCT : Shor.HybridApproxCT := {}'
+    SCRATCH = 'def submittedComparator : Shor.ComparatorChoice := .scratch'
+    PREFIX = 'submittedComparator is not accepted as written: line '
+    SHAPE = ('one public `def` at column 0 directly inside `namespace PolicySubmission`, with the repo type, the value on '
+             'the same line, nothing continuing it on the next line, no attribute or modifier line before it, and '
+             'declared exactly once')
+    HYBRID = 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid'
+    ROUTE_ONLY = ('a non-default route (`.leafY`, `.extendedHalf`, `.partialProductKicks`) is accepted only beside '
+                  f'`{HYBRID}` (and Lean requires a catalytic `comparator` QFT family), as {SHAPE}')
+    APPROX_ONLY = ComparatorSelector.APPROX_ONLY
+
+    def src(self, body, head=None, board='PolicySubmission'):
+        return f'{self.HEAD if head is None else head}namespace {board}\n{body}\ndef points := #[1, 2, 3]\nend {board}\n'
+
+    def refusal(self, source):
+        with self.assertRaises(ValueError) as caught:
+            validate(source)
+        return str(caught.exception)
+
+    def approx_ct(self, line):
+        return f'{self.PREFIX}{line}, {self.APPROX_ONLY}'
+
+    def test_each_explicit_default_is_identical_to_omission_and_admits_the_import(self):
+        # Fails if `_DEFAULT_FORMS` loses the `{}` or route A form, or the import rule still names `.scratch` alone.
+        import policy_source as ps
+        omitted = ps.strip_lean_comments(self.src('', head='import ForShor.ShorVerification.Framework.Policy\n'))
+        for body, consumed in (
+                (self.ROUTE_A, {'submittedScaledCatalyticRoute'}),
+                ('def submittedScaledCatalyticRoute : _root_.Shor.ScaledCatalyticRoute := Shor.ScaledCatalyticRoute.inPlaceMultiply',
+                 {'submittedScaledCatalyticRoute'}),
+                (self.EMPTY_CT, {'submittedHybridApproxCT'}),
+                ('def submittedHybridApproxCT : Shor.HybridApproxCT := { }', {'submittedHybridApproxCT'}),
+                (f'{self.SCRATCH}\n{self.EMPTY_CT}\n{self.ROUTE_A}',
+                 {'submittedComparator', 'submittedHybridApproxCT', 'submittedScaledCatalyticRoute'})):
+            with self.subTest(body=body):
+                text = ps.strip_lean_comments(self.src(body))
+                validate(self.src(body))
+                self.assertFalse(ps.check_comparator_selector(text))
+                self.assertEqual(set(ps.default_selectors(text)[1]), consumed)
+                residual = ps.without_default_selectors(text).split('\n')
+                self.assertEqual([l for l in residual[2:] if l], [l for l in omitted.split('\n')[1:] if l])
+
+    def test_a_non_default_route_is_refused_without_the_hybrid(self):
+        # Fails if a B route is admitted without the shipped hybrid.
+        for value in ('.leafY', '.partialProductKicks', 'Shor.ScaledCatalyticRoute.extendedHalf'):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    self.refusal(self.src(f'def submittedScaledCatalyticRoute : Shor.ScaledCatalyticRoute := {value}')),
+                    f'{self.PREFIX}4, this declaration selects a non-default catalytic a = -M route, and {self.ROUTE_ONLY}')
+
+    def test_a_non_default_route_is_accepted_beside_the_hybrid(self):
+        # Fails if `_HYBRID_FORMS` loses a route; Lean decides the catalytic-family rule.
+        for value in ('.leafY', '.extendedHalf', 'Shor.ScaledCatalyticRoute.partialProductKicks'):
+            with self.subTest(value=value):
+                validate(self.src(f'{self.HYBRID}\ndef submittedScaledCatalyticRoute : Shor.ScaledCatalyticRoute := {value}'))
+
+    def test_a_route_off_its_shipped_form_is_refused_beside_the_hybrid(self):
+        # A continued route is not consumed; a `private` line after the hybrid stops the walker consuming the hybrid
+        # itself (the next line must start a command at column 0, as for every recognised declaration).
+        for body, line, what in (
+                (f'{self.HYBRID}\ndef submittedScaledCatalyticRoute : Shor.ScaledCatalyticRoute := .leafY\n  |> id', 5,
+                 'the non-default catalytic a = -M route'),
+                (f'{self.HYBRID}\nprivate def submittedScaledCatalyticRoute : Shor.ScaledCatalyticRoute := .leafY', 4,
+                 'the non-default comparator')):
+            with self.subTest(body=body):
+                self.assertTrue(self.refusal(self.src(body)).startswith(
+                    f'{self.PREFIX}{line}, this declaration selects {what}'))
+
+    def test_route_a_written_the_wrong_way_is_told_to_rewrite_it(self):
+        # Fails if a mis-shaped route A is consumed as the default.
+        for body, line in (('private ' + self.ROUTE_A, 4), (self.ROUTE_A + '\n' + self.ROUTE_A, 5),
+                           ('@[simp]\n' + self.ROUTE_A, 5)):
+            with self.subTest(body=body):
+                self.assertEqual(self.refusal(self.src(body)),
+                                 f'{self.PREFIX}{line}, this declaration selects the default route A, but not in the '
+                                 f'shipped form `{self.ROUTE_A}` ({self.SHAPE}); rewrite it, or omit it, and the ordinary '
+                                 'route accepts the policy')
+
+    def test_a_bare_route_mention_is_told_to_delete_it(self):
+        for body, line in (('def other := submittedScaledCatalyticRoute', 4),
+                           (self.ROUTE_A + '\ndef other := submittedScaledCatalyticRoute', 5)):
+            with self.subTest(body=body):
+                self.assertEqual(self.refusal(self.src(body)),
+                                 f'{self.PREFIX}{line}, the name is used here but does not declare a selector, and an '
+                                 'ordinary submission may not mention it at all; remove the mention')
+
+    def test_the_per_slot_approximate_ct_is_refused_by_name(self):
+        # Fails if the `{}` recogniser consumes a declaration that cuts something, or a mis-shaped `{}`.
+        for body, line in (('def submittedHybridApproxCT : Shor.HybridApproxCT := { t1 := some (.truncated 85) }', 4),
+                           ('def submittedHybridApproxCT : Shor.HybridApproxCT := { wide := some 40, low := some 40 }', 4),
+                           ('def submittedHybridApproxCT : Shor.HybridApproxCT := { t2 := some (.leadingBit 12) }', 4),
+                           ('private ' + self.EMPTY_CT, 4), (self.EMPTY_CT + '\n' + self.EMPTY_CT, 5)):
+            with self.subTest(body=body):
+                self.assertEqual(self.refusal(self.src(body)), self.approx_ct(line))
+
+    def test_the_new_defaults_are_recognised_on_the_phaseproduct_board_only(self):
+        # PTPPolicyCheck refuses all three declarations.
+        self.assertEqual(self.refusal(self.src(self.EMPTY_CT, board='PTPPolicySubmission')), self.approx_ct(4))
+        message = self.refusal(self.src(self.ROUTE_A, board='PTPPolicySubmission'))
+        self.assertTrue(message.startswith(f'{self.PREFIX}4, this declaration selects the default route A, but not in the shipped form'), message)
+
+    def test_the_first_cause_in_comparator_route_order_is_reported(self):
+        # The comparator is checked first, then the approximate CT, then the route.
+        self.assertTrue(self.refusal(self.src(
+            'def submittedScaledCatalyticRoute : Shor.ScaledCatalyticRoute := .leafY\n'
+            'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid', board='PTPPolicySubmission')).startswith(
+            f'{self.PREFIX}5, this declaration selects the non-default comparator'))
+        self.assertEqual(self.refusal(self.src(
+            'def submittedScaledCatalyticRoute : Shor.ScaledCatalyticRoute := .leafY\n'
+            'def submittedHybridApproxCT : Shor.HybridApproxCT := { t1 := some (.truncated 85) }')), self.approx_ct(5))
+
+    def test_kick_parameters_in_a_design_are_refused_as_a_phase_step(self):
+        # Fails if the typed `selectiveKick { .. }` parameters let a phase step past the axis refusal.
+        head = 'import ForShor.ShorVerification.Framework.Policy\nimport ForShor.ShorVerification.Framework.FullRunDesign\n'
+        measured = 'def submittedDesign : Shor.SubmissionDesign := { readout := .semiclassical }\n'
+        for step, value in (('step4', 'some (.selectiveKick { maxGradientBits := 8 })'), ('step1', 'some .selectiveKick')):
+            with self.subTest(step=step):
+                design = f'{{ {step} := {value} }}'
+                self.assertEqual(
+                    self.refusal(self.src(measured + f'def submittedFullRunDesign : Shor.FullRunDesign :=\n  {design}', head=head)),
+                    f'submittedFullRunDesign is not accepted as written: line 5, this declaration selects the non-default '
+                    f'full-run design `{design}`, which names a phase-product step backend (`{step}`); a full-run design '
+                    'chooses only the data, work and scratch QFT families (Ross-Selinger or catalytic, exact or approximate), '
+                    'catalytic phase-product steps and synthesis methods (fallback, mixedFallback, direct) on the reference '
+                    'topology')
+
+    def test_the_route_cause_classes_never_share_a_message(self):
+        causes = {self.refusal(self.src(b)).split(', ', 1)[1].split(' (')[0] for b in
+                  ('def submittedScaledCatalyticRoute : Shor.ScaledCatalyticRoute := .leafY', 'private ' + self.ROUTE_A,
+                   'def other := submittedScaledCatalyticRoute')}
+        self.assertEqual(len(causes), 3)
+
+
+class HybridStep3(unittest.TestCase):
+    """`submittedHybridStep3` -- `.borrowedHelper` is the default (identical to omission), `.flagCarry`
+    is accepted only beside the hybrid's shipped form, every other form is refused by `selector_cause`'s classes."""
+    import policy_source as ps
+    HEAD = f'import ForShor.ShorVerification.Framework.Policy\nimport {ps.COMPARATOR_IMPORT}\n'
+    HYBRID = 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid'
+    FLAG = 'def submittedHybridStep3 : Shor.HybridStep3 := .flagCarry'
+    BORROWED = 'def submittedHybridStep3 : Shor.HybridStep3 := .borrowedHelper'
+
+    def src(self, *decls, namespace='PolicySubmission'):
+        body = ''.join(d + '\n' for d in decls)
+        return f'{self.HEAD}namespace {namespace}\n{body}def points := #[1, 2, 3]\nend {namespace}\n'
+
+    def test_accepted(self):
+        # Fails if the shipped flag form beside the hybrid, or the explicit default, is refused.
+        for decls, hybrid in [((self.HYBRID, self.FLAG), True), ((self.HYBRID, self.BORROWED), True),
+                              ((self.BORROWED,), False),
+                              ((self.HYBRID, 'def submittedHybridStep3 : Shor.HybridStep3 := Shor.HybridStep3.flagCarry'), True)]:
+            self.ps.validate(self.src(*decls))
+            self.assertEqual(self.ps.declared_comparator(self.src(*decls)), hybrid)
+
+    def test_refused(self):
+        # Fails if the flag Step 3 is accepted without the hybrid, privately, with another value, or as a bare mention.
+        for decls, cause in [
+                ((self.FLAG,), 'this declaration selects the flag-carry Step 3, and the flag-carry Step 3'),
+                # a modifier line after the hybrid's declaration un-recognises both (the gate's existing discipline)
+                ((self.HYBRID, 'private ' + self.FLAG), 'is accepted only'),
+                (('private ' + self.FLAG, self.HYBRID), 'is accepted only'),
+                ((self.HYBRID, 'def submittedHybridStep3 : Shor.HybridStep3 := .other'),
+                 'this declaration selects the non-default hybrid Step 3 `.other`'),
+                ((self.HYBRID, self.FLAG, self.FLAG), 'this declaration selects the non-default hybrid Step 3'),
+                ((self.HYBRID, 'def x := submittedHybridStep3'), 'the name is used here but does not declare a selector')]:
+            with self.assertRaises(ValueError) as caught:
+                self.ps.validate(self.src(*decls))
+            self.assertTrue(str(caught.exception).startswith(self.ps.COMPARATOR_REFUSAL), str(caught.exception))
+            self.assertIn(cause, str(caught.exception))
+
+    def test_not_on_the_ptp_board(self):
+        # Fails if the PhaseTripleProduct board accepts the hybrid's Step 3 (it has no comparator option).
+        with self.assertRaises(ValueError):
+            self.ps.check_comparator_selector(self.src(self.BORROWED, namespace='PTPPolicySubmission'))

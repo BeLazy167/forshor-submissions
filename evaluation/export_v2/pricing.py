@@ -1,6 +1,7 @@
 """Price one policy with the engine: the raw views `mapping.panel_of` turns into panels."""
 from __future__ import annotations
 
+import json
 from typing import Any, Callable, Dict, Iterable, Optional
 
 from . import engine
@@ -37,7 +38,10 @@ def _fix_bands_used(view: Dict[str, Any]) -> None:
 def price_views(policy: Any, title: str, delta_key: str, boards: Iterable[str], *, measured: bool = False,
                 design: Optional[Dict[str, Any]] = None, pricer: Optional[Callable[..., Any]] = None,
                 primitive: Optional[Dict[str, Any]] = None,
-                preparation: Optional[Any] = None) -> Dict[str, Dict[str, Any]]:
+                preparation: Optional[Any] = None, hybrid: Optional[Any] = None,
+                full_primitive: Optional[Dict[str, Any]] = None,
+                fallback: Optional[Dict[str, str]] = None,
+                aqft: Optional[Dict[str, Any]] = None) -> Dict[str, Dict[str, Any]]:
     """Views for a `tcost` Policy at one delta: 'pp' or 'ptp' is the single-product view; 'full' adds the whole run's pricing.
     The policy is priced at the exact widths the boards use.
 
@@ -60,11 +64,37 @@ def price_views(policy: Any, title: str, delta_key: str, boards: Iterable[str], 
     single-product branch is the call it has always been -- no key is added to the view, so every panel ever published is
     byte-identical. Like `measured` and `design`, the primitive is priced OUTSIDE the engine, by
     `primitive_overlay.project`, on top of the frozen default view; the engine's own default price in that view is not
-    touched, which is what keeps the default panels' digests unmoved."""
+    touched, which is what keeps the default panels' digests unmoved.
+
+    `hybrid` is the bound HRS-PP-hybrid census (`comparator_overlay.bind_compiled_hybrid`), or None. With None nothing
+    is added. `fallback` is a synthesis-method selection `{site: method}` (`fallback_overlay.split_rotations`: QFT
+    families, steps and `global`; fallback, mixed fallback, direct), or None; with one, at `DESIGN_DELTA` only, the full
+    board's view gains `full["expected"]` and `full["synthesis"]` (`fallback_overlay.priced_of`) on top of the
+    deterministic blocks below. With None nothing is added.
+    With a hybrid, the full board's view gains `full["hybrid"] = comparator_overlay.project(...)` on top of the
+    frozen coherent result, exactly as `readout` is added; the hybrid carries its own design (none: a designed hybrid is
+    priced at `DESIGN_DELTA` only and is not published), so a reference `design` beside it is refused, and a measured
+    hybrid is priced beside the measured `readout` block it starts from.
+
+    `full_primitive` is the same compiled selector for the FULL order-finding board: catalyticB2 priced by
+    `full_board_primitive` on top of the frozen full view (`project_reference` with the design and the readout of this
+    call; `project_hybrid` beside a `hybrid`), the pool divided once and the run's one phase gradient shared. It
+    defaults to None, and with None the full branch is the call it has always been (no key is added). With synthesis
+    methods as well (`fallback`), the scopes the methods name stay rotations in the primitive's projection (one method
+    per site), and the methods' terms are priced on the primitive's own tolerance and rate
+    (`full_board_primitive.expected_with`); the global method is refused beside the primitive."""
     eng = engine.load()
     delta = DELTA_VALUES[delta_key]
     P = policy.with_widths("exact")
     boards = list(boards)
+    if hybrid is not None:
+        if design is not None:
+            raise ValueError("the HRS-PP-hybrid comparator carries its own design; no reference design or standalone "
+                             "primitive is priced beside it")
+        if "full" not in boards:
+            raise ValueError("the HRS-PP-hybrid comparator belongs to the full order-finding board, which is not being priced")
+        if measured != (hybrid.readout == "measured"):
+            raise ValueError("a measured hybrid is priced beside the measured readout, a coherent one never")
     if design is not None:
         # The QFT design surface is qualified at one precision only. This stays a
         # PRECONDITION on the caller, not a silent drop: scoping the design to the panel it belongs to is
@@ -78,6 +108,13 @@ def price_views(policy: Any, title: str, delta_key: str, boards: Iterable[str], 
         # A measured readout WITH a design is priced by ONE rule, `readout_qft_overlay.project`:
         # both census patches applied together and the synthesis pool divided once over the joint
         # rotation total. The two single overlays are never stacked, and a measured view never carries `qft`.
+    if aqft is not None:
+        # forshor_aqft's driver on the reference multiplication, priced on the measured run at every delta by
+        # `aqft_overlay.project` on top of the frozen view (`view["full"]["aqft"]`). With no driver nothing here runs. On
+        # the hybrid the driver is its cuts (`aqft_overlay.fold_into_hybrid`) and is priced by the `hybrid` hook instead.
+        if "full" not in boards or hybrid is not None:
+            raise ValueError("an aqft driver on the reference multiplication is priced on the full board, and never "
+                             "beside a hybrid (whose cuts carry it)")
     price_full = pricer or eng.fullalg.price_full
     out: Dict[str, Dict[str, Any]] = {}
     for board in boards:
@@ -90,12 +127,48 @@ def price_views(policy: Any, title: str, delta_key: str, boards: Iterable[str], 
             if measured:
                 from .readout_overlay import project
                 view["full"]["readout"] = project(P, full)
-            if design is not None and measured:
+            if aqft is not None:
+                from .aqft_overlay import project as aqft_project
+                view["full"]["aqft"] = aqft_project(P, full, aqft, design, measured=measured)
+            if design is not None and aqft is not None:
+                pass                    # the design is priced inside the driver's block (one division)
+            elif design is not None and measured:
                 from .readout_qft_overlay import project
                 view["full"]["readoutQft"] = project(P, full, design)
             elif design is not None:
                 from .qft_overlay import project
                 view["full"]["qft"] = project(P, full, design)
+            if hybrid is not None:
+                from .comparator_overlay import project
+                # As JSON: the block holds the bound census's own evidence object, which every delta's block shares.
+                view["full"]["hybrid"] = json.loads(json.dumps(project(P, full, hybrid)))
+            if fallback and (delta_key != DESIGN_DELTA or not measured):
+                raise ValueError(f"a rotation-fallback design is priced beside the semiclassical readout at delta "
+                                 f"{DESIGN_DELTA} only, not {delta_key}")
+            if full_primitive is not None:
+                # The full-board primitive's hook, on top of the frozen full result like the hooks above: the composed
+                # price (readout, design or hybrid, and the primitive in one census, one division of the pool, one
+                # gradient). The sites a synthesis method names stay rotations (`keep_rs`): one method per site.
+                from . import full_board_primitive as fbp
+                keep = fbp.kept_scopes(fallback)
+                view["full"]["primitive"] = json.loads(json.dumps(
+                    fbp.project_hybrid(P, full, hybrid, full_primitive, keep_rs=keep) if hybrid is not None else
+                    fbp.project_reference(P, full, full_primitive, design=design, measured=measured, keep_rs=keep)))
+                if fallback:
+                    if delta_key != DESIGN_DELTA or not measured:
+                        raise ValueError(f"a synthesis-method design is priced beside the semiclassical readout at delta "
+                                         f"{DESIGN_DELTA} only, not {delta_key}")
+                    expected, synthesis = fbp.expected_with(P, full, view["full"], fallback)
+                    view["full"]["expected"] = json.loads(json.dumps(expected))
+                    view["full"]["synthesis"] = json.loads(json.dumps(synthesis))
+            elif fallback:
+                if delta_key != DESIGN_DELTA or not measured:
+                    raise ValueError(f"a rotation-fallback design is priced beside the semiclassical readout at delta "
+                                     f"{DESIGN_DELTA} only, not {delta_key}")
+                from .fallback_overlay import priced_of
+                expected, synthesis = priced_of(P, full, view["full"], fallback)
+                view["full"]["expected"] = json.loads(json.dumps(expected))
+                view["full"]["synthesis"] = json.loads(json.dumps(synthesis))
             view["usage"], view["tables_used"] = full.get("usage"), full.get("tables_used")
             view["tables"] = _all_tables(eng, P)
             _fix_bands_used(view)

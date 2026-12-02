@@ -62,7 +62,11 @@ file `check` builds ForShor with the readout (`--balanced --readout submitted`)
 and checks that the compiled design is the one the file declares; it does not
 print a price. The starter pack's `starter.py forshor-doc` prices the measured
 document ForShor prints for the file, with the boards' own rules. A design may set only
-the QFT families above; any other field, the `exponent` family, or a design
+the QFT families above and the synthesis methods (`synthesis`, the families'
+rotation backends and the steps' methods: `.fallback`, `.mixedFallback`,
+`.direct`, `.rossSelinger`); a synthesis design is published and ranked as an
+expected T (fallback and mixed fallback by the KLMPP mean-T laws, direct by its
+measured mean, upper 95%). Any other field, the `exponent` family, or a design
 without the readout declaration is refused before anything is built, with a
 message that starts *submittedFullRunDesign is not accepted as written* and names
 the line and the cause. The standalone synthesis primitives are attested and

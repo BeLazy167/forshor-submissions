@@ -22,7 +22,7 @@ helper could ever have reached it (`validate(source, True)` raises `TypeError`).
 that way cannot be confirmed, because the script is gone. What CAN be confirmed is that a row built that way is
 dead, and that a digest cannot detect its own dead rows -- so this harness checks for them directly.
 
-ENTRY POINTS: 9 rows, 8 DISTINCT BEHAVIOURS. `check_legacy_full_run_source` is a one-line delegation to
+ENTRY POINTS: 11 rows, 10 DISTINCT BEHAVIOURS (9 and 8 before the comparator selector). `check_legacy_full_run_source` is a one-line delegation to
 `check_full_run_selector` in `evaluation/intake_v2.py`, so the two rows agree on every source by construction.
 Both are kept, because they are separately importable entry points that could drift apart, but the honest coverage
 number is EIGHT distinct behaviours over NINE rows. `duplicate_columns` reports the pair; see it for why a pair is
@@ -53,12 +53,14 @@ import policy_source as ps
 POLICY_IMPORT = 'ForShor.ShorVerification.Framework.Policy'
 BOARDS = ('PolicySubmission', 'PTPPolicySubmission')
 
-#: The 9 rows. `validate` appears twice because its two `qualify_full_run` settings are two branches of the gate,
+#: The 12 rows (9 before the comparator selector added its gate and its intake refusal, 11 before the exponent family beside the coherent readout added the intake's
+#: coherent-design recogniser `coherent_design_declared`). `validate` appears twice because its two `qualify_full_run` settings are two branches of the gate,
 #: and the second one decided verdicts for a release before anything observed it. See the module docstring: these
-#: 9 rows carry 8 distinct behaviours, and `duplicate_columns` is what keeps that statement honest.
+#: 12 rows carry 11 distinct behaviours, and `duplicate_columns` is what keeps that statement honest.
 ENTRY_POINTS = ('validate', 'validate_qfr', 'default_selectors', 'without_default_selectors',
                 'check_full_run_selector', 'selector_cause', 'refuse_unqualified_design',
-                'refuse_unqualified_primitive', 'check_legacy_full_run_source')
+                'refuse_unqualified_primitive', 'check_legacy_full_run_source',
+                'check_comparator_selector', 'comparator_declared', 'coherent_design_declared')
 
 #: The rows that agree on every source by construction, so a row count is not a behaviour count.
 KNOWN_DUPLICATE_COLUMNS = [('check_full_run_selector', 'check_legacy_full_run_source')]
@@ -73,7 +75,44 @@ KNOWN_DUPLICATE_COLUMNS = [('check_full_run_selector', 'check_legacy_full_run_so
 #: cause in `selector_cause` (18) changed.
 #: And again when the readout refusal was reworded (`cd211a9b...` before): over the same 793 sources NO verdict
 #: moved; only the readout refusal's text changed.
-SURFACE_DIGEST = 'b8864af1d583cd5c6427eee8eab8ef1add4dec15940727fccd326beeee63b430'
+#: And again when the comparator selector was added (`b8864af1...` before): over the 793 sources the corpus had then,
+#: NO verdict of the nine earlier rows moved (`scripts/ci/test_source_gate_surface.py` re-checks this against
+#: `PRE_COMPARATOR_DIGEST`, the earlier rows' digest over those sources); what moved is the corpus (one header and
+#: the comparator bodies), two new rows, and the `selector_cause` row, which now also reports `submittedComparator`.
+#: And again when the comparator framework's cut and route rules reached the gate (`6dd32ab4...` before, now `PRE_ROUTE_DIGEST`): over the 1181 sources
+#: the corpus had then, NO row moved at all (re-checked by `pre_route_digest`); what moved is the corpus (18 bodies: the
+#: route selector's 12 forms, four approximate-CT forms, the three defaults together, a design with kick parameters) and
+#: the `selector_cause` row, which now also reports `submittedScaledCatalyticRoute`.
+#: And again when the hybrid's refusal was lifted (`f690991d...` before, now `PRE_HYBRID_LIFT_DIGEST`'s source): the intake row
+#: is `comparator_declared` (was `refuse_unpriced_comparator`, which returned None where this returns False); over the
+#: 1361 sources of the 1541 that do not carry an `_HYBRID_LIFT_MOVED_BODIES` body NO row moved (re-checked by `pre_hybrid_lift_digest`);
+#: on those 180, exactly 3 verdicts moved (the shipped `.hrsPPHybrid` on the PhaseProduct board under the three headers
+#: that admit it) and the rest moved only their refusal text; the corpus gained the comparator bodies.
+#: And again when the exponent family beside the coherent readout admitted the `exponent` QFT family alone beside the coherent readout (`07f445c4...` before, now
+#: `PRE_EXPONENT_DIGEST`): over the 1621 sources the corpus had then, NO row of the 11 earlier ones moved (re-checked by
+#: `pre_exponent_digest`, the current gate over exactly those sources); what moved is the corpus (four bodies with the coherent-readout exponent family: the
+#: exponent design beside the coherent readout, beside the semiclassical one, with another family, and with the hybrid)
+#: and one new row, the intake's `coherent_design_declared`.
+#: And again when the catalytic phase-product step was merged beside them (`6b761083...` before, now `PRE_CMA_DIGEST`):
+#: over the 1701 sources the corpus had then, NO verdict moved and only one message did, the full-run refusal's closing
+#: sentence, which now names catalytic phase-product steps (440 observations on 110 sources; re-checked by
+#: `pre_cma_digest`, which maps that sentence back). The corpus gained four bodies (1781 sources): a catalytic step
+#: beside the readout, admitted; a step naming another route, refused by name; and a catalytic step beside the
+#: HRS-PP-hybrid and beside a rotation-fallback backend, each refused by name.
+#: And again when the synthesis methods (fallback, mixed fallback, direct) were admitted at every site (`3a374e4e...`
+#: before, now `PRE_SYNTHESIS_DIGEST`): over the 1781 sources the corpus had then, NO verdict moved and only two
+#: messages did (`_SYNTHESIS_SENTENCES`): the full-run refusal's closing sentence, which now names the synthesis
+#: methods, and the catalytic step's refusal beside a method (600 observations on 150 sources; re-checked by
+#: `pre_synthesis_digest`, which maps both back). The corpus gained six bodies (1901 sources): `_SYNTHESIS_BODIES`.
+#: And again when a step's method was admitted beside the HRS-PP-hybrid (`c1c9930c...` before): over the same 1901
+#: sources the only rows that moved are those of the one body that sets it (`fullrun/synthesis-hybrid-step`), which is
+#: now decided exactly as the hybrid's global-method body is: accepted where the hybrid is (6 sources), refused by the
+#: same header and board causes elsewhere.
+#: Re-keyed when 160 corpus sources were renamed (eight bodies: the hybrid's lifted shipped forms `comparator/lifted-*`
+#: and the exponent family's `fullrun/exponent-*`, `comparator/hybrid-exponent-coherent`), bodies unchanged: every verdict
+#: and every message of every row is identical under the rename. The digests that read those names moved with them
+#: (`SURFACE_DIGEST`, `PRE_EXPONENT_DIGEST`, `PRE_CMA_DIGEST`, `PRE_SYNTHESIS_DIGEST`); the earlier ones read none of them.
+SURFACE_DIGEST = '27b375e76c5c270062c26e2b603a6dd8b72f8ebbd9a6624dbaf1247ab5b322d3'
 
 HEADERS = {
     'policy': f'import {POLICY_IMPORT}\n',
@@ -83,6 +122,7 @@ HEADERS = {
     'two-on-a-line': f'import {POLICY_IMPORT} {ps.FULL_RUN_IMPORT}\n',
     'no-import': '',
     'misplaced': f'import {POLICY_IMPORT}\nnamespace Pre\nend Pre\nimport {ps.FULL_RUN_IMPORT}\n',
+    'policy+comparator': f'import {POLICY_IMPORT}\nimport {ps.COMPARATOR_IMPORT}\n',
     'empty-import': 'import \n',
     #: First non-blank line is not one of `HEADER_END`'s template commands, so `validate` refuses before the
     #: import loop. `structure`, not `def`: `def` IS a header command, and `deriving`/`instance`/`class` are
@@ -139,7 +179,74 @@ BODIES = (
     # the same design without the readout declaration and beside it but selecting a multiplier topology.
     + [('fullrun/design-beside-readout', _MEASURED + _DESIGN.format('data := some ⟨.rossSelinger, .exact⟩')),
        ('fullrun/design-alone', _DESIGN.format('data := some ⟨.rossSelinger, .exact⟩')),
-       ('fullrun/design-topology', _MEASURED + _DESIGN.format('multiplier := .quotientStream'))]
+       ('fullrun/design-topology', _MEASURED + _DESIGN.format('multiplier := .quotientStream')),
+       ('fullrun/design-catalytic-step',
+        _MEASURED + _DESIGN.format('step2 := some (.catalytic ⟨1, 3, by decide, by decide, by decide⟩)')),
+       ('fullrun/design-step-route', _MEASURED + _DESIGN.format('step2 := some .rossSelinger, step4 := some .selectiveKick'))]
+    + [(f'comparator/{n}', b) for n, b in _selector_forms(
+        'submittedComparator', 'ComparatorChoice', '.scratch', '.hrsPPHybrid',
+        'def submittedComparator : Shor.ComparatorChoice := Shor.ComparatorChoice.scratch')]
+    # The comparator's neighbours: the approximate CT (no default form), and a full-run design naming the comparator
+    # QFT family beside the readout declaration (refused by name until the hybrid is priced).
+    + [('comparator/approx-ct', 'def submittedHybridApproxCT : Shor.HybridApproxCT := { t1 := 85, t2 := 85, t5 := 85 }'),
+       ('comparator/hybrid-and-approx-ct', 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n'
+        'def submittedHybridApproxCT : Shor.HybridApproxCT := { t1 := 85, t2 := 85, t5 := 85 }'),
+       ('fullrun/design-comparator-family', _MEASURED + _DESIGN.format('comparator := some ⟨.rossSelinger, .exact⟩'))]
+    # The rulings after the first comparator draft: the catalytic a = -M route selector (route A is its default),
+    # the approximate CT's per-slot cutoffs and its one default form `{}`, the three defaults together, and a design that
+    # sets a selective kick's parameters (still refused by name as a phase-product step).
+    + [(f'comparator/route/{n}', b) for n, b in _selector_forms(
+        'submittedScaledCatalyticRoute', 'ScaledCatalyticRoute', '.inPlaceMultiply', '.extendedHalf',
+        'def submittedScaledCatalyticRoute : Shor.ScaledCatalyticRoute := Shor.ScaledCatalyticRoute.inPlaceMultiply')]
+    + [('comparator/approx-ct-empty', 'def submittedHybridApproxCT : Shor.HybridApproxCT := {}'),
+       ('comparator/approx-ct-empty-private', 'private def submittedHybridApproxCT : Shor.HybridApproxCT := {}'),
+       ('comparator/approx-ct-v2', 'def submittedHybridApproxCT : Shor.HybridApproxCT := '
+        '{ t1 := some (.truncated 85), wide := some 40 }'),
+       ('comparator/approx-ct-leading', 'def submittedHybridApproxCT : Shor.HybridApproxCT := { t2 := some (.leadingBit 12) }'),
+       ('comparator/all-defaults', 'def submittedComparator : Shor.ComparatorChoice := .scratch\n'
+        'def submittedHybridApproxCT : Shor.HybridApproxCT := {}\n'
+        'def submittedScaledCatalyticRoute : Shor.ScaledCatalyticRoute := .inPlaceMultiply'),
+       ('fullrun/design-kick-parameters', _MEASURED + _DESIGN.format(
+           'data := some ⟨.rossSelinger, .exact⟩, step4 := some (.selectiveKick { maxGradientBits := 8 })'))]
+    # The hybrid's shipped forms, accepted (the cutoffs literal, the route beside a catalytic comparator family in a
+    # design beside the readout), and two near-misses: the literal across lines, and a cutoff that is not a literal.
+    + [('comparator/lifted-hybrid-ct', 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n'
+        'def submittedHybridApproxCT : Shor.HybridApproxCT := '
+        '{ t1 := some (.truncated 85), t2 := some (.leadingBit 85), wide := some 85, low := none }'),
+       ('comparator/lifted-hybrid-route-design', _MEASURED + 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n'
+        'def submittedScaledCatalyticRoute : Shor.ScaledCatalyticRoute := .extendedHalf\n'
+        + _DESIGN.format('comparator := some ⟨.catalytic, .exact⟩')),
+       ('comparator/lifted-hybrid-ct-multiline', 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n'
+        'def submittedHybridApproxCT : Shor.HybridApproxCT :=\n  { wide := some 85 }'),
+       ('comparator/lifted-hybrid-ct-name', 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n'
+        'def submittedHybridApproxCT : Shor.HybridApproxCT := { wide := some cut }')]
+    # The `exponent` QFT family alone beside the coherent readout (no `submittedDesign`), admitted, for the reference
+    # multiplier and the hybrid; and its neighbours, refused: beside the semiclassical readout (the readout removes that
+    # QFT) and with another family beside the coherent readout.
+    + [('fullrun/exponent-exponent-coherent', _DESIGN.format('exponent := some ⟨.catalytic, .exact⟩')),
+       ('fullrun/exponent-exponent-beside-readout', _MEASURED + _DESIGN.format('exponent := some ⟨.catalytic, .exact⟩')),
+       ('fullrun/exponent-exponent-and-data', _DESIGN.format('exponent := some ⟨.catalytic, .exact⟩, data := some ⟨.rossSelinger, .exact⟩')),
+       ('comparator/hybrid-exponent-coherent', 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n'
+        + _DESIGN.format('exponent := some ⟨.rossSelinger, .approximate ⟨25, 5, by decide, by decide, by decide⟩⟩'))]
+    # The catalytic phase-product step beside the HRS-PP-hybrid and beside a rotation-fallback backend: each pair is
+    # refused by name (Lean's `Shor.OptIn.comparatorCatalyticStep`; `FullRunDesign.body?` has no body for the second).
+    + [('fullrun/cma-hybrid-catalytic-step', _MEASURED + 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n'
+        + _DESIGN.format('step2 := some (.catalytic ⟨1, 3, by decide, by decide, by decide⟩)')),
+       ('fullrun/cma-catalytic-step-and-rotation', _MEASURED + _DESIGN.format(
+           'step2 := some (.catalytic ⟨1, 3, by decide, by decide, by decide⟩), dataRotations := some .fallback'))]
+    # The synthesis methods: a global method, a step's and a family's beside the readout, admitted; the global method
+    # and a comparator family's beside the HRS-PP-hybrid, admitted, and a step's method there (it names the hybrid's
+    # own step products), admitted; and two neighbours refused by name: a value that is not a synthesis method and the
+    # exponent family's rotations.
+    + [('fullrun/synthesis-global', _MEASURED + _DESIGN.format('synthesis := some .mixedFallback')),
+       ('fullrun/synthesis-step-and-family', _MEASURED + _DESIGN.format(
+           'synthesis := some .fallback, step2 := some .direct, scratchRotations := some Shor.RotationBackend.rossSelinger')),
+       ('fullrun/synthesis-not-a-method', _MEASURED + _DESIGN.format('synthesis := some .adaptiveB3')),
+       ('fullrun/synthesis-exponent-rotations', _MEASURED + _DESIGN.format('exponentRotations := some .direct')),
+       ('fullrun/synthesis-hybrid-global', _MEASURED + 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n'
+        + _DESIGN.format('synthesis := some .direct, comparatorRotations := some .mixedFallback')),
+       ('fullrun/synthesis-hybrid-step', _MEASURED + 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n'
+        + _DESIGN.format('step2 := some .fallback'))]
     + [('plain/data', 'def points := #[1, 2, 3]'),
        ('plain/empty', ''),
        ('plain/banned', 'def p := by native_decide'),
@@ -176,12 +283,16 @@ def verdict(call, *args, **kwargs):
         return (type(error).__name__, str(error))
 
 
-def _selector_causes(text):
+SELECTORS = ('submittedFullRunDesign', 'submittedPrimitive', 'submittedDesign', 'submittedComparator',
+             'submittedScaledCatalyticRoute')
+
+
+def _selector_causes(text, selectors=SELECTORS):
     """`selector_cause` for every selector still present in the residual. Participant-facing refusal text: it is the
     only part of the surface that tells a person what to DO, and the scratch harness never once called it."""
     residual = ps.without_default_selectors(text)
     out = {}
-    for selector in ('submittedFullRunDesign', 'submittedPrimitive', 'submittedDesign'):
+    for selector in selectors:
         if ps._SELECTOR_TOKEN[selector].search(residual):
             out[selector] = verdict(ps.selector_cause, residual, selector)
         else:
@@ -203,6 +314,9 @@ def observe(source):
         'refuse_unqualified_design': verdict(intake_v2.refuse_unqualified_design, source),
         'refuse_unqualified_primitive': verdict(intake_v2.refuse_unqualified_primitive, source),
         'check_legacy_full_run_source': verdict(intake_v2.check_legacy_full_run_source, source),
+        'check_comparator_selector': verdict(ps.check_comparator_selector, text),
+        'comparator_declared': verdict(intake_v2.comparator_declared, source),
+        'coherent_design_declared': verdict(intake_v2.coherent_design_declared, source),
     }
 
 
@@ -216,6 +330,170 @@ def digest(entry_points=ENTRY_POINTS, observed=None):
     observed = observations() if observed is None else observed
     reduced = {name: {point: rows[point] for point in entry_points} for name, rows in observed.items()}
     return hashlib.sha256(json.dumps(reduced, sort_keys=True).encode()).hexdigest()
+
+
+#: The baseline before the comparator selector: the nine earlier rows over the 793 sources the corpus had then, with
+#: `selector_cause` over the three earlier selectors. `pre_comparator_digest` recomputes it with the CURRENT gate, so
+#: equality is the proof that adding the comparator moved no verdict and no message on any earlier source.
+PRE_COMPARATOR_DIGEST = 'b8864af1d583cd5c6427eee8eab8ef1add4dec15940727fccd326beeee63b430'
+PRE_COMPARATOR_ENTRY_POINTS = ENTRY_POINTS[:9]
+_COMPARATOR_ONLY_BODIES = ('comparator/', 'fullrun/design-comparator-family', 'fullrun/design-kick-parameters')
+
+
+def _pre_comparator_source(name):
+    parts = name.split('|')
+    return _pre_exponent_source(name) and not (len(parts) == 3 and (parts[1] == 'policy+comparator' or parts[2].startswith(_COMPARATOR_ONLY_BODIES)))
+
+
+def pre_comparator_digest():
+    """The nine earlier rows, recomputed by the current gate, over exactly the sources the corpus had before."""
+    observed = {}
+    for name, source in sources():
+        if _pre_comparator_source(name):
+            rows = observe_pre_cma(source)
+            rows['selector_cause'] = ('ok', json.dumps(_selector_causes(ps.strip_lean_comments(source), SELECTORS[:3]),
+                                                       sort_keys=True))
+            observed[name] = rows
+    return digest(PRE_COMPARATOR_ENTRY_POINTS, observed), len(observed)
+
+
+#: The baseline before the comparator framework's cut and route rules reached the gate (the first comparator draft's `SURFACE_DIGEST`): all 11
+#: rows over the 1181 sources the corpus had then, with `selector_cause` over the four earlier selectors.
+#: `pre_route_digest` recomputes it with the CURRENT gate, so equality proves that the route selector, the approximate CT's
+#: `{}` default and the import rule's widening moved no verdict and no message on any source of the first draft.
+PRE_ROUTE_DIGEST = '6dd32ab4594f36a95d9c3f4a8b40c95278fa8c0045e308535acb599273e7e607'
+_ROUTE_ONLY_BODIES = ('comparator/route/', 'comparator/approx-ct-empty', 'comparator/approx-ct-v2',
+                   'comparator/approx-ct-leading', 'comparator/all-defaults', 'fullrun/design-kick-parameters',
+                   'comparator/lifted-')
+
+
+def _pre_route_source(name):
+    parts = name.split('|')
+    return _pre_exponent_source(name) and not (len(parts) == 3 and parts[2].startswith(_ROUTE_ONLY_BODIES))
+
+
+#: All 11 rows of the gate as it was before (the intake row then
+#: `refuse_unpriced_comparator`), over the 1541 sources the corpus had then minus those with an `_HYBRID_LIFT_MOVED_BODIES`
+#: body: 1361 sources. Computed by the earlier gate (forshor-submissions 1e629e7). `pre_hybrid_lift_digest` recomputes it
+#: with the CURRENT gate, mapping `comparator_declared`'s False back to the earlier row's None, so equality proves the
+#: lift moved no verdict and no message outside the hybrid's own forms.
+PRE_HYBRID_LIFT_DIGEST = '85f0725a0c5aeab6d920dcb24c9aadd5b15871dc56955a2fd438b5598454a065'
+PRE_HYBRID_LIFT_ENTRY_POINTS = ENTRY_POINTS[:10] + ('refuse_unpriced_comparator',)
+#: The bodies whose rows the comparator change moves: every non-default comparator form, every approximate CT (its refusal text names the
+#: hybrid's shipped form now) and a design naming the `comparator` family.
+_HYBRID_LIFT_MOVED_BODIES = ('comparator/approx-ct', 'comparator/hybrid-and-approx-ct', 'comparator/non-default',
+                     'comparator/route/non-default', 'fullrun/design-comparator-family', 'comparator/lifted-')
+
+
+def _pre_hybrid_lift_source(name):
+    parts = name.split('|')
+    return _pre_exponent_source(name) and not (len(parts) == 3 and parts[2].startswith(_HYBRID_LIFT_MOVED_BODIES))
+
+
+def _as_pre_hybrid_lift(rows):
+    rows = dict(rows)
+    declared = rows.pop('comparator_declared')
+    rows['refuse_unpriced_comparator'] = ('ok', 'None') if declared == ('ok', 'False') else declared
+    return rows
+
+
+def pre_hybrid_lift_digest():
+    """The 11 earlier rows, recomputed by the current gate, over the sources the comparator change does not move."""
+    observed = {name: _as_pre_hybrid_lift(observe_pre_cma(source)) for name, source in sources() if _pre_hybrid_lift_source(name)}
+    return digest(PRE_HYBRID_LIFT_ENTRY_POINTS, observed), len(observed)
+
+
+def pre_route_digest():
+    """All 11 rows, recomputed by the current gate, over exactly the sources the first comparator draft had."""
+    observed = {}
+    for name, source in sources():
+        if _pre_route_source(name):
+            rows = _as_pre_hybrid_lift(observe_pre_cma(source))
+            rows['selector_cause'] = ('ok', json.dumps(_selector_causes(ps.strip_lean_comments(source), SELECTORS[:4]),
+                                                       sort_keys=True))
+            observed[name] = rows
+    return digest(PRE_HYBRID_LIFT_ENTRY_POINTS, observed), len(observed)
+
+
+#: All 11 earlier rows over the 1621 sources the corpus had before the exponent family beside the coherent readout (`SURFACE_DIGEST` then). `pre_exponent_digest`
+#: recomputes it with the CURRENT gate, so equality proves the coherent exponent design moved no verdict and no message
+#: on any earlier source.
+PRE_EXPONENT_DIGEST = '515ccedf7b08f3aa843913dfd48ad8243b06896bcda4855fb6ed1dca1358955a'
+PRE_EXPONENT_ENTRY_POINTS = ENTRY_POINTS[:11]
+_EXPONENT_BODIES = ('fullrun/exponent-', 'comparator/hybrid-exponent-')
+
+
+def _pre_exponent_source(name):
+    parts = name.split('|')
+    return _pre_cma_source(name) and not (len(parts) == 3 and parts[2].startswith(_EXPONENT_BODIES))
+
+
+def pre_exponent_digest():
+    """The 11 earlier rows, recomputed by the current gate, over exactly the sources the corpus had before the exponent family beside the coherent readout."""
+    observed = {name: observe_pre_cma(source) for name, source in sources() if _pre_exponent_source(name)}
+    return digest(PRE_EXPONENT_ENTRY_POINTS, observed), len(observed)
+
+
+#: The catalytic phase-product step: all 12 rows over the 1701 sources the corpus had before it (`SURFACE_DIGEST`
+#: then, with the comparator, the comparator framework's cut and route rules). The step changed one participant-facing sentence on
+#: sources it does not admit: the full-run refusal's closing sentence now names catalytic phase-product steps.
+#: `pre_cma_digest` recomputes the rows with the CURRENT gate, maps that one sentence back (`observe_pre_cma`), and
+#: compares; equality proves the step moved no verdict and no other message on any earlier source. Every earlier
+#: baseline above is recomputed through the same map.
+PRE_CMA_DIGEST = '540101e5e397c208bde069657ed9bdbaf7eaa391b1c1d22df8cb489acd89c6c0'
+PRE_CMA_ENTRY_POINTS = ENTRY_POINTS[:12]
+_CMA_BODIES = ('fullrun/design-catalytic-step', 'fullrun/design-step-route', 'fullrun/cma-')
+_CMA_SENTENCE = ('exact or approximate) and catalytic phase-product steps on the reference topology',
+                 'exact or approximate) on the reference topology')
+
+
+def _pre_cma_source(name):
+    parts = name.split('|')
+    return _pre_synthesis_source(name) and not (len(parts) == 3 and parts[2].startswith(_CMA_BODIES))
+
+
+def observe_pre_cma(source):
+    """`observe`, with the full-run refusal's closing sentence as it was before the catalytic phase-product step."""
+    new, old = _CMA_SENTENCE
+    return {point: tuple(v.replace(new, old) for v in row) for point, row in observe_pre_synthesis(source).items()}
+
+
+#: The synthesis methods: all 13 rows over the 1781 sources the corpus had before them (`SURFACE_DIGEST` then).
+#: `pre_synthesis_digest` recomputes the rows with the CURRENT gate, maps the two moved messages back (`observe_pre_synthesis`), and
+#: compares; equality proves the methods moved no verdict and no other message on any earlier source. Every earlier
+#: baseline is recomputed through the same map.
+PRE_SYNTHESIS_DIGEST = '8dfdc1f35db7f9e9b719ca853d50d49c381e95f69cc6247faa6f25f8f66ebcb5'
+_SYNTHESIS_BODIES = ('fullrun/synthesis-',)
+_SYNTHESIS_SENTENCES = (('exact or approximate), catalytic phase-product steps and synthesis methods (fallback, mixedFallback, '
+                  'direct) on the reference topology',
+                  'exact or approximate) and catalytic phase-product steps on the reference topology'),
+                 ('together with a synthesis method', 'together with a rotation-fallback backend'))
+
+
+def _pre_synthesis_source(name):
+    parts = name.split('|')
+    return not (len(parts) == 3 and parts[2].startswith(_SYNTHESIS_BODIES))
+
+
+def observe_pre_synthesis(source):
+    """`observe`, with the two messages the synthesis methods moved as they were before."""
+    def back(v):
+        for new, old in _SYNTHESIS_SENTENCES:
+            v = v.replace(new, old)
+        return v
+    return {point: tuple(back(v) for v in row) for point, row in observe(source).items()}
+
+
+def pre_synthesis_digest():
+    """All 13 rows, recomputed by the current gate, over exactly the sources the corpus had before the methods."""
+    observed = {name: observe_pre_synthesis(source) for name, source in sources() if _pre_synthesis_source(name)}
+    return digest(ENTRY_POINTS, observed), len(observed)
+
+
+def pre_cma_digest():
+    """The 12 pre-step rows, recomputed by the current gate, over exactly the sources the corpus had before the step."""
+    observed = {name: observe_pre_cma(source) for name, source in sources() if _pre_cma_source(name)}
+    return digest(PRE_CMA_ENTRY_POINTS, observed), len(observed)
 
 
 def duplicate_columns(observed=None):

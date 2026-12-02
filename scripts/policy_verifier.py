@@ -71,6 +71,47 @@ def submitted_readout(repo: Path) -> str:
     return declared_readout((Path(repo) / SUBMISSION).read_text(encoding="utf-8"))
 
 
+def submitted_comparator(repo: Path) -> bool:
+    """Whether the submission in `repo` selects the HRS-PP-hybrid comparator. ForShor prints the hybrid only with
+    `--balanced --readout submitted`, the readout route's build, so the hybrid takes `--qualify-readout` whatever its
+    readout. Same recogniser as the CI source gate (`policy_source.declared_comparator`); `ValueError` for a
+    comparator declaration it does not accept, and the verifier then refuses before Lean, as for `submitted_readout`."""
+    sys.path.insert(0, str(HERE.parent))
+    from scripts.ci.policy_source import declared_comparator
+    return declared_comparator((Path(repo) / SUBMISSION).read_text(encoding="utf-8"))
+
+
+#: `evaluation/intake_v2.py`'s `BUILD_FAILED` and `MULTI_CAUSE_CHARS` (that file is not imported here; a test holds the
+#: two copies equal).
+BUILD_FAILED = "ForShor's build of the policy template failed: "
+MULTI_CAUSE_CHARS = 1400
+
+
+def lean_causes(lines: List[str]) -> List[str]:
+    """`intake_v2.lean_causes`: the Lean error lines that state a cause (a test holds the two equal)."""
+    return [line for line in lines if line.startswith("error:") and line.strip() != "error: build failed"
+            and "is not kernel-checked" not in line]
+
+
+def refusal_details(reason: str) -> str:
+    """A refusal's text as the check reports it: the first 900 characters, as always, except for a failed build that
+    names several Lean causes, which the intake reports with every cause's line (`intake_v2.lean_build_errors`) and
+    which is kept to the same `MULTI_CAUSE_CHARS` bound so that no cause is cut off here instead."""
+    if reason.startswith(BUILD_FAILED) and len(lean_causes(reason[len(BUILD_FAILED):].split("\n"))) >= 2:
+        return reason[:MULTI_CAUSE_CHARS]
+    return reason[:900]
+
+
+def submitted_coherent_design(repo: Path) -> bool:
+    """Whether the submission in `repo` declares the exponent QFT family beside the coherent readout. ForShor prints
+    a full-run design only with `--balanced --readout submitted`, the readout route's build, so this design takes
+    `--qualify-readout` too. Same recogniser as the CI source gate (`policy_source.declared_coherent_design`);
+    `ValueError` for a declaration it does not accept."""
+    sys.path.insert(0, str(HERE.parent))
+    from scripts.ci.policy_source import declared_coherent_design
+    return declared_coherent_design((Path(repo) / SUBMISSION).read_text(encoding="utf-8"))
+
+
 def check(name: str, ok: bool, details: str) -> Dict[str, str]:
     return {"name": name, "status": "success" if ok else "failure", "details": details}
 
@@ -155,9 +196,11 @@ def _run(repo, out_dir, get_changed_files, env, intake, preflight, lock_fd):
     if all(c["status"] == "success" for c in checks) and not preflight:
         forshor = env.get("FORSHOR_TREE")
         sto = env.get("STO_TREE") or str(repo)
-        readout, unreadable = None, None
+        readout, unreadable, hybrid, coherent_design = None, None, False, False
         try:
             readout = submitted_readout(repo)
+            hybrid = submitted_comparator(repo)
+            coherent_design = submitted_coherent_design(repo)
         except ValueError as error:
             unreadable = str(error)
         except OSError as error:
@@ -172,7 +215,7 @@ def _run(repo, out_dir, get_changed_files, env, intake, preflight, lock_fd):
             cmd = intake or [env.get("ENGINE_PYTHON") or sys.executable, str(HERE.parent / "evaluation" / "intake_v2.py")]
             cmd = cmd + ["--lean-policy", str(repo / SUBMISSION), "--login", env.get("TABLE_GEN_LOGIN") or "local-check", "--no-publish", "--tree", sto, "--forshor-tree", forshor,
                          "--workdir", str(out_dir / "work"), "--verification-out", str(receipt_path), "--out", str(result_path)]
-            if readout == "semiclassical":
+            if readout == "semiclassical" or hybrid or coherent_design:
                 # The ONE conditional flag, and the one that makes the two-job flow able to carry a measured result:
                 # without it the build is coherent and the receipt has no `localReadoutQualification`, so the
                 # publisher has nothing to establish an origin for. A coherent submission adds nothing here and its
@@ -211,7 +254,7 @@ def _run(repo, out_dir, get_changed_files, env, intake, preflight, lock_fd):
                 policy = got["policy"]
                 checks.append(check("policy", True, f"ForShor's gate and build, the STO mirror at exact widths: accepted ({policy['mode']}, {policy['bands']} band(s))"))
             elif got.get("refused"):
-                checks.append(check(str(got.get("stage") or "refused"), False, str(got.get("reason") or "refused")[:900]))
+                checks.append(check(str(got.get("stage") or "refused"), False, refusal_details(str(got.get("reason") or "refused"))))
             elif got.get("failed") and got.get("stage") in ("memory", "timeout"):
                 checks.append(check(got["stage"], False, str(got.get("error") or "verification could not complete")[:900]))
             else:

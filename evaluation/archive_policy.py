@@ -32,8 +32,18 @@ prices by default -- so every row already on the branch keeps exactly the keys i
     design      absent (no QFT design: `reference` and the empty selection are not designs) or the per-family mapping
                 that was priced -- `export_v2.qft_overlay`, at `mapping.DESIGN_DELTA` on the full board
                 only, the other three deltas being the design-free panels of the same policy that they are
+    comparator  absent (the default scratch comparator, which stamps nothing) or the HRS-PP-hybrid comparator selection
+                that was priced, `{"comparator", "readout", "approx_ct", "scaled_route", "design"}` (plus `"step3":
+                "flag_carry"` when the flag-carry Step 3 was declared; absent otherwise, so no entry moves) -- the
+                `evidence.selection` of every full panel's `fullRun.hybrid` and the publish request's `archive.comparator`
+                (`export_v2.comparator_overlay`, the full board only, at all four deltas)
+    aqft        absent (no approximate-QFT driver, or the all-exact one, which stamps nothing) or the compiled
+                `forshor.aqft-driver/v1` object that was priced -- the publish request's `archive.aqft` (
+                `export_v2.aqft_overlay` on the reference multiplication, the hybrid's cuts on the hybrid; the full
+                board only, at all four deltas)
 
-`intake_v2.publish_verification` passes all three at the archive call site. Before that it passed none, so a published MEASURED
+`intake_v2.publish_verification` passes all three at the archive call site, `comparator` when, and only when, it
+publishes a hybrid, and `aqft` when, and only when, it publishes a driver (so every other call is the one it has always been). Before that it passed none, so a published MEASURED
 submission was archived as a legacy -- i.e. COHERENT -- entry.
 
 A PRIMITIVE QUALIFICATION IS NOT ARCHIVED, AND THAT IS THE DESIGN
@@ -67,7 +77,7 @@ An entry says WHICH result was archived; it has never carried the number, and `c
 uncollapsible -- no bare `T` field, `tKind` plus exactly one of `tDeterministic` / `tExpectedAdaptive` (`primitive_overlay.py:212-217`). A bare `T` on an index
 entry would undo that here, in the one place the result is kept forever. So a primitive-bearing entry records `tKind` -- the overlay's own per-site axis, under
 the overlay's own name (the per-site axis keeps the short key because it is the one that is structurally enforced and reaches
-production) -- and no number at all. `write_policy` admits the three axes above and nothing else.
+production) -- and no number at all. `write_policy` admits the four axes above and nothing else.
 """
 from __future__ import annotations
 
@@ -106,7 +116,8 @@ DUPLICATE_RULES = {"same_participant": "refuse", "other_participant": "allow"}
 #: The result axes an entry may record, and the value each one has for the result the engine prices by default. An
 #: entry equal to this on every axis is a LEGACY entry and records none of the keys, so it is byte-identical to every
 #: row already on `submission-results` (`test_the_coherent_default_is_byte_identical_to_what_the_archive_already_holds`).
-KIND_DEFAULT = {"readout": "coherent", "primitive": None, "design": None}
+KIND_DEFAULT = {"readout": "coherent", "primitive": None, "design": None, "comparator": None, "synthesis": None,
+                "fullPrimitive": None, "aqft": None}
 READOUTS = ("coherent", "semiclassical")
 #: The synthesis primitives `export_v2.primitive_overlay` prices standalone, and WHICH KIND OF NUMBER each one's T is:
 #: catalyticB2 charges every phase site the worst-case full-width carry path, so its T is DETERMINISTIC; adaptiveB3
@@ -128,7 +139,31 @@ BOARD_SETS = (["full", "pp"], ["full"], ["pp"], ["ptp"])
 #: STANDALONE board only: `primitive_overlay` prices `pp` and `ptp` and states that "the full order-finding board takes
 #: no primitive", and its hook sits in `pricing.price_views`'s single-product branch. The boards an axis does not
 #: re-price carry the same rows under either result, which is exactly why a variant surrenders them to the earlier entry.
-AXIS_BOARD = {"readout": "full", "design": "full", "primitive": "standalone"}
+AXIS_BOARD = {"readout": "full", "design": "full", "primitive": "standalone", "comparator": "full", "synthesis": "full",
+              "fullPrimitive": "full", "aqft": "full"}
+#: The synthesis methods (`export_v2.fallback_overlay.METHODS`) and the sites a synthesis result is keyed by: its
+#: RESOLVED per-site methods (`fallback_overlay.duplicate_key`), so a global method and the same method named at every
+#: site are one result, and a selection that resolves to Ross-Selinger everywhere is no result at all.
+SYNTHESIS_METHODS = ("ross_selinger", "fallback", "mixed_fallback", "direct")
+SYNTHESIS_SITES = {"reference": ("data", "work", "scratch", "step1", "step2", "step4", "step5", "rest"),
+                   "hybrid": ("data", "work", "comparator", "step1", "step2", "step4", "step5", "rest")}
+#: The primitive priced on the FULL board (`export_v2.full_board_primitive`, the publish request's
+#: `archive.primitive`), a different axis from the standalone `primitive` above: it re-prices the full run and leaves the
+#: standalone row alone. Recorded with the kind of number its T is, as the standalone axis is (`fullPrimitiveTKind`).
+FULL_PRIMITIVE_T_KIND = {"catalyticB2": "deterministic"}     # adaptiveB3 is not built on full runs
+#: The approximate-QFT driver that was priced (the publish request's `archive.aqft`, the compiled
+#: `forshor.aqft-driver/v1` object; `export_v2.aqft_overlay`, the full board only). Shape only here: the values were bound
+#: by the intake (`intake_v2.compiled_aqft`) and re-derived by the request (`request.check_archive_aqft`).
+AQFT_SCHEMA = "forshor.aqft-driver/v1"
+AQFT_ROLES = ("work", "dataCarry", "scratch")
+AQFT_PARAMETER = {"classic": "m", "directCT": "t", "arithmeticCT": "t"}
+#: The one non-default comparator and the keys of its selection (`hybrid_census.selection_of` without the block; the
+#: site's `hybridSelectionSchema`), with the a = -M routes it may name.
+HYBRID_COMPARATOR = "HRS-PP-hybrid"
+COMPARATOR_SELECTION_KEYS = ("comparator", "readout", "approx_ct", "scaled_route", "design")
+#: The optional key of a selection that declared the flag-carry Step 3, and its one value.
+COMPARATOR_STEP3_KEY, COMPARATOR_STEP3_FLAG = "step3", "flag_carry"
+SCALED_ROUTES = ("A", "B-Y", "B-ext", "B-pp")
 #: Price fields an index entry must never carry. `T` / `rankedT` because `primitive_overlay` makes deterministic and
 #: expected-adaptive T structurally uncollapsible and a bare field would undo it here; `ranked_upper_T` because an
 #: interval endpoint is not a bound; `qubits` because the full run's count is the live-qubit PEAK and the static layout
@@ -225,6 +260,52 @@ def _design_shape(design: Optional[Dict[str, Any]]) -> bool:
                               and all(isinstance(k, str) and isinstance(v, dict) for k, v in design.items()))
 
 
+def _comparator_shape(selection: Optional[Dict[str, Any]], readout: Optional[str] = None) -> bool:
+    """Shape only, as `_design_shape`: None (the scratch comparator) or the hybrid's selection with exactly its keys, whose
+    readout is the entry's own readout axis. The VALUES were bound by `comparator_overlay.bind_compiled_hybrid`."""
+    if selection is None:
+        return True
+    step3 = isinstance(selection, dict) and COMPARATOR_STEP3_KEY in selection
+    keys = COMPARATOR_SELECTION_KEYS + ((COMPARATOR_STEP3_KEY,) if step3 else ())
+    return (isinstance(selection, dict) and tuple(sorted(selection)) == tuple(sorted(keys))
+            and (not step3 or selection[COMPARATOR_STEP3_KEY] == COMPARATOR_STEP3_FLAG)
+            and selection["comparator"] == HYBRID_COMPARATOR and selection["readout"] in READOUTS
+            and (readout is None or selection["readout"] == readout)
+            and selection["scaled_route"] in SCALED_ROUTES
+            and (selection["approx_ct"] is None or (isinstance(selection["approx_ct"], dict) and bool(selection["approx_ct"])))
+            and _design_shape(selection["design"]))
+
+
+def _aqft_shape(driver: Optional[Dict[str, Any]]) -> bool:
+    """None (no driver) or a compiled driver object naming at least one approximated role, each a choice and its positive
+    parameter."""
+    if driver is None:
+        return True
+    if not (isinstance(driver, dict) and driver.get("schema") == AQFT_SCHEMA and set(driver) - {"schema"}
+            and set(driver) - {"schema"} <= set(AQFT_ROLES)):
+        return False
+    for role in set(driver) - {"schema"}:
+        c = driver[role]
+        p = AQFT_PARAMETER.get(c.get("choice")) if isinstance(c, dict) else None
+        if p is None or set(c) != {"choice", p} or type(c[p]) is not int or c[p] < 1:
+            return False
+    return True
+
+
+def _kind_text(kind: Dict[str, Any]) -> str:
+    """A result kind as the refusals have always printed it: the comparator, synthesis, full-board primitive and aqft
+    axes are named only when they are not the default, so a refusal on every other entry reads exactly as before."""
+    return str({k: v for k, v in kind.items() if k not in ("comparator", "synthesis", "fullPrimitive", "aqft")
+                or v is not None})
+
+
+def _synthesis_shape(synthesis: Optional[Dict[str, Any]]) -> bool:
+    """Shape only: None (every site Ross-Selinger) or one route's sites each mapped to a method, not all Ross-Selinger."""
+    return synthesis is None or (isinstance(synthesis, dict) and any(set(synthesis) == set(v) for v in SYNTHESIS_SITES.values())
+                                 and all(m in SYNTHESIS_METHODS for m in synthesis.values())
+                                 and any(m != "ross_selinger" for m in synthesis.values()))
+
+
 def entry_kind(entry: Dict[str, Any]) -> Dict[str, Any]:
     """Which result an archived entry records, on every axis the archive admits (`KIND_DEFAULT`). A legacy entry names
     none of them and means the coherent readout, the default `rossSelinger` primitive and no QFT design -- which is what
@@ -261,17 +342,27 @@ def check_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
     if bare:
         raise ArchiveRefused(f"an archive entry records which result was archived, never the number: remove {bare} "
                              "and record a field whose name says what kind of number it is")
+    full = entry.get("fullPrimitive")
+    if full is not None and entry.get("fullPrimitiveTKind") != FULL_PRIMITIVE_T_KIND.get(full):
+        raise ArchiveRefused(f"the full-board {full} prices a {FULL_PRIMITIVE_T_KIND.get(full)!r} T, not a "
+                             f"{entry.get('fullPrimitiveTKind')!r} one; a deterministic and an expected T are never the same claim")
     primitive = entry.get("primitive")
     if primitive is not None and entry.get("tKind") != PRIMITIVE_T_SITE_KIND.get(primitive):
         raise ArchiveRefused(f"{primitive} prices a {PRIMITIVE_T_SITE_KIND.get(primitive)!r} T, not a "
                              f"{entry.get('tKind')!r} one; a deterministic and an expected T are never the same claim")
+    if entry.get("synthesis") is not None and (primitive is not None or entry.get("tKind") != "expected"):
+        raise ArchiveRefused("a synthesis result is an expected T: it records tKind 'expected' and no primitive")
     return entry
 
 
 def plan_readout_variant(index: Dict[str, Any], *, digest: str, login: str, head_sha: str,
                          readout: str, published_ids: Optional[Collection[str]] = None,
                          mode: str = "PhaseProduct", primitive: Optional[str] = None,
-                         design: Optional[Dict[str, Any]] = None, board: str = "pp") -> Optional[str]:
+                         design: Optional[Dict[str, Any]] = None, board: str = "pp",
+                         comparator: Optional[Dict[str, Any]] = None,
+                         synthesis: Optional[Dict[str, Any]] = None,
+                         full_primitive: Optional[str] = None,
+                         aqft: Optional[Dict[str, Any]] = None) -> Optional[str]:
     """How this participant's own earlier archived copies of this policy bear on it. Return a prior primitive ID, if any.
 
     Raises `DuplicatePolicy` for a repeat with the same readout. `mode` is the
@@ -296,7 +387,12 @@ def plan_readout_variant(index: Dict[str, Any], *, digest: str, login: str, head
     TWO SENSES OF "PRIMITIVE" MEET HERE and they are different things: the earlier entry a variant derives from,
     which is what this function RETURNS; and the synthesis primitive, which is now one of the axes it compares on
     and is the `primitive` PARAMETER. The return value is the former."""
-    asked = {"readout": readout, "primitive": primitive, "design": design}
+    asked = {"readout": readout, "primitive": primitive, "design": design, "comparator": comparator, "synthesis": synthesis,
+             "fullPrimitive": full_primitive, "aqft": aqft}
+    if full_primitive is not None and full_primitive not in FULL_PRIMITIVE_T_KIND:
+        raise ArchiveRefused(f"unknown full-board primitive {full_primitive!r}: expected one of {sorted(FULL_PRIMITIVE_T_KIND)}")
+    if not _aqft_shape(aqft):
+        raise ArchiveRefused(f"unknown aqft driver: expected the {AQFT_SCHEMA} object that was priced, not {aqft!r}")
     if readout not in READOUTS:
         raise ArchiveRefused("unknown readout design")
     if primitive is not None and primitive not in PRIMITIVE_T_SITE_KIND:
@@ -304,6 +400,11 @@ def plan_readout_variant(index: Dict[str, Any], *, digest: str, login: str, head
                              f"{sorted(PRIMITIVE_T_SITE_KIND)} and records the default rossSelinger as no key at all")
     if not _design_shape(design):
         raise ArchiveRefused("unknown QFT design: expected the per-family mapping that was priced")
+    if not _comparator_shape(comparator, readout):
+        raise ArchiveRefused(f"unknown comparator selection: expected the {HYBRID_COMPARATOR} selection that was priced "
+                             f"({list(COMPARATOR_SELECTION_KEYS)}), with this entry's readout")
+    if not _synthesis_shape(synthesis):
+        raise ArchiveRefused("unknown synthesis design: expected the resolved per-site methods that were priced")
     if asked != KIND_DEFAULT and board not in BOARDS_OF:
         raise ArchiveRefused(f"a readout, primitive or design result cannot be archived for the {board!r} board")
     if asked != KIND_DEFAULT and not variant_boards(board, asked, KIND_DEFAULT):
@@ -322,7 +423,11 @@ def plan_readout_variant(index: Dict[str, Any], *, digest: str, login: str, head
         chosen = entry_kind(entry)
         boards = entry_boards(entry)
         if chosen["readout"] not in READOUTS or (chosen["primitive"] is not None and chosen["primitive"] not in PRIMITIVE_T_SITE_KIND) \
-                or not _design_shape(chosen["design"]) or sorted(boards) not in BOARD_SETS:
+                or not _design_shape(chosen["design"]) or not _comparator_shape(chosen["comparator"], chosen["readout"]) \
+                or not _synthesis_shape(chosen["synthesis"]) \
+                or (chosen["fullPrimitive"] is not None and chosen["fullPrimitive"] not in FULL_PRIMITIVE_T_KIND) \
+                or not _aqft_shape(chosen["aqft"]) \
+                or sorted(boards) not in BOARD_SETS:
             raise ArchiveRefused("unrecognized circuit or boards in published archive entry")
         if chosen == asked:
             raise DuplicatePolicy(previous, "the readout variant planner")
@@ -352,7 +457,10 @@ def write_policy(checkout: Path, v: Dict[str, Any], *, login: str, pull: int, he
                  summary: Optional[str] = None, repository: str = REPOSITORY, duplicates: Optional[List[Dict[str, Any]]] = None,
                  published_ids: Optional[Collection[str]] = None, readout: str = "coherent",
                  primitive: Optional[str] = None, design: Optional[Dict[str, Any]] = None,
-                 variant: Optional[Dict[str, Any]] = None) -> bool:
+                 variant: Optional[Dict[str, Any]] = None, comparator: Optional[Dict[str, Any]] = None,
+                 synthesis: Optional[Dict[str, Any]] = None,
+                 full_primitive: Optional[str] = None,
+                 aqft: Optional[Dict[str, Any]] = None) -> bool:
     """Write the files and the index entry into the checkout. Returns whether anything changed. Raises `ArchiveRefused` (`DuplicatePolicy` when `DUPLICATE_RULES`
     refuse a repeat). Repeats that the rules allow are appended to `duplicates`. `published_ids`: see `find_duplicates`.
     `variant`, when given, is filled with what the request must carry to match the entry (`primitiveFrom`, the earlier entry this one derives from, or None; and `boards`, the entry's boards), also when the entry was already archived:
@@ -377,7 +485,8 @@ def write_policy(checkout: Path, v: Dict[str, Any], *, login: str, pull: int, he
                                                       "created_at": v["createdAt"]}}
     if summary is not None:
         entry["summarySha256"] = sha256(summary)
-    kind = {"readout": readout, "primitive": primitive, "design": design}
+    kind = {"readout": readout, "primitive": primitive, "design": design, "comparator": comparator, "synthesis": synthesis,
+            "fullPrimitive": full_primitive, "aqft": aqft}
     index = read_index(checkout)
     old = next((p for p in index["policies"] if p["policy_id"] == head_sha), None)
     if old is not None:
@@ -388,13 +497,15 @@ def write_policy(checkout: Path, v: Dict[str, Any], *, login: str, pull: int, he
         # separately from "a different policy" for the reason census C20/C21 gives -- an operator reading a refused run has
         # to know which of the two it was, and they are different places to look.
         if entry_kind(old) != kind:
-            raise ArchiveRefused(f"{head_sha} is already archived as a different result ({entry_kind(old)}, not {kind})")
+            raise ArchiveRefused(f"{head_sha} is already archived as a different result ({_kind_text(entry_kind(old))}, not {_kind_text(kind)})")
         if variant is not None:
             variant["boards"], variant["primitiveFrom"] = entry_boards(old), None
             if "pp" not in variant["boards"] and old["board"] in BOARDS_OF:     # a full-only entry: say which earlier entry it derives from, as when it was written
                 try:
                     variant["primitiveFrom"] = plan_readout_variant(index, digest=v["digest"], mode=v["mode"], login=login, head_sha=head_sha, readout=readout,
-                                                                    published_ids=published_ids, primitive=primitive, design=design, board=old["board"])
+                                                                    published_ids=published_ids, primitive=primitive, design=design, board=old["board"],
+                                                                    comparator=comparator, synthesis=synthesis,
+                                                                    full_primitive=full_primitive, aqft=aqft)
                 except DuplicatePolicy:
                     pass
         return False
@@ -404,7 +515,8 @@ def write_policy(checkout: Path, v: Dict[str, Any], *, login: str, pull: int, he
     try:
         primitive_from = plan_readout_variant(index, digest=v["digest"], mode=v["mode"], login=login, head_sha=head_sha,
                                               readout=readout, published_ids=published_ids, primitive=primitive,
-                                              design=design, board=entry["board"])
+                                              design=design, board=entry["board"], comparator=comparator,
+                                              synthesis=synthesis, full_primitive=full_primitive, aqft=aqft)
     except DuplicatePolicy:
         if DUPLICATE_RULES["same_participant"] == "refuse":     # the same readout: the repeat the rules have always refused
             raise
@@ -429,6 +541,17 @@ def write_policy(checkout: Path, v: Dict[str, Any], *, login: str, pull: int, he
             entry["tKind"] = PRIMITIVE_T_SITE_KIND[primitive]
         if design is not None:
             entry["design"] = {family: design[family] for family in sorted(design)}
+        if comparator is not None:
+            entry["comparator"] = {key: comparator[key] for key in COMPARATOR_SELECTION_KEYS
+                                   + ((COMPARATOR_STEP3_KEY,) if COMPARATOR_STEP3_KEY in comparator else ())}
+        if synthesis is not None:
+            entry["synthesis"] = {site: synthesis[site] for site in sorted(synthesis)}
+            entry["tKind"] = "expected"
+        if full_primitive is not None:
+            entry["fullPrimitive"] = full_primitive
+            entry["fullPrimitiveTKind"] = FULL_PRIMITIVE_T_KIND[full_primitive]
+        if aqft is not None:
+            entry["aqft"] = json.loads(json.dumps(aqft))
     check_entry(entry)
     if variant is not None:
         variant["boards"], variant["primitiveFrom"] = entry_boards(entry), primitive_from
@@ -461,7 +584,10 @@ def _git(checkout: Path, *args: str, env: Optional[Dict[str, str]] = None, check
 def archive_policy(checkout: Path, v: Dict[str, Any], *, login: str, pull: int, head_sha: str, run_id: str, source: str, summary: Optional[str] = None,
                    token: Optional[str] = None, remote: str = "origin", attempts: int = 4, repository: str = REPOSITORY,
                    published_ids: Optional[Collection[str]] = None, readout: str = "coherent",
-                   primitive: Optional[str] = None, design: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                   primitive: Optional[str] = None, design: Optional[Dict[str, Any]] = None,
+                   comparator: Optional[Dict[str, Any]] = None, synthesis: Optional[Dict[str, Any]] = None,
+                   full_primitive: Optional[str] = None,
+                   aqft: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Add the policy to `BRANCH` and push, starting each attempt from the branch's current tip (a competing archive push is retried, not merged).
     `checkout` is a clone with `remote`; returns `{"path", "commit", "added", "duplicates", "primitiveFrom", "boards"}` (the earlier submissions of the same policy that the rules allowed; the earlier entry this one is a variant of, and the boards the entry occupies: the published request must carry the same).
     `readout`, `primitive` and `design` are passed to `write_policy`, which decides there what an earlier copy of the policy priced another way means."""
@@ -473,7 +599,11 @@ def archive_policy(checkout: Path, v: Dict[str, Any], *, login: str, pull: int, 
         duplicates: List[Dict[str, Any]] = []
         variant: Dict[str, Any] = {}
         if not write_policy(checkout, v, login=login, pull=pull, head_sha=head_sha, run_id=run_id, source=source, summary=summary, repository=repository,
-                            duplicates=duplicates, published_ids=published_ids, readout=readout, primitive=primitive, design=design, variant=variant):
+                            duplicates=duplicates, published_ids=published_ids, readout=readout, primitive=primitive, design=design, variant=variant,
+                            **({"comparator": comparator} if comparator is not None else {}),
+                            **({"synthesis": synthesis} if synthesis is not None else {}),
+                            **({"full_primitive": full_primitive} if full_primitive is not None else {}),
+                            **({"aqft": aqft} if aqft is not None else {})):
             tip = _git(checkout, "rev-parse", "HEAD").stdout.strip()
             return {"path": f"{DIR}/{head_sha}", "commit": tip, "added": False, "duplicates": [], **variant}
         _git(checkout, "add", INDEX_PATH, f"{DIR}/{head_sha}")

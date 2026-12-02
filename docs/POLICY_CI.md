@@ -41,6 +41,36 @@ axioms, native proof shortcuts, compiler overrides, or extra imports. It uses
 the existing hardened comment lexer. All 14 archived policy files and shipped
 starter Lean templates passed the filter.
 
+The filter also knows the comparator framework (`import ForShor.ShorVerification.Framework.ComparatorChoice`), which
+ForShor declares and hosted intake binds, prices through `export_v2.comparator_overlay` and publishes on the
+full board. On the PhaseProduct board its three explicit defaults are identical to omission, and they and the
+HRS-PP-hybrid's shipped forms are the only reason the file may add that import: `def submittedComparator : Shor.ComparatorChoice :=
+.scratch`, `def submittedHybridApproxCT : Shor.HybridApproxCT := {}` and `def submittedScaledCatalyticRoute :
+Shor.ScaledCatalyticRoute := .inPlaceMultiply`, each in the same exact shape as the other defaults (one public `def` at
+column 0 directly in `namespace PolicySubmission`, once). The hybrid is accepted as `def submittedComparator :
+Shor.ComparatorChoice := .hrsPPHybrid` in that shape, and beside it a cutting approximate CT (one literal of cutoff
+slots), a route `.leafY`/`.extendedHalf`/`.partialProductKicks` and a `comparator` family in the design. Every other
+mention is refused before compilation with a message starting `submittedComparator is not accepted as written: line N`,
+naming the cause: a form off the shipped ones (or a cutoff or route without the hybrid); a mis-shaped default (rewrite
+it); or a bare mention (delete it). The hybrid takes the readout route's build (`--qualify-readout`,
+`--balanced --readout submitted`). Hosted intake repeats the gate (`comparator_declared`), requires the compiled
+selection to be the one the file declares (`check_comparator_binding`), binds it through the overlay
+(`bind_comparator`, receipt key `localComparatorQualification`). The publisher re-binds it, requires the receipt's
+evidence to be the re-derived one, and publishes it on the full board at all four deltas (`fullRun.hybrid`), ranked on
+its own T and qubits, with the selection as the request's `archive.comparator` and the archive entry's `comparator` axis.
+A hybrid design (a `data`, `work` or `comparator` family, and with a catalytic comparator a route B-Y/B-ext/B-pp) is
+priced at 1e-2 only, as a reference full-run design is: the other three deltas carry the design-free price of the same
+selection (route A, the same cuts). A design that is all ross_selinger/exact collapses and is priced as it is at every
+delta. Lean decides the combinations at build time (`Shor.OptIn` in ForShor's
+`Submission/PolicyCheck.lean`). The gate's behaviour on every earlier source is pinned by
+`scripts/ci/source_gate_surface.py` (`PRE_COMPARATOR_DIGEST`, `PRE_E10_DIGEST`).
+
+Measured readout evidence carries the verifier pin and the readout rule's sha256. Evidence archived under the earlier
+pin (3a2b878, `892db5df…`) stays valid as stored evidence only (`export_v2/readout_pins.py`,
+`recorded-readout-evidence-v1`); every new verification names the current pin. The archived evidence is a
+closed list read from `submission-results` at `RECORDED_SNAPSHOT`; a receipt archived under the earlier pin after that
+snapshot is refused until it is appended.
+
 A source refusal updates the trusted preflight result, so the PR receives a
 rejection with its reason and no Lean compilation or Google publication occurs.
 The optional summary remains text and is not passed to this filter.

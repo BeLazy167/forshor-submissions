@@ -1,5 +1,5 @@
 {
- "note": "What build_starter_pack.py copies into the pack so that `starter.py forshor-doc` prices a semiclassical readout, with or without a per-family QFT design, with the same code as the published boards. `files` are copied byte for byte (the readout and QFT rules fingerprint their own bytes, and the panels carry those sha256 values). `extracts` are top-level definitions copied verbatim, in source order, from a module whose other parts the pack does not need; `header` lines are import lines of that same module. `written` files are the pack's own. test_pack_local_pricing.py checks every copy against its source.",
+ "note": "What build_starter_pack.py copies into the pack so that `starter.py forshor-doc` prices a semiclassical readout, with or without a per-family QFT design and catalytic phase-product steps, with the same code as the published boards. `files` are copied byte for byte (the readout and QFT rules fingerprint their own bytes, and the panels carry those sha256 values). `extracts` are top-level definitions copied verbatim, in source order, from a module whose other parts the pack does not need; `header` lines are import lines of that same module. `written` files are the pack's own. test_pack_local_pricing.py checks every copy against its source.",
  "files": [
   {"source": "evaluation/export_v2/__init__.py", "dest": "export_v2/__init__.py"},
   {"source": "evaluation/export_v2/canon.py", "dest": "export_v2/canon.py"},
@@ -10,6 +10,17 @@
   {"source": "evaluation/export_v2/qft_overlay.py", "dest": "export_v2/qft_overlay.py"},
   {"source": "evaluation/export_v2/readout_overlay.py", "dest": "export_v2/readout_overlay.py"},
   {"source": "evaluation/export_v2/readout_qft_overlay.py", "dest": "export_v2/readout_qft_overlay.py"},
+  {"source": "evaluation/export_v2/phase_overlay.py", "dest": "export_v2/phase_overlay.py"},
+  {"source": "evaluation/export_v2/phase_rounds.py", "dest": "export_v2/phase_rounds.py"},
+  {"source": "evaluation/export_v2/phase_cache.py", "dest": "export_v2/phase_cache.py"},
+  {"source": "evaluation/export_v2/leaf_census.py", "dest": "export_v2/leaf_census.py"},
+  {"source": "evaluation/export_v2/cma_leaf.py", "dest": "export_v2/cma_leaf.py"},
+  {"source": "evaluation/export_v2/data/board_instance.json", "dest": "export_v2/data/board_instance.json"},
+  {"source": "evaluation/export_v2/fallback_overlay.py", "dest": "export_v2/fallback_overlay.py"},
+  {"source": "evaluation/export_v2/expected_t.py", "dest": "export_v2/expected_t.py"},
+  {"source": "evaluation/export_v2/synthesis_table.py", "dest": "export_v2/synthesis_table.py"},
+  {"source": "evaluation/export_v2/data/synthesis/pin.json", "dest": "export_v2/data/synthesis/pin.json"},
+  {"source": "evaluation/export_v2/data/synthesis/table-v1.json", "dest": "export_v2/data/synthesis/table-v1.json"},
   {"source": "scripts/ci/policy_source.py", "dest": "scripts/ci/policy_source.py"}
  ],
  "extracts": [

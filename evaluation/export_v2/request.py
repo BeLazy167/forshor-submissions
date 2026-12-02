@@ -9,6 +9,7 @@ precision that surface is qualified at -- and the other three deltas are priced 
 from __future__ import annotations
 
 from hashlib import sha256
+import json
 import re
 from typing import Any, Callable, Dict, List, Optional
 
@@ -28,42 +29,276 @@ def build_request(policy_json: Dict[str, Any], *, model: Dict[str, Any], store: 
                   github_login: str, run_id: str, submitted_at: str, evaluated_at: str, archive_commit: str,
                   accepted_ids: List[str], evaluation_key: str, base_generation: str, number: int,
                   forshor: Optional[Dict[str, Any]] = None, primitive_from: Optional[str] = None,
-                  log: Callable[[str], None] = lambda s: None) -> Dict[str, Any]:
+                  log: Callable[[str], None] = lambda s: None, full_run: Optional[Dict[str, Any]] = None,
+                  compiled: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """The coherent request. `full_run` is a coherent export's compiled exponent-only selection, bound and gated by
+    the intake (`intake_v2.check_coherent_full_run_export`); its design is priced at `mapping.DESIGN_DELTA` by
+    `qft_overlay` on the coherent run, exactly as `_build_request` prices any design. None (every other caller) builds the
+    request it always built."""
+    # A coherent export carrying an approximate-QFT driver (`compiled`, the publisher passes it only then) is priced
+    # with it at every delta; without one this is the call it has always been.
+    aqft = aqft_of(compiled) if compiled is not None else None
     return _build_request(policy_json, model=model, store=store, head_sha=head_sha, pull_number=pull_number,
                           github_login=github_login, run_id=run_id, submitted_at=submitted_at, evaluated_at=evaluated_at,
                           archive_commit=archive_commit, accepted_ids=accepted_ids, evaluation_key=evaluation_key,
                           base_generation=base_generation, number=number, forshor=forshor,
-                          primitive_from=primitive_from, log=log)
+                          primitive_from=primitive_from, log=log, **({"full_run": full_run} if full_run is not None else {}),
+                          **({"aqft": aqft} if aqft is not None else {}))
 
 
 def build_measured_request(policy_json: Dict[str, Any], *, compiled, verifier_pin, lean_source, model,
-                           primitive_from=None, **request_args) -> Dict[str, Any]:
+                           primitive_from=None, stored_evidence=None, **request_args) -> Dict[str, Any]:
     """The measured request: `publish_verification` prices a qualified measured receipt through this entry point.
 
     A compiled full-run selection is admitted here, and only here: the verifier emits one
     only beside a saved semiclassical readout. It must be well formed (`check_measured_full_run_export`), bound to
     the submitted source (`check_full_run_binding`), and convert through `readout_qft_overlay.design_of_measured`,
     which refuses by name a non-reference topology, a named profile, a rotation or phase-step backend and the
-    `exponent` family. The design is then priced TOGETHER with the readout (`readout_qft_overlay.project`)."""
+    `exponent` family. The design is then priced TOGETHER with the readout (`readout_qft_overlay.project`).
+
+    `stored_evidence` is a stored receipt's evidence recorded under an earlier verifier pin (`readout_pins`, ruling
+    the stored-receipt rule): it is admitted against the evidence re-derived here, and the request then carries the pair it was recorded
+    under, as it did before the pin move."""
     from intake_v2 import Refused, check_full_run_binding
     from policy_options import check_measured_full_run_export
     from .readout_overlay import EPOCH, bind_compiled_readout
     from .readout_qft_overlay import design_of_measured
 
+    full_primitive = full_primitive_of(compiled)
+    compiled = without_full_primitive(compiled)
+    aqft = aqft_of(compiled)
     check_measured_full_run_export(compiled)
     try:
         check_full_run_binding(lean_source.decode("utf-8"), compiled)
     except Refused as error:
         raise ValueError(error.reason) from error
     selection = full_run_design.selection_of(compiled)
-    design_of_measured(selection)
+    # A rotation-fallback selection is split first; what is left converts exactly as before.
+    from .fallback_overlay import split_rotations
+    design_of_measured(split_rotations(selection)[0])
     eng = engine.load()
     policy = eng.tables.Policy.from_json(policy_json)
     if policy.mode != eng.tables.PAIR or epoch_of(model) != EPOCH:
         raise ValueError("measured pricing supports only PhaseProduct under the current epoch")
     evidence = bind_compiled_readout(policy, compiled, verifier_pin=verifier_pin, lean_source=lean_source)
+    if stored_evidence is not None:
+        from .readout_pins import admit
+        evidence = admit(stored_evidence, evidence, stored_evidence=True)
     return _build_request(policy_json, model=model, readout=evidence, full_run=selection,
-                          primitive_from=primitive_from, **request_args)
+                          primitive_from=primitive_from,
+                          **({"full_primitive": full_primitive} if full_primitive is not None else {}), **request_args,
+                          **({"aqft": aqft} if aqft is not None else {}))
+
+
+#: A hybrid price is new by construction, so its readout evidence must name the current verifier pair (the stored-receipt rule admits
+#: a recorded earlier pair for a stored plain measured receipt only).
+HYBRID_NEEDS_CURRENT_READOUT = ("an HRS-PP-hybrid price is a new row: its readout evidence must name the current verifier "
+                                "pin and readout rule, never a recorded earlier pair")
+
+
+def build_hybrid_request(policy_json: Dict[str, Any], *, compiled, verifier_pin, lean_source, model,
+                         **request_args) -> Dict[str, Any]:
+    """The HRS-PP-hybrid comparator's request: `publish_verification` prices a qualified hybrid receipt here.
+
+    The compiled selection is bound here -- `intake_v2.compiled_comparator`, then
+    `comparator_overlay.bind_compiled_hybrid(..., selection=)`, which on the measured route runs
+    `readout_overlay.bind_compiled_readout` first, unchanged -- so the request carries evidence re-derived from the
+    document and the source, never the receipt's. On the measured route its readout must name the current pair.
+
+    A HYBRID DESIGN is published exactly as the reference publishes a full-run design: it is priced at
+    `mapping.DESIGN_DELTA` alone, and the other three deltas are the design-free price of the same selection -- the
+    same comparator, the same approximate CT, no QFT family and route A (`design_free`), as the reference's other three
+    panels are the design-free panels of the same policy. A design the overlay collapses (every family
+    ross_selinger/exact, route A: verdict A0) asks for nothing and is priced as it is at all four deltas, as the
+    reference prices a collapsed design as no design. Every block's evidence names the one selection the document
+    declares, and that selection is `archive.comparator` (`archive_comparator_of`)."""
+    from intake_v2 import Refused, check_full_run_binding, compiled_comparator, without_comparator
+    from policy_options import check_coherent_export, check_measured_full_run_export
+    from . import comparator_overlay
+    from .readout_pins import is_recorded
+
+    full_primitive = full_primitive_of(compiled)
+    compiled = without_full_primitive(compiled)
+    from intake_v2 import fallback_rotations
+    # A driver on the hybrid is its cuts: the hybrid route binds the document with them restated
+    # (`aqft_overlay.fold_into_hybrid`), and the declared driver is the archive's `aqft` key beside `comparator`.
+    aqft = aqft_of(compiled)
+    if aqft is not None:
+        from intake_v2 import aqft_folded
+        try:
+            compiled = aqft_folded(compiled)
+        except Refused as error:
+            raise ValueError(error.reason) from error
+    try:
+        check_full_run_binding(lean_source.decode("utf-8"), compiled)
+        # The selection's rotation backends are split off (priced as the expected price at DESIGN_DELTA); the hybrid
+        # binds the document without them, exactly as without a fallback.
+        printed = compiled
+        compiled, rotations = fallback_rotations(compiled, hybrid=True)
+        selection = compiled_comparator(compiled)
+    except Refused as error:
+        raise ValueError(error.reason) from error
+    if selection is None:
+        raise ValueError("the compiled export selects no HRS-PP-hybrid comparator")
+    # The ordinary export gates rule on the document without the hybrid's keys and without its design, which is the
+    # hybrid's own (data / work / comparator families on ITS census), bound below by the overlay and never converted as
+    # a reference design.
+    (check_measured_full_run_export if selection["readout"] == "semiclassical" else check_coherent_export)(
+        hybrid_gated(compiled))
+    eng = engine.load()
+    policy = eng.tables.Policy.from_json(policy_json)
+    if policy.mode != eng.tables.PAIR or epoch_of(model) != comparator_overlay.EPOCH:
+        raise ValueError("hybrid pricing supports only PhaseProduct under the current epoch")
+    bound = comparator_overlay.bind_compiled_hybrid(policy, compiled, verifier_pin=verifier_pin,
+                                                    lean_source=lean_source, selection=selection)
+    readout = bound.evidence.get("readout") if bound.readout == "measured" else None
+    if readout is not None and is_recorded(readout):
+        raise ValueError(HYBRID_NEEDS_CURRENT_READOUT)
+    designed = bool(comparator_overlay.check_design(bound.design, bound.readout, bound, bound.scaled_route)["plan"])
+    return _build_request(policy_json, model=model, readout=readout, hybrid=bound,
+                          hybrid_free=design_free(bound) if designed else None, fallback=rotations or None,
+                          **({"full_primitive": full_primitive} if full_primitive is not None else {}), **request_args,
+                          **({"aqft_hybrid": aqft} if aqft is not None else {}))
+
+
+def hybrid_gated(compiled: Dict[str, Any]) -> Dict[str, Any]:
+    """What the ordinary export gates rule on for a hybrid export: the document without the hybrid's keys and without
+    `submitted_full_run` (the hybrid's design, bound by `comparator_overlay`)."""
+    from intake_v2 import AQFT_KEY, FULL_RUN_KEY, without_comparator
+    return {k: v for k, v in without_comparator(compiled).items() if k not in (FULL_RUN_KEY, AQFT_KEY)}
+
+
+def design_free(bound):
+    """The design-free price of a bound hybrid selection: the same census, cuts, readout and evidence, no
+    QFT design family and route A. It is what the three deltas other than `mapping.DESIGN_DELTA` price, as a reference
+    design's other three panels are the design-free panels of the same policy. Its evidence still names the selection
+    the document declares (that is what produced the row); only its verdict is the design-free one, A0."""
+    import copy
+    from dataclasses import replace
+    return replace(bound, design=None, scaled_route="A", evidence={**copy.deepcopy(bound.evidence), "verdict": "A0"})
+
+
+def archive_comparator_of(priced: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The archive index key of a request's priced panels (the site's `parsePublishRequest` rule): None when no full
+    panel carries `fullRun.hybrid`; the comparator selection when every one does and all of them were bound from the
+    same one. A hybrid on some full panels only, or two selections, is refused: one submission is one comparator."""
+    full = [(p.get("panel") or {}).get("fullRun") or {} for p in priced if p.get("board") == "full"]
+    blocks = [f["hybrid"] for f in full if "hybrid" in f]
+    if not blocks:
+        return None
+    if len(blocks) != len(full):
+        raise ValueError("an HRS-PP-hybrid comparator is priced on every full-run panel or on none")
+    selection = blocks[0]["evidence"]["selection"]
+    if any(b["evidence"]["selection"] != selection for b in blocks):
+        raise ValueError("the full-run panels' hybrid prices were bound from different comparator selections")
+    return json.loads(json.dumps(selection))
+
+
+def check_archive_comparator(request: Dict[str, Any]) -> None:
+    """A whole request's `archive.comparator` against its priced panels: present exactly when every full panel carries a
+    hybrid, equal to each block's selection, and each block bound to the submission's policy. Raises `ValueError`."""
+    key = request.get("archive", {}).get("comparator")
+    derived = archive_comparator_of(request.get("priced", []))
+    if derived is None:
+        if key is not None:
+            raise ValueError("the archive records a comparator selection that no priced panel carries")
+        return
+    if key is None:
+        raise ValueError("a hybrid row needs its archive index key (archive.comparator)")
+    if key != derived:
+        raise ValueError("the archive index key is not the comparator selection the hybrid was priced with")
+    digest = request.get("submission", {}).get("policyDigest")
+    for p in request["priced"]:
+        block = ((p.get("panel") or {}).get("fullRun") or {}).get("hybrid")
+        if block is not None and block["evidence"]["policyDigest"] != digest:
+            raise ValueError("the hybrid evidence names a different policy than the submission")
+
+
+#: The compiled selector of each full-board primitive (`PrimitiveSynthesis.attest _ .pp`).
+FULL_PRIMITIVE_SELECTIONS = {
+    "catalyticB2": {"schema": "forshor.primitive-selection/v1", "scope": "pp", "backend": "catalytic-b2"}}
+
+
+def full_primitive_of(compiled: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The full-board primitive selector a readout-route export carries, or None: catalyticB2 (a fixed T). An
+    adaptiveB3 selector is refused by name (`R:exclusive`, it is not built on full runs); anything else by the
+    overlay's own selector rule."""
+    from . import full_board_primitive as fbp
+    if not isinstance(compiled, dict) or fbp.PRIMITIVE_KEY not in compiled:
+        return None
+    selection = compiled[fbp.PRIMITIVE_KEY]
+    fbp.primitive_of(selection)     # catalyticB2; adaptiveB3 refused by name (R:exclusive)
+    return json.loads(json.dumps(selection))
+
+
+def without_full_primitive(compiled: Dict[str, Any]) -> Dict[str, Any]:
+    """What the readout, design and comparator gates rule on beside a full-board primitive: the export without its key."""
+    from . import full_board_primitive as fbp
+    return {k: v for k, v in compiled.items() if k != fbp.PRIMITIVE_KEY} if fbp.PRIMITIVE_KEY in compiled else compiled
+
+
+def archive_primitive_of(priced: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The archive index key of a request's full-board primitive (`archive.primitive`): None when no full panel carries
+    `fullRun.primitive`; its compiled selector when every one does with the same backend. Raises `ValueError`."""
+    full = [(p.get("panel") or {}).get("fullRun") or {} for p in priced if p.get("board") == "full"]
+    blocks = [f["primitive"] for f in full if "primitive" in f]
+    if not blocks:
+        return None
+    if len(blocks) != len(full) or len({b["backend"] for b in blocks}) != 1:
+        raise ValueError("a full-board primitive is priced on every full-run panel or on none, with one backend")
+    name = blocks[0]["primitive"]
+    return json.loads(json.dumps(FULL_PRIMITIVE_SELECTIONS[name]))
+
+
+def aqft_of(compiled: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The approximate-QFT driver a readout-route export carries, checked by ForShor's rule names
+    (`intake_v2.compiled_aqft`), or None. Raises `ValueError`."""
+    from intake_v2 import Refused, compiled_aqft
+    try:
+        driver = compiled_aqft(compiled)
+    except Refused as error:
+        raise ValueError(error.reason) from error
+    return None if driver is None else json.loads(json.dumps(driver))
+
+
+def archive_aqft_of(priced: List[Dict[str, Any]], hybrid_driver: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """The archive index key of a request's driver (`archive.aqft`, the compiled `forshor.aqft-driver/v1` object). On the
+    reference multiplication it is derived from the panels: every full panel carries `fullRun.aqft`, all priced from the
+    same driver. On the hybrid the driver is the hybrid's cuts (the panels carry no `aqft` block) and the key is the
+    declared driver, checked against `archive.comparator` by `check_archive_aqft`. Raises `ValueError`."""
+    from .aqft_overlay import driver_of_block
+    full = [(p.get("panel") or {}).get("fullRun") or {} for p in priced if p.get("board") == "full"]
+    blocks = [f["aqft"] for f in full if "aqft" in f]
+    if hybrid_driver is not None:
+        if blocks:
+            raise ValueError("a driver on the hybrid is priced as the hybrid's cuts, never as an aqft block")
+        return json.loads(json.dumps(hybrid_driver))
+    if not blocks:
+        return None
+    if len(blocks) != len(full):
+        raise ValueError("an aqft driver is priced on every full-run panel or on none")
+    drivers = [driver_of_block(b) for b in blocks]
+    if any(d != drivers[0] for d in drivers):
+        raise ValueError("the full-run panels' aqft prices were priced from different drivers")
+    return drivers[0]
+
+
+def check_archive_aqft(request: Dict[str, Any]) -> None:
+    """A whole request's `archive.aqft` against its priced panels (the site's rule): on the reference multiplication equal
+    to every full panel's block; on the hybrid its cuts are inside `archive.comparator`'s approximate CT, slot for slot.
+    Raises `ValueError`."""
+    from .aqft_overlay import hybrid_cuts, parse_driver
+    archive = request.get("archive", {})
+    key = archive.get("aqft")
+    comparator = archive.get("comparator")
+    derived = archive_aqft_of(request.get("priced", []), key if comparator is not None else None)
+    if derived != key:
+        raise ValueError("the archive's aqft index key is not the driver the panels were priced with")
+    if key is not None and comparator is not None:
+        cuts = hybrid_cuts(parse_driver(key))
+        held = comparator.get("approx_ct") or {}
+        if any(held.get(slot) != cut for slot, cut in cuts.items()):
+            raise ValueError("the hybrid's approximate CT does not carry the driver's cuts")
 
 
 def build_primitive_request(policy_json: Dict[str, Any], *, compiled, verifier_pin, lean_source, preparation=None,
@@ -143,7 +378,8 @@ def rehearse_qualified_request(receipt, *, source: bytes, compiled_sha256, index
             check_full_run_binding(source.decode("utf-8"), document)
         except Refused as error:
             raise ValueError(error.reason) from error
-        design_of_measured(full_run_design.selection_of(document))
+        from .fallback_overlay import split_rotations
+        design_of_measured(split_rotations(full_run_design.selection_of(document))[0])
     else:
         check_no_full_run_export(document)
     if model != epoch.model_of() or receipt.get("model") != model or epoch_of(model) != EPOCH:
@@ -191,7 +427,9 @@ def rehearse_qualified_request(receipt, *, source: bytes, compiled_sha256, index
 def _build_request(policy_json, *, model, store, head_sha, pull_number, github_login, run_id, submitted_at, evaluated_at,
                    archive_commit, accepted_ids, evaluation_key, base_generation, number, forshor=None,
                    readout=None, full_run=None, primitive_from=None, primitive=None, preparation=None,
-                   primitive_evidence=None, log=lambda s: None):
+                   primitive_evidence=None, hybrid=None, hybrid_free=None, full_primitive=None, fallback=None,
+                   pp_preparation=None, aqft=None, aqft_hybrid=None,
+                   log=lambda s: None):
     # First, before any evidence lookup or any pricing: a compiled selection this pipeline cannot convert is
     # reported, never priced as the default, and no part of a request is built for it. A selection that DOES
     # convert is threaded to the pricing loop below, at `mapping.DESIGN_DELTA` and nowhere else: the QFT design
@@ -200,6 +438,13 @@ def _build_request(policy_json, *, model, store, head_sha, pull_number, github_l
     # which is what every panel ever published is. They are priced with no `design` keyword at all, the exact
     # call 792464f made, so their bytes cannot move. Refusing the whole request instead (which is what a design
     # at every delta did) meant a design-bearing document could never complete one.
+    # A rotation-fallback selection's rotations are split off first and priced as the expected price at
+    # `mapping.DESIGN_DELTA`, like any full-run design; a selection without them is returned by the split as it is.
+    from .fallback_overlay import split_rotations
+    full_run, rotations = split_rotations(full_run)
+    if rotations and fallback:
+        raise ValueError("a rotation-fallback selection is passed once, in the selection or beside the hybrid")
+    fallback = fallback or rotations or None
     design = full_run_design.design_of(full_run)
     eng = engine.load()
     policy = eng.tables.Policy.from_json(policy_json)
@@ -208,6 +453,33 @@ def _build_request(policy_json, *, model, store, head_sha, pull_number, github_l
         raise ValueError("a full-only variant needs a different accepted primitive entry")
     if primitive and primitive_from:
         raise ValueError("a standalone primitive and a full-only variant of a prior entry are different submissions")
+    if hybrid is not None and (primitive or design):
+        raise ValueError("the HRS-PP-hybrid comparator carries its own design; no reference design or standalone "
+                         "primitive is priced beside it")
+    if full_primitive is not None and (primitive or primitive_from):
+        raise ValueError("a full-board primitive is not a standalone primitive or a full-only variant of a prior entry")
+    # A full-run submission that declares catalyticB2 is priced with it on the PhaseProduct board too, from the
+    # catalyst preparation words made on its own route (`b2_preparation`), at every delta.
+    pp_primitive = None
+    if pp_preparation is not None:
+        if full_primitive is None or full_primitive.get("backend") != "catalytic-b2":
+            raise ValueError("catalyst preparation words reprice the PhaseProduct row of a catalyticB2 submission only")
+        if sorted(pp_preparation) != sorted(mapping.DELTA_KEYS):
+            raise ValueError("the PhaseProduct row needs its catalyst preparation at every delta")
+        pp_primitive = full_primitive
+    elif full_primitive is not None and full_primitive.get("backend") == "catalytic-b2":
+        raise ValueError("a catalyticB2 full-run submission reprices its PhaseProduct row: its catalyst "
+                         "preparation words are required")
+    if aqft is not None and (hybrid is not None or primitive or full_primitive is not None or fallback):
+        raise ValueError("an aqft driver on the reference multiplication is priced without a hybrid, a primitive (standalone or "
+                         "full-board) or a fallback (on the "
+                         "hybrid it is the hybrid's cuts); beside a full-run QFT design both are priced in its block")
+    if aqft_hybrid is not None and hybrid is None:
+        raise ValueError("a hybrid's aqft key needs the hybrid")
+    if aqft_hybrid is not None and (full_primitive is not None or primitive):
+        # ForShor's `Shor.OptIn.aqftExclusive` refuses a driver beside a non-default primitive on either multiplication.
+        raise ValueError("R:exclusive: an aqft driver on the hybrid is not priced beside a primitive (standalone or "
+                         "full-board)")
     boards = ["full"] if primitive_from else boards_for(policy.mode)
     if primitive:
         # The standalone board alone. `boards_for` adds `full` for a PhaseProduct policy, and the full order-finding
@@ -234,13 +506,39 @@ def _build_request(policy_json, *, model, store, head_sha, pull_number, github_l
         views = pricing.price_views(policy, f"Submission {head_sha[:12]}", delta, boards,
                                     **({"measured": True} if readout else {}),
                                     **({"design": design} if design and delta == mapping.DESIGN_DELTA else {}),
+                                    **({"fallback": fallback} if fallback and delta == mapping.DESIGN_DELTA else {}),
                                     # Unlike the QFT design, the standalone primitive is qualified at every delta the
                                     # boards publish, so it is passed to all four -- but with THIS delta's own
                                     # attested catalyst bank, because the uniform catalyst width moves with delta.
                                     # With no primitive no keyword is passed at all -- the exact call 792464f made --
                                     # so a default request's bytes cannot move.
                                     **({"primitive": primitive,
-                                        "preparation": (preparation or {}).get(delta)} if primitive else {}))
+                                        "preparation": (preparation or {}).get(delta)} if primitive else {}),
+                                    # The hybrid comparator is priced at every delta, from the one bound census;
+                                    # a hybrid design at `mapping.DESIGN_DELTA` only, its design-free price at the other
+                                    # three. Without one no keyword is passed, as for the primitive.
+                                    **({"hybrid": hybrid if hybrid_free is None or delta == mapping.DESIGN_DELTA
+                                        else hybrid_free} if hybrid is not None else {}),
+                                    # The full-board primitive is priced at every delta, on the full board only,
+                                    # composed with the readout, the design (at DESIGN_DELTA) or the hybrid of the same
+                                    # call. Without one no keyword is passed.
+                                    **({"full_primitive": full_primitive} if full_primitive is not None else {}),
+                                    **({"primitive": pp_primitive, "preparation": pp_preparation[delta]}
+                                       if pp_primitive is not None else {}),
+                                       **({"aqft": aqft} if aqft is not None else {}))
+        if readout and "readoutQft" in views.get("full", {}).get("full", {}):
+            from .readout_pins import current_pair, is_recorded
+            rules = views["full"]["full"]["readoutQft"]["componentRules"]
+            if is_recorded(readout):
+                # Stored evidence recorded under an earlier pin: the composed price names the readout rule
+                # the evidence was bound under, as the panel published before the move did. The rule's bytes differ
+                # from that one only in the pin literal (`readout_pins`, condition 4).
+                if rules["readout"] != current_pair()[1]:
+                    raise ValueError("the composed readout rule is not the current readout rule")
+                rules["readout"] = readout["ruleSha256"]
+                # It also keeps the design rule labels it was published under (`readout_pins.as_recorded_design`).
+                from .readout_pins import as_recorded_design
+                views = as_recorded_design(views)
         for board in boards:
             log(f"priced {board} {delta}")
             detail = mapping.panel_path(epoch, head_sha, board, delta)
@@ -248,11 +546,26 @@ def _build_request(policy_json, *, model, store, head_sha, pull_number, github_l
             row = mapping.row_of(panel, origin="submission", name=f"{github_login}_sub{number}", created_at=submitted_at, pull_request_url=pr_url,
                                  submission_id=head_sha, detail=detail)
             priced.append({"board": board, "delta": delta, "row": row, "panel": panel})
-    return {
+    # The archive index key (DEVELOPING section 5: which design produced a row, recorded on the panel and as an index
+    # key), derived from the panels themselves, so it cannot name a selection no panel was priced with. A request
+    # without a hybrid has none, and its archive block is the one every request has always carried.
+    comparator = archive_comparator_of(priced)
+    if (comparator is None) != (hybrid is None):
+        raise ValueError("the HRS-PP-hybrid comparator was not priced on the full board")
+    full_selection = archive_primitive_of(priced)
+    if (full_selection is None) != (full_primitive is None) or (full_primitive is not None and full_selection != full_primitive):
+        raise ValueError("the full-board primitive was not priced on every full panel")
+    aqft_key = archive_aqft_of(priced, aqft_hybrid)
+    if (aqft_key is None) != (aqft is None and aqft_hybrid is None):
+        raise ValueError("the aqft driver was not priced on the full board")
+    request = {
         "schema": "forshor.publish/v2", "evaluationKey": evaluation_key, "baseGeneration": base_generation,
         "evaluation": {"repository": SUBMISSIONS_REPO, "headSha": head_sha, "archiveCommit": archive_commit, "runId": run_id,
                        "githubLogin": github_login, "pullRequestUrl": pr_url, "evaluatedAt": evaluated_at, "submittedAt": submitted_at},
-        "archive": {"policyId": head_sha, "runId": run_id, "pullRequestNumber": str(pull_number), "acceptedIds": accepted_ids},
+        "archive": {"policyId": head_sha, "runId": run_id, "pullRequestNumber": str(pull_number), "acceptedIds": accepted_ids,
+                    **({"comparator": comparator} if comparator is not None else {}),
+                    **({"primitive": full_selection} if full_selection is not None else {}),
+                    **({"aqft": aqft_key} if aqft_key is not None else {})},
         "model": model,
         "submission": {"id": head_sha, "pullRequestUrl": pr_url, "submittedAt": submitted_at,
                        "contributors": [{"githubLogin": github_login, "role": "submitter", "evidenceUrl": pr_url}],
@@ -260,3 +573,8 @@ def _build_request(policy_json, *, model, store, head_sha, pull_number, github_l
                        **({"primitiveFrom": primitive_from} if primitive_from else {})},
         "priced": priced,
     }
+    if hybrid is not None:
+        check_archive_comparator(request)
+    if aqft_key is not None:
+        check_archive_aqft(request)
+    return request
