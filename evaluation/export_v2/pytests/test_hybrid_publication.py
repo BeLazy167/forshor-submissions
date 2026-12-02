@@ -178,11 +178,11 @@ def test_without_a_hybrid_the_ranking_is_the_one_it_was():
 
 # ---------------------------------------------------------------- the archive index key rule (no engine)
 
-def _req(blocks, key=None, boards=("pp", "full")):
-    priced = []
-    for i, block in enumerate(blocks):
-        priced.append({"board": "pp", "delta": mapping.DELTA_KEYS[i], "panel": {"fullRun": None}})
-        priced.append({"board": "full", "delta": mapping.DELTA_KEYS[i],
+def _req(blocks, key=None, deltas=None):
+    """pp at all four deltas; one full panel per block, at `deltas` (default: the first len(blocks) deltas)."""
+    priced = [{"board": "pp", "delta": d, "panel": {"fullRun": None}} for d in mapping.DELTA_KEYS]
+    for delta, block in zip(deltas or mapping.DELTA_KEYS, blocks):
+        priced.append({"board": "full", "delta": delta,
                        "panel": {"fullRun": {"T": 1.0, **({"hybrid": block} if block else {})}}})
     return {"archive": {"policyId": HEAD, **({"comparator": key} if key is not None else {})},
             "submission": {"policyDigest": "p" * 64}, "priced": priced}
@@ -192,23 +192,25 @@ SEL = {"comparator": "HRS-PP-hybrid", "readout": "semiclassical", "approx_ct": N
 BLOCK = {"evidence": {"selection": SEL, "policyDigest": "p" * 64}}
 
 
-def test_the_archive_key_is_derived_from_every_full_panel():
+def test_the_archive_key_is_derived_from_the_single_1e2_full_panel():
     # Fails if `archive_comparator_of` returns a key for a request without a hybrid, or does not return the selection.
     assert request.archive_comparator_of(_req([None] * 4)["priced"]) is None
-    assert request.archive_comparator_of(_req([BLOCK] * 4)["priced"]) == SEL
-    request.check_archive_comparator(_req([BLOCK] * 4, key=SEL))
+    assert request.archive_comparator_of(_req([BLOCK])["priced"]) == SEL
+    request.check_archive_comparator(_req([BLOCK], key=SEL))
     request.check_archive_comparator(_req([None] * 4))
 
 
 @pytest.mark.parametrize("bad, message", [
-    (_req([BLOCK] * 4), "a hybrid row needs its archive index key"),
+    (_req([BLOCK]), "a hybrid row needs its archive index key"),
     (_req([None] * 4, key=SEL), "records a comparator selection that no priced panel carries"),
-    (_req([BLOCK] * 4, key={**SEL, "scaled_route": "B-ext"}), "archive index key is not the comparator selection"),
-    (_req([BLOCK] * 4, key={**SEL, "readout": "coherent"}), "archive index key is not the comparator selection"),
-    (_req([BLOCK] * 3 + [None], key=SEL), "on every full-run panel or on none"),
-    (_req([BLOCK] * 3 + [{"evidence": {**BLOCK["evidence"], "selection": {**SEL, "approx_ct": {"t1": {"cut": "truncated", "t": 85}}}}}],
-          key=SEL), "bound from different comparator selections"),
-    (_req([{"evidence": {**BLOCK["evidence"], "policyDigest": "q" * 64}}] * 4, key=SEL), "names a different policy"),
+    (_req([BLOCK], key={**SEL, "scaled_route": "B-ext"}), "archive index key is not the comparator selection"),
+    (_req([BLOCK], key={**SEL, "readout": "coherent"}), "archive index key is not the comparator selection"),
+    # A hybrid's full board is the one 1e-2 panel. Four hybrid panels, a hybrid beside plain full panels, or
+    # the hybrid at another delta are all refused.
+    (_req([BLOCK] * 4, key=SEL), "full board is the single delta 1e-2 panel"),
+    (_req([BLOCK] + [None] * 3, key=SEL), "full board is the single delta 1e-2 panel"),
+    (_req([BLOCK], key=SEL, deltas=["3e-4"]), "full board is the single delta 1e-2 panel"),
+    (_req([{"evidence": {**BLOCK["evidence"], "policyDigest": "q" * 64}}], key=SEL), "names a different policy"),
 ])
 def test_the_archive_key_rule_refuses(bad, message):
     # Fails if `check_archive_comparator` stops refusing any of the site's five cases (`parsePublishRequest`).
@@ -283,13 +285,15 @@ def test_the_same_head_as_a_different_result_reads_as_before(tmp_path):
 @pytest.mark.slow
 @pytest.mark.parametrize("key, mode, qubits, t_1e2", [("B", "hrs-pp-hybrid-measured", 4811, 4.035807e12),
                                                        ("A", "hrs-pp-hybrid-coherent", 8905, 4.035917e12)])
-def test_a_hybrid_request_prices_every_full_panel_and_carries_its_key(ctx, built, key, mode, qubits, t_1e2):
-    # Fails if `_build_request` does not price `hybrid=` at all four deltas, `mapping` does not rank it, or the request
-    # does not carry `archive.comparator` equal to the blocks' selection.
+def test_a_hybrid_request_prices_full_at_1e2_only_and_carries_its_key(ctx, built, key, mode, qubits, t_1e2):
+    # Fails if `_build_request` prices the hybrid's full board at any delta but 1e-2 (or not at 1e-2), drops a pp delta,
+    # `mapping` does not rank it, or the request does not carry `archive.comparator` equal to the block's selection.
     req, plain = built[key]
-    assert req["submission"]["boards"] == ["pp", "full"] and len(req["priced"]) == 8
+    assert req["submission"]["boards"] == ["pp", "full"] and len(req["priced"]) == 5
+    assert sorted((p["board"], p["delta"]) for p in req["priced"]) == sorted(
+        [("pp", d) for d in mapping.DELTA_KEYS] + [("full", mapping.HYBRID_DELTA)])
     full = [p for p in req["priced"] if p["board"] == "full"]
-    assert [p["delta"] for p in full] == list(mapping.DELTA_KEYS)
+    assert [p["delta"] for p in full] == [mapping.HYBRID_DELTA]
     selection = req["archive"]["comparator"]
     assert sorted(selection) == SELECTION_KEYS and selection["comparator"] == "HRS-PP-hybrid"
     assert selection["readout"] == S.raw(key)["submitted_readout"] and selection["design"] is None
@@ -322,8 +326,9 @@ def test_the_hybrid_moves_the_full_rows_only(built, key):
         for s in (hybrid_ev, plain_ev):
             s["verification"] = {**s["verification"], "readout": None}
     assert hybrid_ev == plain_ev
-    for a, b in zip(req["priced"], plain["priced"]):
-        a, b = copy.deepcopy(a), copy.deepcopy(b)
+    plain_at = {(p["board"], p["delta"]): p for p in plain["priced"]}
+    for a in req["priced"]:
+        a, b = copy.deepcopy(a), copy.deepcopy(plain_at[(a["board"], a["delta"])])
         for p in (a, b):
             p["panel"]["verification"] = None
         if a["board"] == "full":
@@ -333,13 +338,14 @@ def test_the_hybrid_moves_the_full_rows_only(built, key):
 
 
 @pytest.mark.slow
-def test_a_hybrid_with_approximate_ct_cuts_is_published_at_four_deltas(ctx):
+def test_a_hybrid_with_approximate_ct_cuts_is_published_at_1e2_only(ctx):
     # The seam check for a cut census (one, not a sweep of the recorded exports).
-    # Fails if a hybrid whose comparator members are cut (F, b_cmp in the ledger) is not priced at every delta.
+    # Fails if a hybrid whose comparator members are cut (F, b_cmp in the ledger) is priced on the full board off 1e-2.
     key = "F"
     req = hybrid_request(ctx, key)
     full = [p for p in req["priced"] if p["board"] == "full"]
-    assert len(full) == 4 and all(p["panel"]["fullRun"]["hybrid"]["approxCT"] for p in full)
+    assert [p["delta"] for p in full] == ["1e-2"] and full[0]["panel"]["fullRun"]["hybrid"]["approxCT"]
+    assert sorted(p["delta"] for p in req["priced"] if p["board"] == "pp") == sorted(mapping.DELTA_KEYS)
     assert req["archive"]["comparator"]["approx_ct"] == {k: v for k, v in S.raw(key)["submitted_hybrid_approx_ct"].items()
                                                          if k != "schema"}
 
@@ -351,7 +357,9 @@ def test_the_downloadable_policy_names_no_comparator_choice(built, key):
     # policy JSON the request prices; the comparator choice is not part of it. Fails if `mapping.panel_of` (or the
     # request) puts any of the hybrid's compiled keys, or the selection, into `policyJson` on a hybrid row.
     req, plain = built[key]
-    for p, q in zip(req["priced"], plain["priced"]):
+    plain_at = {(q["board"], q["delta"]): q for q in plain["priced"]}
+    for p in req["priced"]:
+        q = plain_at[(p["board"], p["delta"])]
         assert p["panel"]["policyJson"] == q["panel"]["policyJson"]
         text = json.dumps(p["panel"]["policyJson"])
         assert sorted(p["panel"]["policyJson"]) == ["bands", "mode", "name"]
@@ -370,72 +378,70 @@ def _full_blocks(req):
 
 
 @pytest.mark.slow
-def test_a_designed_hybrid_is_priced_at_1e2_and_design_free_at_the_other_three(designed):
-    # Mirroring the reference design rule: fails if `_build_request` prices the design at another delta (the overlay refuses
-    # it), prices the design-free census at 1e-2, or `design_free` keeps the design, the route or the verdict A.
+def test_a_designed_hybrid_is_priced_at_1e2_only(designed):
+    # Fails if `_build_request` prices a designed hybrid's full board at another delta (no design-free substitute), or
+    # drops the design at 1e-2.
     req = designed["H"]
     key = req["archive"]["comparator"]
     assert key["design"] == {"data": CAT_EXACT} and key["approx_ct"] and key["scaled_route"] == "A"
-    for delta, p in _full_blocks(req).items():
-        h = p["panel"]["fullRun"]["hybrid"]
-        assert h["evidence"]["selection"] == key and (p["row"]["T"], p["row"]["qubits"]) == (h["T"], h["qubits"])
-        if delta == mapping.DESIGN_DELTA:
-            assert (h["design"], h["verdict"], sorted(h["families"])) == ({"data": CAT_EXACT}, "A", ["data"])
-            assert h["evidence"]["verdict"] == "A" and h["catalyst"] is not None
-        else:
-            assert (h["design"], h["scaledRoute"], h["verdict"], h["families"]) == (None, "A", "A0", {})
-            assert h["evidence"]["verdict"] == "A0" and h["catalyst"] is None
+    blocks = _full_blocks(req)
+    assert list(blocks) == [mapping.HYBRID_DELTA]
+    p = blocks[mapping.HYBRID_DELTA]
+    h = p["panel"]["fullRun"]["hybrid"]
+    assert h["evidence"]["selection"] == key and (p["row"]["T"], p["row"]["qubits"]) == (h["T"], h["qubits"])
+    assert (h["design"], h["verdict"], sorted(h["families"])) == ({"data": CAT_EXACT}, "A", ["data"])
+    assert h["evidence"]["verdict"] == "A" and h["catalyst"] is not None
 
 
 @pytest.mark.slow
-def test_the_design_free_price_is_the_undesigned_hybrid_with_the_same_cuts(designed):
-    # The seam check: fails if the design-free blocks are not exactly the undesigned hybrid's price (H's other three
-    # deltas against F, the real export with the same cuts and no design), or if the 1e-2 block is.
-    h, f = _full_blocks(designed["H"]), _full_blocks(designed["F"])
-    for delta in mapping.DELTA_KEYS:
-        same = price_of(h[delta]["panel"]["fullRun"]["hybrid"]) == price_of(f[delta]["panel"]["fullRun"]["hybrid"])
-        assert same == (delta != mapping.DESIGN_DELTA), delta
-        assert (h[delta]["row"]["T"] == f[delta]["row"]["T"]) == (delta != mapping.DESIGN_DELTA)
-    assert h["1e-2"]["row"]["qubits"] == 10544   # the recorded figure for H
+def test_a_designed_hybrid_keeps_the_pp_rows_of_the_same_policy(designed):
+    # The seam check: H and F (same policy, same cuts, F without the design) publish the same pp rows at all four deltas,
+    # and differ on the one full row. Fails if the design leaks into a pp row or the full row ignores it.
+    h, f = designed["H"], designed["F"]
+    pp = lambda req: {p["delta"]: p["row"]["T"] for p in req["priced"] if p["board"] == "pp"}
+    assert pp(h) == pp(f) and sorted(pp(h)) == sorted(mapping.DELTA_KEYS)
+    assert _full_blocks(h)["1e-2"]["row"]["T"] != _full_blocks(f)["1e-2"]["row"]["T"]
+    assert _full_blocks(h)["1e-2"]["row"]["qubits"] == 10544   # the recorded figure for H
 
 
 @pytest.mark.slow
-def test_a_route_b_hybrid_publishes_its_route_at_1e2_and_route_a_elsewhere(ctx, built):
+def test_a_route_b_hybrid_publishes_its_route_at_1e2_only(ctx, built):
     # Route B (B-ext, the a = -M member by the zero-extended half under a catalytic comparator family): fails if the
-    # route is not priced at 1e-2, or is kept off 1e-2. The recorded figure: 12,612 qubits.
+    # route is not priced at 1e-2, or a full row is published off 1e-2. The recorded figure: 12,612 qubits.
     doc, text = variant("B", design={"comparator": CAT_EXACT}, route="B-ext")
     req = hybrid_request(ctx, "B", doc=doc, text=text)
-    blocks, plain = _full_blocks(req), _full_blocks(built["B"][0])
+    blocks = _full_blocks(req)
+    assert list(blocks) == ["1e-2"]
     one = blocks["1e-2"]["panel"]["fullRun"]["hybrid"]
     assert (one["scaledRoute"], one["qubits"], sorted(one["families"])) == ("B-ext", 12612, ["comparator"])
     assert req["archive"]["comparator"]["scaled_route"] == "B-ext"
-    for delta in ("3e-4", "1e-4", "1e-6"):
-        h = blocks[delta]["panel"]["fullRun"]["hybrid"]
-        assert h["scaledRoute"] == "A" and price_of(h) == price_of(plain[delta]["panel"]["fullRun"]["hybrid"])
 
 
 @pytest.mark.slow
 def test_a_design_that_collapses_publishes_as_the_undesigned_hybrid(ctx, built):
     # An all ross_selinger/exact design asks for nothing (verdict A0), as a collapsed reference design is no design:
-    # fails if it is split by delta or priced unlike the undesigned hybrid at any delta.
+    # fails if it is priced unlike the undesigned hybrid (both at 1e-2 only).
     doc, text = variant("B", design={"data": RS_EXACT, "comparator": RS_EXACT})
     req = hybrid_request(ctx, "B", doc=doc, text=text)
     blocks, plain = _full_blocks(req), _full_blocks(built["B"][0])
-    for delta in mapping.DELTA_KEYS:
+    assert list(blocks) == list(plain) == ["1e-2"]
+    for delta in blocks:
         h = blocks[delta]["panel"]["fullRun"]["hybrid"]
         assert (h["design"], h["verdict"], h["families"]) == ({"data": RS_EXACT, "comparator": RS_EXACT}, "A0", {})
         assert price_of(h) == price_of(plain[delta]["panel"]["fullRun"]["hybrid"])
 
 
 @pytest.mark.slow
-def test_a_designed_bound_is_not_priced_off_1e2(ctx):
-    # Fails if the overlay's design-delta rule stops holding on the path `price_views(hybrid=)` takes.
-    doc = S.raw("H")
+@pytest.mark.parametrize("key", ["H", "B"])
+def test_a_hybrid_bound_is_not_priced_off_1e2(ctx, key):
+    # Fails if `price_views(hybrid=)` prices a hybrid (designed or not) at any delta but 1e-2.
+    doc = S.raw(key)
     P = ctx["eng"].tables.Policy.from_json(policy_json_of(ctx, doc))
-    bound = comparator_overlay.bind_compiled_hybrid(P, doc, verifier_pin=comparator_overlay.VERIFIER_PIN, lean_source=source("H"))
+    bound = comparator_overlay.bind_compiled_hybrid(P, doc, verifier_pin=comparator_overlay.VERIFIER_PIN, lean_source=source(key))
     from export_v2 import pricing
-    with pytest.raises(ValueError, match="R:design-delta"):
-        pricing.price_views(P, "t", "3e-4", ["pp", "full"], measured=True, hybrid=bound)
+    for delta in ("3e-4", "1e-4", "1e-6"):
+        with pytest.raises(ValueError, match="priced at delta 1e-2 only"):
+            pricing.price_views(P, "t", delta, ["pp", "full"], measured=True, hybrid=bound)
 
 
 @pytest.mark.slow
@@ -565,8 +571,9 @@ def test_the_publisher_publishes_a_measured_hybrid_with_synthesis_methods(ctx, p
     payload = json.loads(json.dumps(publisher.sent[-1]))
     req = hybrid_request(ctx, "B", doc=doc, text=text)
     assert payload["priced"] == req["priced"] and payload["archive"]["comparator"] == req["archive"]["comparator"]
+    assert list(_full_blocks(payload)) == ["1e-2"]
     for delta, p in _full_blocks(payload).items():
-        assert ("expected" in p["panel"]["fullRun"]) == (p["row"].get("tKind") == "expected") == (delta == "1e-2")
+        assert "expected" in p["panel"]["fullRun"] and p["row"].get("tKind") == "expected"
     kind = publisher.archived[-1]
     assert kind["comparator"] == req["archive"]["comparator"] and set(kind["synthesis"].values()) == {method}
 
@@ -620,3 +627,57 @@ def test_a_hybrid_document_with_scratch_negation_is_not_published(ctx, publisher
     with pytest.raises(intake_v2.Refused) as caught:
         publisher.publish(v, tmp_path)
     assert caught.value.stage == "forshor" and not publisher.sent and not publisher.archived
+
+
+# ---------------------------------------------------------------- the 1e-2 pool (engine)
+
+def cut_members(t: int):
+    """Export F with its four comparator members cut at `t` instead of 85, and its source declaring that cut (the same
+    construction as `variant`: ForShor prints these keys for that declaration; these bytes were not printed by it).
+    At t = 33 the comparator term is about 0.0026: inside the 1e-2 pool (0.005), far outside the 3e-4 pool (0.00015).
+    At t = 30 it is about 0.032: outside the 1e-2 pool too."""
+    text = json.dumps(S.raw("F"))
+    for old, new in (('"t": 85', f'"t": {t}'), ("approx_qft(t=85)", f"approx_qft(t={t})"), ('"85", "pX"', f'"{t}", "pX"')):
+        text = text.replace(old, new)
+    lean = source("F").decode()
+    old = "{ wide := some 85, carry := some 85, accum := some 85, low := some 85 }"
+    assert lean.count(old) == 1
+    return json.loads(text), lean.replace(old, f"{{ wide := some {t}, carry := some {t}, accum := some {t}, low := some {t} }}").encode()
+
+
+@pytest.mark.slow
+def test_a_hybrid_whose_cuts_fit_1e2_but_not_3e4_publishes_full_at_1e2_and_pp_at_four(ctx, publisher, tmp_path):
+    # Cuts inside the 1e-2 pool only: fails if the request (or the publisher) prices the cut hybrid's full board at 3e-4 (R:budget
+    # there), or drops a pp delta.
+    doc, text = cut_members(33)
+    req = hybrid_request(ctx, "F", doc=doc, text=text)
+    assert sorted((p["board"], p["delta"]) for p in req["priced"]) == sorted(
+        [("pp", d) for d in mapping.DELTA_KEYS] + [("full", "1e-2")])
+    h = _full_blocks(req)["1e-2"]["panel"]["fullRun"]["hybrid"]
+    from fractions import Fraction
+    assert Fraction(3, 20000) < Fraction(h["budget"]["ledger"]["comparator"]) < Fraction(1, 200)
+    assert req["archive"]["comparator"]["approx_ct"] == {k: {"cut": "truncated", "t": 33} for k in ("wide", "carry", "accum", "low")}
+    out = publisher.publish(receipt(ctx, "F", doc=doc, text=text), tmp_path)
+    assert out["boards"] == ["full", "pp"]
+    payload = json.loads(json.dumps(publisher.sent[-1]))
+    assert payload["priced"] == req["priced"] and payload["archive"]["comparator"] == req["archive"]["comparator"]
+
+
+@pytest.mark.slow
+def test_a_hybrid_whose_allowances_exceed_the_1e2_pool_is_refused_at_verification(ctx, monkeypatch, tmp_path):
+    # Fails if the verifier route writes a receipt for a hybrid whose cuts do not fit the 1e-2 pool (it would then fail
+    # at publication), or refuses one that fits.
+    def verify(doc, text):
+        monkeypatch.setattr(intake_v2, "forshor_build", lambda *a, **kw: doc)
+        monkeypatch.setattr(evidence, "stomirror_from_envelope", lambda *a: (ctx["mirror"], None))
+        return intake_v2.verify_submission(None, lean_policy=text.decode(), login=LOGIN, tree=tmp_path,
+                                           workdir=tmp_path / "verify", forshor_tree=tmp_path,
+                                           run_mirror_fn=lambda *a, **kw: {"record": {"verdict": "accepted"}},
+                                           qualify_readout=True, log=lambda s: None)
+    with pytest.raises(intake_v2.Refused) as caught:
+        verify(*cut_members(30))
+    assert caught.value.stage == "forshor"
+    assert caught.value.reason.startswith(f"{intake_v2.HYBRID_POOL_REFUSAL}: R:budget: ")
+    assert "pool 0.005" in caught.value.reason
+    v = verify(*cut_members(33))
+    assert v["localComparatorQualification"]["evidence"]["selection"]["approx_ct"]["wide"] == {"cut": "truncated", "t": 33}

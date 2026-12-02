@@ -127,8 +127,8 @@ an option**, because the three are not degrees of the same thing:
    per transform: `t1`, `t5` on `work`, `t2` on `data`, each `.truncated t` or ApproxQFT's `.leadingBit t`, and `wide`,
    `carry`, `accum`, `low` on the comparator's a = 1 members), a catalytic a = −M route other than A (`.leafY`,
    `.extendedHalf`, `.partialProductKicks`) and a `comparator` family in `submittedFullRunDesign` are **verified and
-   priced by hosted intake** and published on the full board: a design and its route at
-   `1e-2` only, the design-free hybrid of the same selection at the other three deltas, as for a reference design. The
+   priced by hosted intake** and published on the full board at `1e-2` only (a hybrid has no full-board row at the other
+   three deltas, and its allowances must fit the `1e-2` pool); its PhaseProduct rows are published at all four. The
    source gate accepts them only in their shipped
    forms beside `def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid` (each one public `def` at column 0
    directly in `namespace PolicySubmission`, the value on its line; the cutoffs as one literal, e.g.

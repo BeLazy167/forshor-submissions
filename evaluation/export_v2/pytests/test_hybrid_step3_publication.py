@@ -80,12 +80,12 @@ def test_a_malformed_step3_axis_is_refused(tmp_path, step3):
 @pytest.mark.slow
 @pytest.mark.parametrize("key, mode, qubits, t_1e2", [("I", "hrs-pp-hybrid-measured", 4811, 3.708453e12),
                                                        ("J", "hrs-pp-hybrid-coherent", 8905, 3.708564e12)])
-def test_a_flag_carry_request_prices_every_full_panel_and_carries_its_key(flag_built, key, mode, qubits, t_1e2):
+def test_a_flag_carry_request_prices_full_at_1e2_and_carries_its_key(flag_built, key, mode, qubits, t_1e2):
     # Fails if the flag-carry selection is dropped from the blocks or the archive key, or the request is not the
     # borrowed-helper twin's with the flag-carry price on the full rows (same qubits, -8.11 % T at 1e-2).
     req = flag_built[key]
     full = [p for p in req["priced"] if p["board"] == "full"]
-    assert [p["delta"] for p in full] == list(mapping.DELTA_KEYS)
+    assert [p["delta"] for p in full] == [mapping.HYBRID_DELTA]
     selection = req["archive"]["comparator"]
     assert sorted(selection) == sorted(G.SELECTION_KEYS + ["step3"]) and selection["step3"] == FLAG
     for p in full:

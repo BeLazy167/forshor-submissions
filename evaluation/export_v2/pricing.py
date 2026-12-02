@@ -5,7 +5,7 @@ import json
 from typing import Any, Callable, Dict, Iterable, Optional
 
 from . import engine
-from .mapping import DELTA_VALUES, DESIGN_DELTA
+from .mapping import DELTA_VALUES, DESIGN_DELTA, HYBRID_DELTA
 
 N = 2048
 FULL_KEYS = ("n", "T", "T_base", "rotations", "T_per_rotation", "eps", "toffoli", "clifford", "cnot", "qubits", "layout",
@@ -72,8 +72,8 @@ def price_views(policy: Any, title: str, delta_key: str, boards: Iterable[str], 
     board's view gains `full["expected"]` and `full["synthesis"]` (`fallback_overlay.priced_of`) on top of the
     deterministic blocks below. With None nothing is added.
     With a hybrid, the full board's view gains `full["hybrid"] = comparator_overlay.project(...)` on top of the
-    frozen coherent result, exactly as `readout` is added; the hybrid carries its own design (none: a designed hybrid is
-    priced at `DESIGN_DELTA` only and is not published), so a reference `design` beside it is refused, and a measured
+    frozen coherent result, exactly as `readout` is added; a hybrid is priced at `HYBRID_DELTA` only (its full-board row
+    exists there alone), it carries its own design, so a reference `design` beside it is refused, and a measured
     hybrid is priced beside the measured `readout` block it starts from.
 
     `full_primitive` is the same compiled selector for the FULL order-finding board: catalyticB2 priced by
@@ -88,6 +88,10 @@ def price_views(policy: Any, title: str, delta_key: str, boards: Iterable[str], 
     P = policy.with_widths("exact")
     boards = list(boards)
     if hybrid is not None:
+        # A precondition on the caller, as the design's below: a hybrid's full-board row exists at HYBRID_DELTA only
+        # (`request._build_request` leaves the full board out of the other three deltas).
+        if delta_key != HYBRID_DELTA:
+            raise ValueError(f"an HRS-PP-hybrid full-board row is priced at delta {HYBRID_DELTA} only, not {delta_key}")
         if design is not None:
             raise ValueError("the HRS-PP-hybrid comparator carries its own design; no reference design or standalone "
                              "primitive is priced beside it")

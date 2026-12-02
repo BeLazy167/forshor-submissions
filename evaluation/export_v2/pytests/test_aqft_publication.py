@@ -203,7 +203,8 @@ def test_a_hybrid_driver_is_published_as_the_hybrids_cuts(built):
     assert cuts == {"t1": {"cut": "leading_bit", "t": 85}, "t5": {"cut": "leading_bit", "t": 85},
                     "t2": {"cut": "truncated", "t": 85}}
     full = [p for p in req["priced"] if p["board"] == "full"]
-    assert len(full) == 4 and all("aqft" not in p["panel"]["fullRun"] and "hybrid" in p["panel"]["fullRun"] for p in full)
+    assert [p["delta"] for p in full] == ["1e-2"]       # a hybrid's full row is priced at 1e-2 only
+    assert all("aqft" not in p["panel"]["fullRun"] and "hybrid" in p["panel"]["fullRun"] for p in full)
     request.check_archive_aqft(req)
 
 
@@ -285,7 +286,7 @@ def test_classic_on_the_hybrid_is_published_as_its_classic_cuts(built):
     cut = {"cut": "classic", "t": 60}
     assert req["archive"]["comparator"]["approx_ct"] == {"t1": cut, "t5": cut, "t2": cut}
     full = [p for p in req["priced"] if p["board"] == "full"]
-    assert len(full) == 4
+    assert [p["delta"] for p in full] == ["1e-2"]       # a hybrid's full row is priced at 1e-2 only
     for p in full:
         h = p["panel"]["fullRun"]["hybrid"]
         rows = [r for r in h["census"] if r["slot"] in ("qft1", "qft2", "qft5")]

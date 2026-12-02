@@ -117,6 +117,8 @@ def test_the_verifier_route_records_the_bound_primitive_and_strips_it_for_the_ot
     monkeypatch.setattr(ro, "bind_compiled_readout", lambda *a, **k: {"stub": True})
     monkeypatch.setattr(intake_v2, "bind_comparator", lambda P, printed, src: types.SimpleNamespace(
         evidence={"verdict": "A0", "primitiveSeen": "submitted_primitive" in printed}))
+    # The stand-in binding has no census to price: the 1e-2 pool check is tested on real bindings (test_hybrid_publication).
+    monkeypatch.setattr(intake_v2, "check_hybrid_pool", lambda *a: None)
     monkeypatch.setattr(export_v2.evidence, "stomirror_from_envelope", lambda *a: ({"ok": True}, None))
     # The verifier route makes the PhaseProduct row's preparation words (the synthesiser, stood in for here).
     monkeypatch.setattr(intake_v2, "b2_preparation_result", lambda P: {"stub": "words"})

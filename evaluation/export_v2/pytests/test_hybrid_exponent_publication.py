@@ -57,9 +57,10 @@ def full_blocks(req):
     return {p["delta"]: p for p in req["priced"] if p["board"] == "full"}
 
 
-def test_the_exponent_design_is_priced_at_1e2_and_design_free_elsewhere(built):
-    # Fails if the exponent design is priced off 1e-2, dropped at 1e-2, or `design_free` keeps it.
+def test_the_exponent_design_is_priced_at_1e2_only(built):
+    # Fails if the exponent hybrid has a full row off 1e-2, or its design is dropped at 1e-2.
     req = built["X"]
+    assert list(full_blocks(req)) == [mapping.HYBRID_DELTA]
     key = req["archive"]["comparator"]
     assert key["readout"] == "coherent" and key["design"] == {"exponent": CAT_A} and key["approx_ct"] is None
     for delta, p in full_blocks(req).items():
@@ -76,13 +77,12 @@ def test_the_exponent_design_is_priced_at_1e2_and_design_free_elsewhere(built):
             assert "designedExponentQftPeak" not in h["timeline"]
 
 
-def test_the_design_free_price_is_the_undesigned_coherent_hybrid(built):
-    # The seam: fails if the three design-free blocks are not exactly export A's (the same policy, readout and cuts with
-    # no design), or if the 1e-2 block is.
+def test_the_exponent_hybrid_keeps_the_undesigned_hybrids_other_panels(built):
+    # The seam: fails if the 1e-2 block equals export A's (the same policy, readout and cuts with no design), or the
+    # panels around it (pp at four deltas, the reference full panel at 1e-2) differ from A's.
     x, a = full_blocks(built["X"]), full_blocks(built["A"])
-    for delta in mapping.DELTA_KEYS:
-        same = price_of(x[delta]["panel"]["fullRun"]["hybrid"]) == price_of(a[delta]["panel"]["fullRun"]["hybrid"])
-        assert same == (delta != mapping.DESIGN_DELTA), delta
+    assert list(x) == list(a) == [mapping.HYBRID_DELTA]
+    assert price_of(x["1e-2"]["panel"]["fullRun"]["hybrid"]) != price_of(a["1e-2"]["panel"]["fullRun"]["hybrid"])
     # the pp panels and the reference full panels around the block are A's
     for p, q in zip(built["X"]["priced"], built["A"]["priced"]):
         pp, qq = json.loads(json.dumps(p["panel"])), json.loads(json.dumps(q["panel"]))

@@ -708,6 +708,29 @@ def bind_comparator(policy, printed: Dict[str, Any], lean_source: str) -> Option
         raise Refused("forshor", str(error)) from error
 
 
+#: The leading sentence of the verifier's refusal of a hybrid whose full-board row cannot be priced at the one delta it is
+#: published at; the overlay's own refusal (e.g. `R:budget: ...`) follows it.
+HYBRID_POOL_REFUSAL = ("this HRS-PP-hybrid selection is not accepted: its full-board row is priced at delta 1e-2 only, "
+                       "and its error allowances must fit that delta's rotation pool (0.5 x 1e-2 = 0.005)")
+
+
+def check_hybrid_pool(policy, bound, printed: Dict[str, Any]) -> None:
+    """Price the bound hybrid's full-board row at `mapping.HYBRID_DELTA`, with the synthesis methods and the full-board
+    primitive the publisher will price beside it (`pricing.price_views`, the overlays' own ledgers), so a selection
+    whose allowances do not fit that pool is refused at verification, by name, and never fails at publication instead.
+    Raises `Refused`."""
+    from export_v2 import mapping, pricing
+    from export_v2.request import full_primitive_of
+    try:
+        rotations = fallback_rotations(without_primitive(printed), hybrid=True)[1]
+        selector = full_primitive_of(printed)
+        pricing.price_views(policy, "verification", mapping.HYBRID_DELTA, ["full"], measured=bound.readout == "measured",
+                            hybrid=bound, **({"fallback": rotations} if rotations else {}),
+                            **({"full_primitive": selector} if selector is not None else {}))
+    except ValueError as error:
+        raise Refused("forshor", f"{HYBRID_POOL_REFUSAL}: {error}") from error
+
+
 def check_legacy_full_run_source(source: str) -> bool:
     """The CI source gate's full-run rule, applied to the submitted source: True when it declares an admitted
     reference-topology design (only ever beside the semiclassical readout declaration), False when it declares none
@@ -1319,6 +1342,7 @@ def _verify_submission(policy_doc, lean_policy, summary, login, url, token, tree
     if qualify_readout and isinstance(printed, dict) and COMPARATOR_KEY in printed:
         # The hybrid's census, design and route, bound to this source and this verifier by its overlay.
         comparator_bound = bind_comparator(P, fallback_rotations(without_primitive(printed), hybrid=True)[0], lean_policy)
+        check_hybrid_pool(P, comparator_bound, printed)
         comparator = comparator_bound.evidence
     aqft = compiled_aqft(printed) if qualify_readout else None
     log(f"policy {digest[:12]} ({policy_json['mode']}, {len(policy_json['bands'])} bands): the Lean mirror at exact widths ...")
@@ -1553,8 +1577,8 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
     hybrid = "localComparatorQualification" in v or (isinstance(printed, dict) and any(k in printed for k in HYBRID_EXPORT_KEYS))
     if hybrid:
         # The hybrid's refusal is lifted on the VERIFIER route and here: a hybrid qualified by the readout route
-        # is published as `fullRun.hybrid` at all four deltas with `archive.comparator`. A hybrid design is priced at
-        # 1e-2 and its design-free price at the other three, as a reference design is (`request.build_hybrid_request`).
+        # is published as `fullRun.hybrid` with `archive.comparator`, its full-board row at 1e-2 only and its
+        # PhaseProduct rows at all four deltas (`request.build_hybrid_request`).
         qualification = v.get("localComparatorQualification")
         if not isinstance(qualification, dict) or qualification.get("comparator") != COMPARATOR_LABEL \
                 or not isinstance(qualification.get("evidence"), dict):
