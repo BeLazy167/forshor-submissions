@@ -627,12 +627,15 @@ and their controlled forms peak as the uncontrolled ones (`Shor.PhaseProductLowe
 width, the live-peak qubit count of the phase product (`TreePolicyQubits.qubits`, generated per submission from
 `Shor.Tree.signedPhaseProductQubitsF`). Per submission the check also generates `TreePolicyWidths.lean`, whose
 `TreePolicyWidths.widths` proves by `decide +kernel` the widths every call of the tree is handed (the published panel
-carries its sha256 as `tree.widthsProof`), and `TreePolicySubmission.board_tables` proves the board's per-table
-contract on every band (`Shor.Board.tableObligation`), dyadic or not. The T count is
+carries its sha256 as `tree.widthsProof`), `TreePolicyFullQubits.lean`, whose `TreePolicyFullQubits.fullQubits` proves the
+full board's Q (the live peak of the balanced order-finding circuit through the tree, the circuit
+`TreePolicySubmission.orderFinding_correct_balanced` certifies; `tree.fullQubitsProof`), and
+`TreePolicySubmission.board_tables` proves the board's per-table contract on every band (`Shor.Board.tableObligation`),
+dyadic or not. The T count is
 priced, not proved, on the same engine primitives as a policy's; the full-board panel carries the run's gate counts and
 cross-checks as a policy's does.
 
 `./forshor check` runs the tree route's checks on such a file (source, kernel, the printed document and its kernel
 binding, an independent Python check, the board rules, the policy check of the bands, the price and the qubit proof).
 An accepted tree is published and ranked like a policy, on both boards, by Q × T. On the PhaseProduct board its Q is the
-kernel-checked live peak; on the full board its Q is evaluated, not proved, and labelled so.
+kernel-checked live peak, and so is its Q on the full board.

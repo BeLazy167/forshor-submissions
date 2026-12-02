@@ -103,7 +103,12 @@ def test_a_tree_record_is_publishable_and_its_request_ranks_its_numbers(tmp_path
     assert v["envelope"]["harness"] == "forshor_tree_check"
     assert pp["panel"]["verification"]["stoMirror"]["pointRule"] == "dyadic-sto"
     full = next(p for p in req["priced"] if p["board"] == "full" and p["delta"] == "1e-2")
-    assert "evaluated" in full["panel"]["fullRun"]["qubitsLabel"] and full["panel"]["fullRun"]["toffoli"] > 0
+    assert "kernel-checked" in full["panel"]["fullRun"]["qubitsLabel"] and full["panel"]["fullRun"]["toffoli"] > 0
+    # the full board's Q is the balanced circuit's, proved for this tree (TreePolicyFullQubits.fullQubits)
+    proof = full["panel"]["tree"]["fullQubitsProof"]
+    assert proof["theorem"] == "TreePolicyFullQubits.fullQubits" and proof["extra"] == 416
+    assert full["panel"]["fullRun"]["qubits"] == 4095 + 8795 + 416 == 13306
+    assert "fullQubitsProof" not in pp["panel"]["tree"]
     assert set(full["panel"]["fullRun"]["crossChecks"]) == {"leanGridLeaf", "literalLean", "forshorScanIr"}
     assert full["row"]["qubits"] == full["panel"]["fullRun"]["qubits"]
     if os.environ.get("TREE_PUBLISH_OUT"):
@@ -149,6 +154,14 @@ def test_a_proved_q_without_its_proof_module_is_refused(tmp_path):
     other["qubitsProof"]["extra"] -= 1
     with pytest.raises(publish.TreeRefused, match="does not state"):
         publish.check_record(other, model=model, store=store)
+    no_full = copy.deepcopy(v)
+    del no_full["fullQubitsProof"]
+    with pytest.raises(publish.TreeRefused, match="full-board Q"):
+        publish.check_record(no_full, model=model, store=store)
+    other_full = copy.deepcopy(v)
+    other_full["fullQubitsProof"]["extra"] += 1
+    with pytest.raises(publish.TreeRefused, match="does not state"):
+        publish.check_record(other_full, model=model, store=store)
     no_evidence = copy.deepcopy(v)
     with pytest.raises(publish.TreeRefused, match="policy-check evidence"):
         publish.check_record(no_evidence, model=model, store=EvidenceStore(envelope=None))

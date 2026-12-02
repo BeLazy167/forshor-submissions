@@ -27,6 +27,8 @@ N = 2048
 BOARDS = ("pp", "full")
 PROOF_REFUSAL = "a tree's PhaseProduct-board Q is ranked as kernel-checked only with its proof module"
 WIDTHS_REFUSAL = "a tree is priced at the widths the kernel proved for its calls, and this record has no such proof"
+FULL_PROOF_REFUSAL = ("a tree's full-board Q is ranked as kernel-checked only with the module that proves it for the "
+                      "balanced circuit the board prices")
 
 
 class TreeRefused(ValueError):
@@ -92,7 +94,18 @@ def check_record(v: Dict[str, Any], *, model: Dict[str, Any], store) -> Dict[str
     kernel = evidence.get("kernel")
     need(kernel is None or kernel.get("widthsModuleSha256") == widths["sha256"], "widths",
          f"{WIDTHS_REFUSAL}: the palette's kernel record names another widths module")
-    return {"raw": raw, "policy": policy, "mirror": evidence, "proof": proof, "widths": widths}
+    full = v.get("fullQubitsProof")
+    extras = tree_overlay.full_peak_extras(raw)
+    need(len(set(extras.values())) == 1, "full-qubits",
+         f"{FULL_PROOF_REFUSAL}: the peak extra differs between the exponent widths ({extras})")
+    full_extra = next(iter(extras.values()))
+    full_source = lean_modules.full_qubits_source(full_extra)
+    need(isinstance(full, dict) and full.get("extra") == full_extra and full.get("source") == full_source
+         and full.get("sha256") == hashlib.sha256(full_source.encode("utf-8")).hexdigest()
+         and full.get("theorem") == f"{lean_modules.FULL_QUBITS_NAMESPACE}.fullQubits"
+         and all(name in axioms for name in lean_modules.FULL_QUBIT_OBLIGATIONS), "full-qubits",
+         f"{FULL_PROOF_REFUSAL}: the record's module does not state xW + 8795 + {full_extra}")
+    return {"raw": raw, "policy": policy, "mirror": evidence, "proof": proof, "widths": widths, "fullQubits": full}
 
 
 def selections_of(printed: Dict[str, Any]) -> Dict[str, Any]:
@@ -155,6 +168,10 @@ def build_tree_request(v: Dict[str, Any], checked: Dict[str, Any], *, model, hea
                                          verification=verification)
             panel["tree"]["widthsProof"] = {"theorem": checked["widths"]["theorem"],
                                             "moduleSha256": checked["widths"]["sha256"]}
+            if board == "full":
+                panel["tree"]["fullQubitsProof"] = {"theorem": checked["fullQubits"]["theorem"],
+                                                    "moduleSha256": checked["fullQubits"]["sha256"],
+                                                    "extra": checked["fullQubits"]["extra"]}
             row = mapping.row_of(panel, origin="submission", name=f"{github_login}_sub{number}", created_at=submitted_at,
                                  pull_request_url=pr_url, submission_id=head_sha, detail=detail)
             priced.append({"board": board, "delta": delta, "row": row, "panel": json.loads(json.dumps(panel))})

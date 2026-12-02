@@ -326,10 +326,11 @@ class FakeLake:
         return self._rec("document", 0, json.dumps(self.doc, separators=(",", ":")) + "\n")
 
     def lean(self, module, log):
-        name = "audit" if module == verify.AUDIT else "widths" if module == verify.WIDTHS else "qubits"
+        name = ("audit" if module == verify.AUDIT else "widths" if module == verify.WIDTHS
+                else "full-qubits" if module == verify.FULL_QUBITS else "qubits")
         ok = self.audit_ok if name == "audit" else self.qubits_ok
         decls = {"audit": lean_modules.OBLIGATIONS, "widths": lean_modules.WIDTH_OBLIGATIONS,
-                 "qubits": lean_modules.QUBIT_OBLIGATIONS}[name]
+                 "qubits": lean_modules.QUBIT_OBLIGATIONS, "full-qubits": lean_modules.FULL_QUBIT_OBLIGATIONS}[name]
         lines = [json.dumps({"severity": "information",
                              "data": f"'{d}' depends on axioms: [{', '.join(self.axioms)}]"}) for d in decls]
         if not ok:
@@ -347,15 +348,20 @@ def run(tmp_path, doc=None, source=None, **lake):
     doc = doc or document()
     fake = FakeLake(tmp_path / "tree", doc, **lake)
     source = (source or starter.template(doc["raw"])).encode("utf-8")
-    return verify.verify(source, forshor_tree=None, workdir=tmp_path / "work", lake=fake, pricer=fake_pricer), fake
+    return verify.verify(source, forshor_tree=None, workdir=tmp_path / "work", lake=fake, pricer=fake_pricer,
+                         full_extras=lambda raw: {4095: 416, 4096: 416}), fake
 
 
 def test_a_well_formed_mixed_tree_is_verified_with_its_proved_qubit_count(tmp_path):
     result, fake = run(tmp_path)
     assert result["status"] == "success", result
-    assert fake.calls == ["kernel", "document", "audit", "qubits", "widths"]
+    assert fake.calls == ["kernel", "document", "audit", "qubits", "widths", "full-qubits"]
     assert result["claim"]["qubits"] == 4213 and result["claim"]["qubitsProved"]
     assert result["qubitsProof"]["extra"] == 117
+    # the full board's balanced circuit, proved for both exponent widths
+    full = (tmp_path / "tree" / verify.FULL_QUBITS).read_text()
+    assert result["fullQubitsProof"]["extra"] == 416 and full.count("= 416 := by") == 2
+    assert "TreeReferenceBalancedPeakIs" in full and "peakAt4096 peakAt4095" in full
     assert result["shape"]["mixed_arity_nodes"] == 1
     assert result["publishable"] is False and result["route"] == "tree"
     assert (tmp_path / "tree" / verify.QUBITS).read_text().count("= 117 := by") == 1
@@ -371,6 +377,10 @@ def test_stages_refuse_or_withhold_at_the_stage_that_fails(tmp_path):
     assert (audit["status"], audit["phase"]) == ("unverified", "audit")
     qubits = run(tmp_path / "d", qubits_ok=False)[0]
     assert (qubits["status"], qubits["phase"]) == ("unverified", "qubits")
+    split = verify.verify(starter.template(document()["raw"]).encode(), forshor_tree=None, workdir=tmp_path / "e" / "w",
+                          lake=FakeLake(tmp_path / "e" / "tree", document()), pricer=fake_pricer,
+                          full_extras=lambda raw: {4095: 416, 4096: 417})
+    assert (split["status"], split["phase"]) == ("unverified", "full-qubits")
     slow = run(tmp_path / "e", timeout_at="kernel")[0]
     assert (slow["status"], slow["phase"]) == ("unverified", "kernel") and "time limit" in slow["detail"]
     axioms = run(tmp_path / "f", axioms=("propext", "sorryAx"))[0]

@@ -60,8 +60,12 @@ the recursion is new:
   children, each called on the bits its checkpoint holds (`tree_route/narrow.py`, ForShor `Tree.checkpointWidth`). Q is
   the live peak `2n + extra`, the number the `qubits` stage proves.
 - **Full board** (`price_full`): the engine's census of the reference run, with the tree's reserve recurrence deciding
-  the balanced splits, the tree applied from its root at every phase-product call. Q is the static layout, evaluated,
-  not proved.
+  the balanced splits, the tree applied from its root at every phase-product call. This is the circuit ForShor
+  certifies for a tree, as for a band policy: the balanced reference circuit through the tree
+  (`TreePolicySubmission.orderFinding_correct_balanced`, `..._semiclassical_balanced`), at the reference layout whose
+  sites hold the tree's own split need. `export_v2/pytests/test_tree_certified_circuit.py` rebuilds that circuit's
+  layout and sites from ForShor's definitions and requires them to be the priced ones. Q is its live peak, which the
+  `full-qubits` stage proves.
 - `calibrate_pp` and `calibrate_full` reproduce the engine exactly on band policies (the tree `bands` and the policy
   written out as nodes). Three recorded tree submissions are priced to the bit (`evaluation/tree_route/fixtures/`).
 - `panel_tree` is the tree as the results site's policy figure draws it: each node with its band, `k`, table digest,
@@ -81,9 +85,11 @@ policy-check evidence and the PhaseProduct board's qubit proof, then prices ever
 - **Panels** carry the tree (`panel.tree`), which the site draws instead of the band ladder. Their `levels` are the tree
   by depth; on the full board the band run's Qualtran gate census and cross-check tiers are absent (a tree's run has none).
 - **Qubits.** PhaseProduct board: Q = 2n + e, kernel-checked for the submission (`TreePolicyQubits`), labelled
-  kernel-checked; a record that claims it without its proof module is refused. Full board: the order-finding peak with the
-  tree's peak recurrence, labelled **evaluated, not proved**: ForShor proves the uncontrolled product's peak for every tree,
-  but the controlled walk and the lowered footprint are still obligations (`Lowerer/Facts.lean`, `TreeObligations`).
+  kernel-checked; a record that claims it without its proof module is refused. Full board: the live peak of the balanced
+  order-finding circuit, `xW + 8795 + e`, kernel-checked for the submission (`TreePolicyFullQubits.fullQubits`,
+  `QubitCount.TreeReferenceBalancedPeakIs`, both 2048-bit exponent widths), labelled kernel-checked; the panel carries
+  the module's sha256 as `tree.fullQubitsProof`, and a record without the module, or whose module states another
+  number, is refused.
 - **Archive.** The entry records `"route": "tree"` and the same readout, design and comparator axes a policy's does.
 
 ## Open decisions

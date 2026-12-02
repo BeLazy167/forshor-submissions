@@ -20,6 +20,9 @@ Stages, in order; the first failure ends the run:
             (`board_tables`, the widths) for every palette, dyadic or not
   price     `export_v2.tree_overlay`: the board's price on the frozen engine's primitives (evaluated, not proved)
   qubits    on the PhaseProduct board, a generated `TreePolicyQubits.lean`: the kernel proves the ranked Q = 2n + e
+  full-qubits a generated `TreePolicyFullQubits.lean`: the kernel proves the full board's Q, the live peak of the
+            balanced 2048-bit order-finding circuit through the tree (`TreeReferenceBalancedPeakIs`), the circuit
+            `TreePolicySubmission.orderFinding_correct_balanced` certifies
   axioms    every audited declaration of the generated modules uses only the allowed axioms
 
 Statuses: `success`; `refused` (not admissible, or not admissible on this board, as written); `unverified` (a limit was
@@ -27,7 +30,7 @@ reached or two checkers disagree: no verdict on the submission); `tool-failure`.
 
 A PhaseProduct-board success whose bands the policy check accepted (`--sto-tree`, stage mirror) is publishable:
 `intake_v2 --publish-from` publishes it on both boards through `tree_route.publish`, where every claim is re-checked.
-Its ranked Q on the PhaseProduct board is the kernel-checked live peak; on the full board Q is evaluated, not proved.
+Its ranked Q is the kernel-checked live peak on both boards (`TreePolicyQubits.qubits`, `TreePolicyFullQubits.fullQubits`).
 """
 from __future__ import annotations
 
@@ -53,6 +56,7 @@ TEMPLATE = SUBMISSION_DIR / "TreePolicyTemplate.lean"
 AUDIT = SUBMISSION_DIR / "TreePolicyAudit.lean"
 QUBITS = SUBMISSION_DIR / "TreePolicyQubits.lean"
 WIDTHS = SUBMISSION_DIR / "TreePolicyWidths.lean"
+FULL_QUBITS = SUBMISSION_DIR / "TreePolicyFullQubits.lean"
 TARGETS = ("TreePolicySubmission", "forshor_tree_policy_submission")
 EXE = "forshor_tree_policy_submission"
 MEMORY_MB = 16384
@@ -251,10 +255,10 @@ def bands_evidence(policy_json: Dict[str, Any], *, sto_tree: Optional[Path], wor
 
 def verify(source_bytes: bytes, *, forshor_tree: Optional[Path], workdir: Path, board: str = "pp",
            timeout: float = 7200.0, lake: Optional[Lake] = None, pricer=None, sto_tree: Optional[Path] = None,
-           mirror_fn=None) -> Dict[str, Any]:
-    """Run every stage on the submitted bytes. Never raises for a bad submission. `lake`, `pricer` and `mirror_fn` are
-    test seams (`pricer(raw, board_rules, deltas)` defaults to the overlay, `mirror_fn` to the policy check's harness
-    on `sto_tree`)."""
+           mirror_fn=None, full_extras=None) -> Dict[str, Any]:
+    """Run every stage on the submitted bytes. Never raises for a bad submission. `lake`, `pricer`, `mirror_fn` and
+    `full_extras` are test seams (`pricer(raw, board_rules, deltas)` defaults to the overlay, `mirror_fn` to the policy
+    check's harness on `sto_tree`, `full_extras(raw)` to `tree_overlay.full_peak_extras`)."""
     workdir = Path(workdir).resolve()
     workdir.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
@@ -376,6 +380,28 @@ def verify(source_bytes: bytes, *, forshor_tree: Optional[Path], workdir: Path, 
                         "source": widths_source, "sha256": sha256_bytes(widths_source.encode("utf-8"))}
         record["widthsProof"] = widths_proof
 
+        # The full board's qubit count, for the circuit it prices and TreePolicyCheck certifies (the balanced reference
+        # circuit through the tree, `orderFinding_correct_balanced`): one peak extra at both exponent widths.
+        extras = (full_extras or tree_overlay.full_peak_extras)(raw)
+        if len(set(extras.values())) != 1:
+            raise Stop("unverified", "full-qubits", f"the full board's peak extra differs between the exponent widths "
+                                                     f"({extras}); ForShor's claim states one number for both")
+        full_extra = next(iter(extras.values()))
+        full_source = lean_modules.full_qubits_source(full_extra)
+        (lake.tree / FULL_QUBITS).write_text(full_source, encoding="utf-8", newline="\n")
+        full = lake.lean(FULL_QUBITS, logs / "full_qubits.json")
+        stages["full-qubits"] = full["seconds"]
+        if (limit := _limit(full)):
+            raise Stop("unverified", "full-qubits", f"{limit} reached while proving the full board's qubit count")
+        if full["returncode"] != 0 or any(m.get("severity") == "error" for m in _messages(full["stdout"])):
+            raise Stop("unverified", "full-qubits",
+                       "the kernel did not confirm the full board's qubit count: " + _first_error(full))
+        axioms.update(axiom_report(full))
+        required += list(lean_modules.FULL_QUBIT_OBLIGATIONS)
+        record["fullQubitsProof"] = {"module": "ForShor.ShorVerification.Submission.TreePolicyFullQubits",
+                                     "theorem": f"{lean_modules.FULL_QUBITS_NAMESPACE}.fullQubits", "extra": full_extra,
+                                     "source": full_source, "sha256": sha256_bytes(full_source.encode("utf-8"))}
+
         envelope = bands_evidence(policy_json, sto_tree=sto_tree, workdir=workdir, mirror_fn=mirror_fn,
                                   document=document, widths_sha256=widths_proof["sha256"],
                                   forshor_commit=checkout_commit(forshor_tree))
@@ -404,6 +430,8 @@ def verify(source_bytes: bytes, *, forshor_tree: Optional[Path], workdir: Path, 
                               "order-finding certificates at this submission"
                               + ("; and the live-peak qubit count at the board width (TreePolicyQubits.qubits)"
                                  if qubit_proof else "")
+                              + "; the full board's balanced circuit, its certificate and its qubit count "
+                                "(TreePolicyFullQubits.fullQubits)"
                               + "; evaluated, not proved: the T count"
                               + ("" if qubit_proof else " and the qubit count")}
         record["publishable"] = bool(record.get("envelope")) and board == "pp"

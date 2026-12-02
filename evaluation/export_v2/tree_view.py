@@ -163,15 +163,14 @@ def pp_view(raw: dict, n: int, delta: float, title: str) -> Dict[str, Any]:
 
 # ---------------------------------------------------------------- the full order-finding board
 
-FULL_QUBITS_LABEL = "live-qubit peak of the order-finding run (evaluated for this tree, not proved)"
-FULL_QUBITS_RULE = ("The live-qubit peak of the whole order-finding run (ForShor's orderFindingQubitsU) with every phase "
-                    "product lowered through this tree: the registers (exponent, data with its carry bit, work, scratch, "
-                    "flag) plus the most extra qubits any step needs, each step's extra from the tree's peak recurrence "
-                    "(Tree.peakNeed). EVALUATED, not proved: ForShor proves the uncontrolled product's peak for every tree "
-                    "(Tree.signedPhaseProductPeak), but the controlled product's walk and the lowered footprint of a tree "
-                    "are still obligations (PhaseProductLowerer.TreeObligations), so the order-finding peak theorem band "
-                    "policies use is not yet instantiated at a tree. It is not the static layout allocation, which is kept "
-                    "in layout.total.")
+FULL_QUBITS_LABEL = "live-qubit peak of the order-finding run (kernel-checked for this tree: TreePolicyFullQubits.fullQubits)"
+FULL_QUBITS_RULE = ("The live-qubit peak of the whole order-finding run: the balanced reference circuit with every phase "
+                    "product lowered through this tree (ForShor PhaseProductLowerer.Reference.balancedShorCircuit, the "
+                    "default rule, the circuit TreePolicySubmission.orderFinding_correct_balanced certifies), the registers "
+                    "(exponent, data with its carry bit, work, scratch, flag) plus the most extra qubits any step needs, "
+                    "each step's extra from the tree's peak recurrence (Tree.peakNeed). Kernel-checked for this submission: "
+                    "TreePolicyFullQubits.fullQubits (QubitCount.TreeReferenceBalancedPeakIs) states xW + 8795 + extra for "
+                    "both 2048-bit exponent widths. It is not the static layout allocation, which is kept in layout.total.")
 
 
 def _children(run, node, wx, wz):

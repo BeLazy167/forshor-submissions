@@ -22,7 +22,9 @@ functions for everything that carries a number and only the recursion new:
   Full board (`price_full`): the engine's census of the reference run (`PolicyShorCore.raw_sites`, expanded by
   `expand_sites` with the tree's reserve recurrence deciding the balanced splits), the tree applied from its root at
   every phase-product call (Steps 1, 2, 4, 5 and every QFT twiddle), Q the static layout `layout_qubits` and the live
-  peak beside it. The full-board Q is EVALUATED, not proved.
+  peak beside it. The live peak is the balanced reference circuit's, which ForShor certifies
+  (`TreePolicySubmission.orderFinding_correct_balanced`) and whose peak the kernel checks per submission
+  (`TreePolicyFullQubits.fullQubits`, `full_peak_extras`).
 
 `calibrate_pp` and `calibrate_full` check the claim that matters: on the tree `bands`, and on the same policy written
 out as explicit nodes at the common width, this recursion returns exactly what the engine's `score_policy` /
@@ -59,7 +61,8 @@ MODEL_FULL = {"id": "tree-site-full/v2", "board": "full", "engine": MODEL_PP["en
               "tree": "applied from its root at every phase-product call of the run",
               "children": MODEL_PP["children"], "negation": "oneQubit", "widths": "exact",
               "qubits": "static layout allocateReferenceLayout with Tree.reserveNeed (evaluated, not proved)",
-              "qubits_peak": "live peak orderFindingQubitsU with the tree's peak recurrence (evaluated, not proved)",
+              "qubits_peak": "live peak of the balanced reference circuit (orderFindingQubitsU with the tree's peak "
+                             "recurrence), kernel-checked per submission: TreePolicyFullQubits.fullQubits",
               "currency": MODEL_PP["currency"] + ", R the whole run's"}
 
 
@@ -632,6 +635,21 @@ def price_full(raw: dict, deltas) -> dict:
     `raw`."""
     run = run_of(raw)
     return _price_full(run.policy, None, run.key, list(deltas), run=run)
+
+
+#: The exponent widths a 2048-bit modulus gives the reference layout (`QubitCount.reference_widths_2048`): ForShor's
+#: full-board claim (`TreeReferenceBalancedPeakIs`) states one peak extra for both.
+EXPONENT_WIDTHS = (4095, 4096)
+
+
+def full_peak_extras(raw: dict) -> dict:
+    """`{xW: peak extra}` of the balanced order-finding run at each 2048-bit exponent width: the most extra qubits any
+    phase needs (`modmul_phase_peaks`, every site split, the tree's `Tree.peakNeed`) or the exponent's inverse QFT, as
+    ForShor's `Rec.orderFindingPeakUL (ofTree P t) (Tree.peakNeed P t)` evaluates it."""
+    run = run_of(raw)
+    widths = dict(run.fa.core(N).widths)
+    phases = run.phase_peaks(widths["yW"], widths["workW"], widths["scratchW"])
+    return {xw: max(max(phases), run.qft_peak(xw)) for xw in EXPONENT_WIDTHS}
 
 
 def explicit_tree_at(policy, depth: int):
