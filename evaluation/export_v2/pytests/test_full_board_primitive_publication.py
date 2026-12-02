@@ -64,13 +64,14 @@ def test_the_source_line_is_the_shipped_form(ctx):  # noqa: F811
 
 
 @pytest.mark.parametrize("key", ["B", "A"])
-def test_a_b2_hybrid_request_prices_every_full_panel_and_carries_its_key(built, key):
+def test_a_b2_hybrid_request_prices_its_1e2_full_panel_and_carries_its_key(built, key):
     """Fails if a full panel lacks the block, the row is not ranked on it, the key is missing, or a PP row moves."""
     req, plain = built[key]
     assert req["archive"]["primitive"] == B2 and req["archive"]["comparator"] == plain["archive"]["comparator"]
     assert "primitive" not in plain["archive"]
     full = [p for p in req["priced"] if p["board"] == "full"]
-    assert sorted(p["delta"] for p in full) == sorted(mapping.DELTA_KEYS)
+    assert [p["delta"] for p in full] == [mapping.HYBRID_DELTA]     # a hybrid's full row is priced at 1e-2 only
+    assert sorted(p["delta"] for p in req["priced"] if p["board"] == "pp") == sorted(mapping.DELTA_KEYS)
     for p in full:
         block = p["panel"]["fullRun"]["primitive"]
         assert block["primitive"] == "catalyticB2" and block["mode"].startswith("full-board-primitive-hybrid-")
@@ -128,7 +129,9 @@ def test_the_archive_key_rule(built):
     req, _ = built["B"]
     assert request.archive_primitive_of(req["priced"]) == B2
     partial = copy.deepcopy(req["priced"])
-    del next(p for p in partial if p["board"] == "full")["panel"]["fullRun"]["primitive"]
+    extra = copy.deepcopy(next(p for p in partial if p["board"] == "full"))
+    del extra["panel"]["fullRun"]["primitive"]
+    partial.append(extra)
     with pytest.raises(ValueError, match="every full-run panel or on none"):
         request.archive_primitive_of(partial)
 

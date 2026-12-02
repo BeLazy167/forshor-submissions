@@ -5,7 +5,10 @@ policy: ptp only). The request is refused here, before any compute is spent on a
 STO mirror evidence: only an accepted policy is ever published.
 
 A compiled full-run QFT design, where one is present, applies to the `mapping.DESIGN_DELTA` panel alone -- the one
-precision that surface is qualified at -- and the other three deltas are priced exactly as they are without it."""
+precision that surface is qualified at -- and the other three deltas are priced exactly as they are without it.
+
+An HRS-PP-hybrid submission is the one exception to "all four deltas": its full-board row is priced at
+`mapping.HYBRID_DELTA` (1e-2) only, and its PhaseProduct rows at all four deltas, as every PhaseProduct policy's are."""
 from __future__ import annotations
 
 from hashlib import sha256
@@ -105,13 +108,11 @@ def build_hybrid_request(policy_json: Dict[str, Any], *, compiled, verifier_pin,
     `readout_overlay.bind_compiled_readout` first, unchanged -- so the request carries evidence re-derived from the
     document and the source, never the receipt's. On the measured route its readout must name the current pair.
 
-    A HYBRID DESIGN is published exactly as the reference publishes a full-run design: it is priced at
-    `mapping.DESIGN_DELTA` alone, and the other three deltas are the design-free price of the same selection -- the
-    same comparator, the same approximate CT, no QFT family and route A (`design_free`), as the reference's other three
-    panels are the design-free panels of the same policy. A design the overlay collapses (every family
-    ross_selinger/exact, route A: verdict A0) asks for nothing and is priced as it is at all four deltas, as the
-    reference prices a collapsed design as no design. Every block's evidence names the one selection the document
-    declares, and that selection is `archive.comparator` (`archive_comparator_of`)."""
+    The hybrid's full-board row is priced at `mapping.HYBRID_DELTA` (1e-2) only, with or without cuts, a design, a
+    route, synthesis methods or a driver: its allowances are held to that delta's pool, and the request carries no
+    full-board panel at the other three deltas (no design-free or other substitute price there). Its PhaseProduct rows
+    are priced at all four deltas, as for every PhaseProduct policy. The full panel's evidence names the one selection
+    the document declares, and that selection is `archive.comparator` (`archive_comparator_of`)."""
     from intake_v2 import Refused, check_full_run_binding, compiled_comparator, without_comparator
     from policy_options import check_coherent_export, check_measured_full_run_export
     from . import comparator_overlay
@@ -154,9 +155,7 @@ def build_hybrid_request(policy_json: Dict[str, Any], *, compiled, verifier_pin,
     readout = bound.evidence.get("readout") if bound.readout == "measured" else None
     if readout is not None and is_recorded(readout):
         raise ValueError(HYBRID_NEEDS_CURRENT_READOUT)
-    designed = bool(comparator_overlay.check_design(bound.design, bound.readout, bound, bound.scaled_route)["plan"])
-    return _build_request(policy_json, model=model, readout=readout, hybrid=bound,
-                          hybrid_free=design_free(bound) if designed else None, fallback=rotations or None,
+    return _build_request(policy_json, model=model, readout=readout, hybrid=bound, fallback=rotations or None,
                           **({"full_primitive": full_primitive} if full_primitive is not None else {}), **request_args,
                           **({"aqft_hybrid": aqft} if aqft is not None else {}))
 
@@ -168,26 +167,22 @@ def hybrid_gated(compiled: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in without_comparator(compiled).items() if k not in (FULL_RUN_KEY, AQFT_KEY)}
 
 
-def design_free(bound):
-    """The design-free price of a bound hybrid selection: the same census, cuts, readout and evidence, no
-    QFT design family and route A. It is what the three deltas other than `mapping.DESIGN_DELTA` price, as a reference
-    design's other three panels are the design-free panels of the same policy. Its evidence still names the selection
-    the document declares (that is what produced the row); only its verdict is the design-free one, A0."""
-    import copy
-    from dataclasses import replace
-    return replace(bound, design=None, scaled_route="A", evidence={**copy.deepcopy(bound.evidence), "verdict": "A0"})
+#: The request rule for a hybrid's full board (the site's `parsePublishRequest` states the same).
+HYBRID_FULL_PANEL_RULE = (f"an HRS-PP-hybrid submission's full board is the single delta {mapping.HYBRID_DELTA} panel, "
+                          "and it carries the hybrid")
 
 
 def archive_comparator_of(priced: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """The archive index key of a request's priced panels (the site's `parsePublishRequest` rule): None when no full
-    panel carries `fullRun.hybrid`; the comparator selection when every one does and all of them were bound from the
-    same one. A hybrid on some full panels only, or two selections, is refused: one submission is one comparator."""
-    full = [(p.get("panel") or {}).get("fullRun") or {} for p in priced if p.get("board") == "full"]
-    blocks = [f["hybrid"] for f in full if "hybrid" in f]
+    panel carries `fullRun.hybrid`; the comparator selection when the full board is the one `mapping.HYBRID_DELTA` panel
+    and it does. A hybrid beside a plain full panel, a full panel at another delta, or two selections, is refused."""
+    full = [p for p in priced if p.get("board") == "full"]
+    blocks = [((p.get("panel") or {}).get("fullRun") or {}).get("hybrid") for p in full]
+    blocks = [b for b in blocks if b is not None]
     if not blocks:
         return None
-    if len(blocks) != len(full):
-        raise ValueError("an HRS-PP-hybrid comparator is priced on every full-run panel or on none")
+    if len(blocks) != len(full) or [p.get("delta") for p in full] != [mapping.HYBRID_DELTA]:
+        raise ValueError(HYBRID_FULL_PANEL_RULE)
     selection = blocks[0]["evidence"]["selection"]
     if any(b["evidence"]["selection"] != selection for b in blocks):
         raise ValueError("the full-run panels' hybrid prices were bound from different comparator selections")
@@ -195,8 +190,9 @@ def archive_comparator_of(priced: List[Dict[str, Any]]) -> Optional[Dict[str, An
 
 
 def check_archive_comparator(request: Dict[str, Any]) -> None:
-    """A whole request's `archive.comparator` against its priced panels: present exactly when every full panel carries a
-    hybrid, equal to each block's selection, and each block bound to the submission's policy. Raises `ValueError`."""
+    """A whole request's `archive.comparator` against its priced panels: present exactly when the full board is the one
+    `mapping.HYBRID_DELTA` panel and it carries a hybrid, equal to its selection, and bound to the submission's policy.
+    Raises `ValueError`."""
     key = request.get("archive", {}).get("comparator")
     derived = archive_comparator_of(request.get("priced", []))
     if derived is None:
@@ -427,7 +423,7 @@ def rehearse_qualified_request(receipt, *, source: bytes, compiled_sha256, index
 def _build_request(policy_json, *, model, store, head_sha, pull_number, github_login, run_id, submitted_at, evaluated_at,
                    archive_commit, accepted_ids, evaluation_key, base_generation, number, forshor=None,
                    readout=None, full_run=None, primitive_from=None, primitive=None, preparation=None,
-                   primitive_evidence=None, hybrid=None, hybrid_free=None, full_primitive=None, fallback=None,
+                   primitive_evidence=None, hybrid=None, full_primitive=None, fallback=None,
                    pp_preparation=None, aqft=None, aqft_hybrid=None,
                    log=lambda s: None):
     # First, before any evidence lookup or any pricing: a compiled selection this pipeline cannot convert is
@@ -503,7 +499,13 @@ def _build_request(policy_json, *, model, store, head_sha, pull_number, github_l
     pr_url = f"https://github.com/{SUBMISSIONS_REPO}/pull/{pull_number}"
     priced = []
     for delta in mapping.DELTA_KEYS:
-        views = pricing.price_views(policy, f"Submission {head_sha[:12]}", delta, boards,
+        # A hybrid's full-board row exists at `mapping.HYBRID_DELTA` only; at the other three deltas only its other
+        # boards are priced, with none of the full board's keywords. Without a hybrid every delta prices every board.
+        on = boards if hybrid is None or delta == mapping.HYBRID_DELTA else [b for b in boards if b != "full"]
+        if not on:
+            continue
+        full_here = "full" in on
+        views = pricing.price_views(policy, f"Submission {head_sha[:12]}", delta, on,
                                     **({"measured": True} if readout else {}),
                                     **({"design": design} if design and delta == mapping.DESIGN_DELTA else {}),
                                     **({"fallback": fallback} if fallback and delta == mapping.DESIGN_DELTA else {}),
@@ -514,15 +516,15 @@ def _build_request(policy_json, *, model, store, head_sha, pull_number, github_l
                                     # so a default request's bytes cannot move.
                                     **({"primitive": primitive,
                                         "preparation": (preparation or {}).get(delta)} if primitive else {}),
-                                    # The hybrid comparator is priced at every delta, from the one bound census;
-                                    # a hybrid design at `mapping.DESIGN_DELTA` only, its design-free price at the other
-                                    # three. Without one no keyword is passed, as for the primitive.
-                                    **({"hybrid": hybrid if hybrid_free is None or delta == mapping.DESIGN_DELTA
-                                        else hybrid_free} if hybrid is not None else {}),
-                                    # The full-board primitive is priced at every delta, on the full board only,
-                                    # composed with the readout, the design (at DESIGN_DELTA) or the hybrid of the same
-                                    # call. Without one no keyword is passed.
-                                    **({"full_primitive": full_primitive} if full_primitive is not None else {}),
+                                    # The hybrid comparator is priced on the full board at `mapping.HYBRID_DELTA` only
+                                    # (the loop above leaves the full board out elsewhere). Without one no keyword is
+                                    # passed, as for the primitive.
+                                    **({"hybrid": hybrid} if hybrid is not None and full_here else {}),
+                                    # The full-board primitive is priced on the full board only, at every delta the full
+                                    # board is priced at, composed with the readout, the design (at DESIGN_DELTA) or the
+                                    # hybrid of the same call. Without one no keyword is passed.
+                                    **({"full_primitive": full_primitive} if full_primitive is not None and full_here
+                                       else {}),
                                     **({"primitive": pp_primitive, "preparation": pp_preparation[delta]}
                                        if pp_primitive is not None else {}),
                                        **({"aqft": aqft} if aqft is not None else {}))
@@ -539,7 +541,7 @@ def _build_request(policy_json, *, model, store, head_sha, pull_number, github_l
                 # It also keeps the design rule labels it was published under (`readout_pins.as_recorded_design`).
                 from .readout_pins import as_recorded_design
                 views = as_recorded_design(views)
-        for board in boards:
+        for board in on:
             log(f"priced {board} {delta}")
             detail = mapping.panel_path(epoch, head_sha, board, delta)
             panel = mapping.panel_of(views[board], epoch=epoch, row_id=head_sha, board=board, delta=delta, verification=verification)

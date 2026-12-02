@@ -36,7 +36,7 @@ prices by default -- so every row already on the branch keeps exactly the keys i
                 that was priced, `{"comparator", "readout", "approx_ct", "scaled_route", "design"}` (plus `"step3":
                 "flag_carry"` when the flag-carry Step 3 was declared; absent otherwise, so no entry moves) -- the
                 `evidence.selection` of every full panel's `fullRun.hybrid` and the publish request's `archive.comparator`
-                (`export_v2.comparator_overlay`, the full board only, at all four deltas)
+                (`export_v2.comparator_overlay`, the full board only, at delta 1e-2 only)
     aqft        absent (no approximate-QFT driver, or the all-exact one, which stamps nothing) or the compiled
                 `forshor.aqft-driver/v1` object that was priced -- the publish request's `archive.aqft` (
                 `export_v2.aqft_overlay` on the reference multiplication, the hybrid's cuts on the hybrid; the full

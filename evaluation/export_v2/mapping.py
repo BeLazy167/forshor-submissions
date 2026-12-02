@@ -16,6 +16,12 @@ DELTA_VALUES = {"1e-2": 0.01, "3e-4": 3e-4, "1e-4": 1e-4, "1e-6": 1e-6}
 #: so the scope is stated once.
 DESIGN_DELTA = "1e-2"
 
+#: The one delta an HRS-PP-hybrid submission's FULL-board row is priced, ranked and published at. Its error allowances
+#: (the approximate CT's cuts, the comparator term, the design families) are held to this delta's rotation pool only, so
+#: the hybrid has no full-board row at the other three deltas -- no substitute price there, design-free or otherwise.
+#: Its PhaseProduct rows are priced at all four deltas as for every PhaseProduct policy.
+HYBRID_DELTA = DESIGN_DELTA
+
 #: The numbers a board shows for a row, and so the only ones an overlay can override in `ranked_price_of`. An overlay
 #: that prices some of them (the QFT projection prices `T`) leaves the rest at the engine's; one that prices none of
 #: them cannot move a published row at all.

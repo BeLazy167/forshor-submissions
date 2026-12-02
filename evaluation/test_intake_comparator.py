@@ -328,6 +328,8 @@ def test_the_verifier_route_records_the_bound_hybrid(base, tmp_path, monkeypatch
     doc = hybrid(base, readout="coherent", schema="forshor.policy-submission/v1")
     monkeypatch.setattr(intake_v2, "policy_from_lean", lambda eng, text, tree, wd, **kw: (intake_v2.policy_from_document(eng, base).to_json(), doc))
     monkeypatch.setattr(intake_v2, "bind_comparator", lambda P, printed, source: types.SimpleNamespace(evidence={"verdict": "A0", "seen": printed is doc}))
+    # The stand-in binding has no census to price: the 1e-2 pool check is tested on real bindings (test_hybrid_publication).
+    monkeypatch.setattr(intake_v2, "check_hybrid_pool", lambda *a: None)
     # The record rules on the document without the hybrid's keys (its export gate refuses them on presence): fails if
     # the coherent hybrid's full document reaches `forshor_record` (found by an end-to-end run).
     monkeypatch.setattr(intake_v2, "forshor_record", lambda eng, P, d, pin: {"stub": not any(k in d for k in intake_v2.HYBRID_EXPORT_KEYS)})

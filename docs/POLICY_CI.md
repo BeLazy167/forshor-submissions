@@ -56,12 +56,11 @@ it); or a bare mention (delete it). The hybrid takes the readout route's build (
 `--balanced --readout submitted`). Hosted intake repeats the gate (`comparator_declared`), requires the compiled
 selection to be the one the file declares (`check_comparator_binding`), binds it through the overlay
 (`bind_comparator`, receipt key `localComparatorQualification`). The publisher re-binds it, requires the receipt's
-evidence to be the re-derived one, and publishes it on the full board at all four deltas (`fullRun.hybrid`), ranked on
-its own T and qubits, with the selection as the request's `archive.comparator` and the archive entry's `comparator` axis.
-A hybrid design (a `data`, `work` or `comparator` family, and with a catalytic comparator a route B-Y/B-ext/B-pp) is
-priced at 1e-2 only, as a reference full-run design is: the other three deltas carry the design-free price of the same
-selection (route A, the same cuts). A design that is all ross_selinger/exact collapses and is priced as it is at every
-delta. Lean decides the combinations at build time (`Shor.OptIn` in ForShor's
+evidence to be the re-derived one, and publishes it on the full board at delta 1e-2 only (`fullRun.hybrid`), ranked on
+its own T and qubits, with the selection as the request's `archive.comparator` and the archive entry's `comparator` axis;
+its PhaseProduct rows are published at all four deltas. A hybrid has no full-board row at 3e-4, 1e-4 or 1e-6, and its
+allowances (cuts, comparator term, design families) must fit the 1e-2 rotation pool: the verifier refuses one that does
+not (`check_hybrid_pool`). Lean decides the combinations at build time (`Shor.OptIn` in ForShor's
 `Submission/PolicyCheck.lean`). The gate's behaviour on every earlier source is pinned by
 `scripts/ci/source_gate_surface.py` (`PRE_COMPARATOR_DIGEST`, `PRE_E10_DIGEST`).
 
