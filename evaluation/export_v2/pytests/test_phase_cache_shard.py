@@ -150,3 +150,17 @@ def test_the_plan_of_a_document(priced):
     assert phase_shard.plan(document_with(doc, "step2", "step4")) == []
     assert phase_shard.plan(document_with(doc, "step1", "step2", "step5")) == [
         {"step": "step1", "index": 0, "count": 1}, {"step": "step5", "index": 0, "count": 1}]
+
+
+@pytest.mark.slow
+def test_the_plan_of_a_design_that_carries_synthesis_methods(priced):
+    """A catalytic design with a global synthesis method plans the matrix it plans without it: the planner reads the
+    design publication prices, with the rotation methods split off first. Production change that would fail this:
+    reading the compiled selection as it stands, which refuses the `synthesis` key and so plans no shard (the publish
+    job then enumerates Steps 1 and 5 in-job)."""
+    doc, _policy, _coherent = priced
+    plain = document_with(doc, "step1", "step2", "step5")
+    methods = deepcopy(plain)
+    methods["submitted_full_run"]["design"]["synthesis"] = {"global": "mixed_fallback"}
+    assert phase_shard.plan(plain) == [{"step": "step1", "index": 0, "count": 1}, {"step": "step5", "index": 0, "count": 1}]
+    assert phase_shard.plan(methods) == phase_shard.plan(plain)
