@@ -105,7 +105,8 @@ def test_an_unshipped_b2_spelling_on_the_readout_route_keeps_the_old_refusal(tmp
 
 def test_the_verifier_route_records_the_bound_primitive_and_strips_it_for_the_other_bindings(measured_doc, tmp_path,
                                                                                               monkeypatch):
-    # Fails if the receipt does not carry the full-board evidence, or the comparator binding sees the primitive key.
+    # Fails if the receipt does not carry the full-board evidence, or the comparator or readout binding sees the
+    # primitive key.
     import export_v2.evidence
     from export_v2 import full_board_primitive as fbp
     eng = _eng()
@@ -114,7 +115,7 @@ def test_the_verifier_route_records_the_bound_primitive_and_strips_it_for_the_ot
                         lambda e, text, tree, wd, **kw: (intake_v2.policy_from_document(eng, measured_doc).to_json(), doc))
     monkeypatch.setattr(intake_v2, "bind_compiled_readout", lambda *a, **k: {"stub": True}, raising=False)
     import export_v2.readout_overlay as ro
-    monkeypatch.setattr(ro, "bind_compiled_readout", lambda *a, **k: {"stub": True})
+    monkeypatch.setattr(ro, "bind_compiled_readout", lambda P, printed, **k: {"primitiveSeen": "submitted_primitive" in printed})
     monkeypatch.setattr(intake_v2, "bind_comparator", lambda P, printed, src: types.SimpleNamespace(
         evidence={"verdict": "A0", "primitiveSeen": "submitted_primitive" in printed}))
     # The stand-in binding has no census to price: the 1e-2 pool check is tested on real bindings (test_hybrid_publication).
@@ -130,6 +131,8 @@ def test_the_verifier_route_records_the_bound_primitive_and_strips_it_for_the_ot
     assert q["primitive"] == "catalyticB2" and q["board"] == "full" and q["selection"] == B2
     assert q["pricingRule"] == fbp.RULE and q["ruleSha256"] == fbp.rule_fingerprint()
     assert out["localComparatorQualification"]["evidence"] == {"verdict": "A0", "primitiveSeen": False}
+    # The readout evidence binds the document the publisher re-binds it on (without the primitive's key).
+    assert out["localReadoutQualification"]["evidence"] == {"primitiveSeen": False}
     assert out["localFullBoardPrimitivePreparation"] == {"stub": "words"}
 
 

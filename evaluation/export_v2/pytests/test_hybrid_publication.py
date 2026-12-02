@@ -510,21 +510,27 @@ def publisher(ctx, monkeypatch):
 
 
 def receipt(ctx, key, doc=None, text=None):
-    """The receipt the verifier route writes for this export (`_verify_submission`), as JSON."""
+    """The receipt the verifier route writes for this export (`_verify_submission`), as JSON: the readout, comparator
+    and ForShor bindings rule on the document without a full-board primitive's key, which is bound on its own
+    (`test_full_board_primitive_publication` holds this helper to the verifier route's own receipt)."""
     doc = doc or S.raw(key)
     text = text or source(key)
+    bare = intake_v2.without_primitive(doc)
     pj = policy_json_of(ctx, doc)
     P = ctx["eng"].tables.Policy.from_json(pj)
     measured = doc["submitted_readout"] == "semiclassical"
-    readout = (readout_overlay.bind_compiled_readout(P, doc, verifier_pin=readout_overlay.VERIFIER_PIN, lean_source=text)
+    readout = (readout_overlay.bind_compiled_readout(P, bare, verifier_pin=readout_overlay.VERIFIER_PIN, lean_source=text)
                if measured else None)
     v = {"schema": intake_v2.VERIFICATION_SCHEMA, "digest": canon.policy_digest(pj), "mode": pj["mode"], "board": "pp",
          "policy": pj, "printed": doc, "envelope": {"record": {}}, "model": ctx["model"], "login": LOGIN, "createdAt": AT,
-         "forshor": None if measured else forshor_of(ctx, doc),
+         "forshor": None if measured else forshor_of(ctx, bare),
          "leanSource": text.decode(), "leanSha256": hashlib.sha256(text).hexdigest(),
-         "localReadoutQualification": {"mode": doc["submitted_readout"], "evidence": readout},
-         "localComparatorQualification": {"comparator": "HRS-PP-hybrid", "evidence": intake_v2.bind_comparator(
-             P, intake_v2.fallback_rotations(doc, hybrid=True)[0], text.decode()).evidence}}
+         "localReadoutQualification": {"mode": doc["submitted_readout"], "evidence": readout}}
+    if intake_v2.COMPARATOR_KEY in doc:
+        v["localComparatorQualification"] = {"comparator": "HRS-PP-hybrid", "evidence": intake_v2.bind_comparator(
+            P, intake_v2.fallback_rotations(bare, hybrid=True)[0], text.decode()).evidence}
+    if intake_v2.PRIMITIVE_KEY in doc:
+        v["localFullBoardPrimitiveQualification"] = intake_v2.bind_full_board_primitive(doc, text.decode())
     return json.loads(json.dumps(v))
 
 

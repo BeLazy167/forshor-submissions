@@ -1324,7 +1324,9 @@ def _verify_submission(policy_doc, lean_policy, summary, login, url, token, tree
         if selected == "semiclassical" and printed.get("schema") == MEASURED_SCHEMA:
             require_readout_epoch(model)                        # an operator-side epoch stop is not this policy's fault
             try:
-                readout = bind_compiled_readout(P, printed, verifier_pin=VERIFIER_PIN, lean_source=lean_policy.encode("utf-8"))
+                # Without the full-board primitive's key, as the publisher and the request bind it (bound below).
+                readout = bind_compiled_readout(P, without_primitive(printed), verifier_pin=VERIFIER_PIN,
+                                                lean_source=lean_policy.encode("utf-8"))
             except ValueError as error:
                 raise Refused("forshor", str(error)) from error
         elif selected != "coherent" or printed.get("schema") != "forshor.policy-submission/v1":
