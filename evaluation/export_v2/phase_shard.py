@@ -43,12 +43,15 @@ def _need(condition, message):
 
 
 def _policy_and_steps(document):
-    from intake_v2 import policy_from_document
+    from intake_v2 import COMPARATOR_KEY, fallback_rotations, policy_from_document, without_primitive
     from . import full_run_design, readout_qft_overlay
 
     eng = engine.load()
     policy = policy_from_document(eng, document).with_widths("exact")
-    design = readout_qft_overlay.design_of_measured(full_run_design.selection_of(document)) or {}
+    # The design publication prices: the full-board selector set aside and the rotation methods split off first.
+    bare = without_primitive(document)
+    bare = fallback_rotations(bare, hybrid=isinstance(bare, dict) and COMPARATOR_KEY in bare)[0]
+    design = readout_qft_overlay.design_of_measured(full_run_design.selection_of(bare)) or {}
     steps = [s for s in leaf_census.PER_ROUND if s in phase_overlay.parse_phase(design)]
     return eng, policy, steps
 

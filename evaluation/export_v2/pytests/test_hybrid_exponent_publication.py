@@ -23,7 +23,7 @@ from test_hybrid_publication import AT, HEAD, LOGIN, ctx, policy_json_of, price_
 
 pytestmark = pytest.mark.slow
 NAME = "hybrid_coherent_exponent_cat_approx"
-SHA256 = "cacf4dce2c171ea9056114e689873bc26f83e716fc084ee89deb1998866d62ae"
+SHA256 = "0b0283d6ba40c8fcec05425878803e88104192e2e64add711916c5de62b3b81c"
 CAT_A = {"backend": "catalytic", "target": "approximate", "max_error": "25e-5"}
 
 

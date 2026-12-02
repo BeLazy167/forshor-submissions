@@ -23,7 +23,7 @@ from export_v2 import comparator_overlay as co, mapping, pricing
 
 pytestmark = pytest.mark.slow
 SHA = {"coherent_exponent_cat_exact": "3607d615d7d1757305e6c4942548eafadbd35c37fa715faa6911a4f639640361",
-       "hybrid_coherent_exponent_cat_approx": "cacf4dce2c171ea9056114e689873bc26f83e716fc084ee89deb1998866d62ae"}
+       "hybrid_coherent_exponent_cat_approx": "0b0283d6ba40c8fcec05425878803e88104192e2e64add711916c5de62b3b81c"}
 #: sha256 of the shipped template's design-free `--balanced --readout submitted` document at that build (= at 93d6562,
 #: the recorded design-free export), which the reference export must equal without its `submitted_full_run` key.
 DESIGN_FREE_SUBMITTED_SHA256 = "2fef542142d513d4f4b70382479f29a2a4017b0595ee7940214bad65c4b234f6"

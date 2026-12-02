@@ -150,14 +150,63 @@ def test_the_archive_records_the_full_primitive_axis_with_its_kind(tmp_path):
 
 
 # ---------------------------------------------------------------- the publisher, end to end
-def full_receipt(ctx, key, selection=B2):  # noqa: F811
-    doc, text = with_primitive(key, selection)
-    v = H.receipt(ctx, key, doc=intake_v2.without_primitive(doc), text=text)
-    v["printed"] = doc
-    v["localFullBoardPrimitiveQualification"] = intake_v2.bind_full_board_primitive(doc, text.decode())
+def full_receipt(ctx, key, selection=B2, doc=None, text=None):  # noqa: F811
+    if doc is None:
+        doc, text = with_primitive(key, selection)
+    v = H.receipt(ctx, key, doc=doc, text=text)
     if selection["backend"] == "catalytic-b2":
         v["localFullBoardPrimitivePreparation"] = PREP
     return json.loads(json.dumps(v))
+
+
+def reference_measured():
+    """Export B as the plain measured reference run with catalyticB2: no comparator in the export or in its source."""
+    hybrid = b"def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n"
+    text = H.source("B")
+    assert text.count(hybrid) == 1
+    return with_primitive("B", doc=intake_v2.without_comparator(S.raw("B")), text=text.replace(hybrid, b""))
+
+
+def verified(ctx, monkeypatch, tmp_path, doc, text):  # noqa: F811
+    """The receipt the verifier route itself writes (`verify_submission`, readout route) for this export and source.
+    Stood in for: ForShor's build (it prints `doc`), the STO mirror and the B2 synthesiser (the recorded words)."""
+    monkeypatch.setattr(intake_v2, "forshor_build", lambda *a, **kw: copy.deepcopy(doc))
+    monkeypatch.setattr(intake_v2, "b2_preparation_result", lambda P: copy.deepcopy(PREP))
+    v = intake_v2.verify_submission(None, lean_policy=text.decode(), login=H.LOGIN, tree=tmp_path,
+                                    workdir=tmp_path / "verify", forshor_tree=tmp_path, qualify_readout=True,
+                                    run_mirror_fn=lambda *a, **kw: {"record": {}}, log=lambda s: None)
+    return json.loads(json.dumps(v))
+
+
+MEASURED_B2 = {"reference": reference_measured, "hybrid": lambda: with_primitive("B")}
+
+
+@pytest.mark.parametrize("case", sorted(MEASURED_B2))
+def test_the_publisher_publishes_a_measured_b2_receipt_the_verifier_wrote(ctx, publisher, monkeypatch, tmp_path, case):  # noqa: F811
+    """Fails if the verifier route and the publisher bind the readout evidence on different documents (one with the
+    primitive's key, one without): every measured catalyticB2 receipt would then be refused at publication."""
+    doc, text = MEASURED_B2[case]()
+    v = verified(ctx, monkeypatch, tmp_path, doc, text)
+    assert v["printed"]["submitted_primitive"] == B2 and v["localReadoutQualification"]["evidence"] is not None
+    publisher.publish(v, tmp_path)
+    payload = json.loads(json.dumps(publisher.sent[-1]))
+    if case == "hybrid":
+        req = H.hybrid_request(ctx, "B", doc=doc, text=text, pp_preparation=words(ctx))
+    else:
+        req = json.loads(json.dumps(request.build_measured_request(
+            H.policy_json_of(ctx, doc), compiled=doc, verifier_pin=readout_overlay.VERIFIER_PIN, lean_source=text,
+            pp_preparation=words(ctx), **ctx["common"])))
+    assert payload["priced"] == req["priced"] and payload["archive"]["primitive"] == B2
+    assert payload["submission"]["verification"]["readout"] == v["localReadoutQualification"]["evidence"]
+    assert publisher.archived[-1]["full_primitive"] == "catalyticB2" and publisher.archived[-1]["readout"] == "semiclassical"
+
+
+@pytest.mark.parametrize("case", sorted(MEASURED_B2))
+def test_the_receipt_helper_is_the_verifier_routes_receipt(ctx, publisher, monkeypatch, tmp_path, case):  # noqa: F811
+    """The receipts the publisher tests here are built from are the verifier route's own, byte for byte (the
+    `publisher` fixture fixes the clock). Fails if `H.receipt` binds anything on another document than the verifier."""
+    doc, text = MEASURED_B2[case]()
+    assert full_receipt(ctx, "B", doc=doc, text=text) == verified(ctx, monkeypatch, tmp_path, doc, text)
 
 
 @pytest.mark.parametrize("key", ["B", "A"])

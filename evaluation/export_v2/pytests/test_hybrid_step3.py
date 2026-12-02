@@ -176,10 +176,10 @@ def test_the_key_without_the_hybrid_is_refused():
 
 # --------------------------------------------------------------------------- compiled flag-carry exports, end to end
 
-#: Printed by a development build of ForShor (`forshor_policy_submission --balanced --readout submitted`, the template
+#: Printed by ForShor at the operational pin (`forshor_policy_submission --balanced --readout submitted`, the template
 #: policy with `submittedHybridStep3 := .flagCarry`), sha256 of the bytes.
-FLAG_EXPORTS = {"I": ("hybrid_e2e_I_measured_flag_carry", "c62d64fa4493f259e03ff0911528600ba9040e96a41bdd9a428fe4b7f4c30754"),
-                "J": ("hybrid_e2e_J_coherent_flag_carry", "a9c31763c1d91b1e7ba4ed647b67186250bfbc8cfed285db130a79d27738cfad")}
+FLAG_EXPORTS = {"I": ("hybrid_e2e_I_measured_flag_carry", "b72d6ed0ccb088e574a97ae3ff4cd7b30708ba213e1feb3592213cc6d47a6690"),
+                "J": ("hybrid_e2e_J_coherent_flag_carry", "7471d7e2e043adfbbf6729bfb558a5598885bc424e74484d706876d3b7c90612")}
 
 
 def flag_export(key):
