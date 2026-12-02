@@ -517,8 +517,8 @@ def receipt(ctx, key, doc=None, text=None):
          "forshor": None if measured else forshor_of(ctx, doc),
          "leanSource": text.decode(), "leanSha256": hashlib.sha256(text).hexdigest(),
          "localReadoutQualification": {"mode": doc["submitted_readout"], "evidence": readout},
-         "localComparatorQualification": {"comparator": "HRS-PP-hybrid",
-                                          "evidence": intake_v2.bind_comparator(P, doc, text.decode()).evidence}}
+         "localComparatorQualification": {"comparator": "HRS-PP-hybrid", "evidence": intake_v2.bind_comparator(
+             P, intake_v2.fallback_rotations(doc, hybrid=True)[0], text.decode()).evidence}}
     return json.loads(json.dumps(v))
 
 
@@ -536,6 +536,39 @@ def test_the_publisher_publishes_a_qualified_hybrid(ctx, built, publisher, tmp_p
     readout = "semiclassical" if key == "B" else "coherent"
     assert publisher.archived[-1] == {"readout": readout, "primitive": None, "design": None,
                                       "comparator": req["archive"]["comparator"]}
+
+
+LEAN_METHOD = {"fallback": ".fallback", "mixed_fallback": ".mixedFallback", "direct": ".direct"}
+
+
+def with_methods(method):
+    """Export B with the comparator family's and the global synthesis method ADDED, and its source declaring them (as
+    `variant`; ForShor prints exactly this selection for that declaration)."""
+    doc, text = S.raw("B"), source("B").decode()
+    doc["submitted_full_run"] = {"schema": "forshor.full-run-selection/v1", "design": {
+        "schema": "forshor.design-local/v1", "qft": {"comparator": {"rotation_backend": method}},
+        "synthesis": {"global": method}}}
+    anchor = "import ForShor.ShorVerification.Framework.ComparatorChoice\n"
+    text = text.replace(anchor, anchor + "import ForShor.ShorVerification.Framework.FullRunDesign\n", 1)
+    decl = ("def submittedFullRunDesign : Shor.FullRunDesign := "
+            f"{{ comparatorRotations := some {LEAN_METHOD[method]}, synthesis := some {LEAN_METHOD[method]} }}")
+    body, tail = text.rsplit("\n\nend PolicySubmission", 1)
+    return doc, (body + "\n" + decl + "\n\nend PolicySubmission" + tail).encode()
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("method", ["fallback", "mixed_fallback", "direct"])
+def test_the_publisher_publishes_a_measured_hybrid_with_synthesis_methods(ctx, publisher, tmp_path, method):
+    # Fails if `publish_verification` checks the hybrid's readout evidence against the document WITH its rotation methods.
+    doc, text = with_methods(method)
+    publisher.publish(receipt(ctx, "B", doc=doc, text=text), tmp_path)
+    payload = json.loads(json.dumps(publisher.sent[-1]))
+    req = hybrid_request(ctx, "B", doc=doc, text=text)
+    assert payload["priced"] == req["priced"] and payload["archive"]["comparator"] == req["archive"]["comparator"]
+    for delta, p in _full_blocks(payload).items():
+        assert ("expected" in p["panel"]["fullRun"]) == (p["row"].get("tKind") == "expected") == (delta == "1e-2")
+    kind = publisher.archived[-1]
+    assert kind["comparator"] == req["archive"]["comparator"] and set(kind["synthesis"].values()) == {method}
 
 
 @pytest.mark.slow

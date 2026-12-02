@@ -1674,15 +1674,17 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
         from export_v2 import readout_pins
         if not isinstance(v.get("leanSource"), str):
             raise Refused("format", f"{COMPARATOR_PUBLICATION_REFUSAL}: a hybrid result needs the submitted Lean source")
-        bound = bind_comparator(P, fallback_rotations(printed, hybrid=True)[0], v["leanSource"])
+        hybrid_document = fallback_rotations(printed, hybrid=True)[0]
+        bound = bind_comparator(P, hybrid_document, v["leanSource"])
         if bound is None or json.loads(json.dumps(bound.evidence)) != v["localComparatorQualification"]["evidence"]:
             raise Refused("forshor", f"{COMPARATOR_PUBLICATION_REFUSAL}: {COMPARATOR_RECEIPT_MISMATCH}")
         hybrid_readout = readout
-        if readout is not None and aqft is not None:
-            # The hybrid route binds the document with the driver's cuts restated (`aqft_folded`), so its readout
-            # evidence hashes that document; the receipt's own readout (re-derived above) is the compiled document's.
+        if readout is not None:
+            # The hybrid route binds the document without its rotation backends (`fallback_rotations`) and with the
+            # driver's cuts restated (`aqft_folded`), as `bind_comparator` does, so its readout evidence hashes that
+            # document; the receipt's own readout (re-derived above) is the compiled document's.
             from export_v2.readout_overlay import VERIFIER_PIN as READOUT_PIN, bind_compiled_readout
-            hybrid_readout = bind_compiled_readout(P, aqft_folded(printed), verifier_pin=READOUT_PIN,
+            hybrid_readout = bind_compiled_readout(P, aqft_folded(hybrid_document), verifier_pin=READOUT_PIN,
                                                    lean_source=v["leanSource"].encode("utf-8"))
         if readout is not None and (readout_pins.is_recorded(readout) or hybrid_readout != bound.evidence.get("readout")):
             raise Refused("forshor", f"{COMPARATOR_PUBLICATION_REFUSAL}: {request.HYBRID_NEEDS_CURRENT_READOUT}")
