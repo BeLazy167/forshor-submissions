@@ -319,8 +319,10 @@ def submittedFullRunDesign : Shor.FullRunDesign :=
   across sites (a classical random source); each protocol's measurements are used only by its own feed-forward; every
   executed angle is synthesised with a certificate at or below its target.
 * beside the HRS streamed comparator every method is offered at the comparator run's own sites: through `synthesis`,
-  the families' fields (`comparatorRotations` included) and the steps' fields, which there name the comparator's own
-  Step 1 (load), Step 2 (subtract), Step 4 (accumulate) and Step 5 (unload) phase products. Their rotations are read
+  the families' fields (`dataRotations`, `workRotations` and `comparatorRotations`; the comparator has no scratch family)
+  and the steps' fields `step1`, `step2` and `step5`, which there name the comparator's own Step 1 (load), Step 2
+  (subtract) and Step 5 (unload) phase products. A method on `step4` is refused beside it: Step 4 names the scratch
+  comparator's product, which the streamed comparator removes. Their rotations are read
   off the comparator's census, priced at that run's own ε by the same laws and table, and its rotation total R counts
   every rotation of the comparator run.
 * refused: `exponentRotations` (the semiclassical run has no exponent QFT), a method on a catalytic family, a selective
@@ -336,7 +338,7 @@ refused submission is not published and nothing is written to the archive.
   the refusal names the field;
 * a declaration that is not the one form above: a second copy, a nested or other namespace, an attribute or modifier
   line, the name mentioned anywhere else;
-* a design together with a standalone synthesis primitive (ForShor's build refuses the pair:
+* a design together with `.adaptiveB3` (ForShor's build refuses the pair:
   `full-run and standalone synthesis opt-ins are not jointly qualified`).
 
 The source refusals start with `submittedFullRunDesign is not accepted as written:`, then the line and the rule that failed.
@@ -445,6 +447,11 @@ treat its local number as a board number.
 |---|---|---|
 | Standalone primitive, catalytic B2 | `def submittedPrimitive : Shor.PrimitiveSynthesis := .catalyticB2` (PP and PTP) | refused by name: the message starts with `submittedPrimitive` and names the line and the cause |
 | Standalone primitive, adaptive B3 | `def submittedPrimitive : Shor.PrimitiveSynthesis := .adaptiveB3` (PP and PTP) | the same |
+
+The one exception is `.catalyticB2` on the readout route (built with `--balanced --readout submitted`): in that exact
+form it is verified and priced by hosted intake on the full order-finding board, alone, beside a full-run design or beside
+the HRS streamed comparator, with a fixed worst-case T. It is refused beside a catalytic phase-product step, and
+`.adaptiveB3` on that route is refused by name (`R:exclusive`). This pack's local pricing does not price it.
 
 #### Anything else (so you do not waste a submission)
 

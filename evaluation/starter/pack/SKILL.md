@@ -1,6 +1,6 @@
 ---
 name: forshor-challenge-submission
-description: "Use when helping a solver or coding agent take part in the ForShor Challenge with its starter pack: set up the pack, write a banded PhaseProduct or PhaseTripleProduct policy, price it with starter.py (examples, price, forshor-doc, template, lean-input), run the optional Lean checks (policy check, PhaseTripleProduct harness, ForShor's build), and prepare it for submission. Explains the three boards, the score Q x T, exact widths, the threshold rule, what Lean does and does not certify, the exact trust wording, resource limits, the circuit-design options and which of them can be submitted for a score, staying current with the leaderboards, and common errors."
+description: "Use when helping a solver or coding agent take part in the ForShor Challenge with its starter pack: set up the pack, write a banded PhaseProduct or PhaseTripleProduct policy, price it with starter.py (examples, price, forshor-doc, template, lean-input), run the optional Lean checks (policy check, PhaseTripleProduct harness, ForShor's build), and prepare it for submission. Explains the three boards, the score Q x T, exact widths, the threshold rule, what Lean does and does not certify, the exact trust wording, resource limits, the circuit-design options (semiclassical readout, QFT designs, catalytic phase-product steps, fallback, mixed fallback and direct synthesis, the HRS streamed comparator) and which of them can be submitted for a score, the tutorials, staying current with the leaderboards, and common errors."
 ---
 
 # ForShor Challenge: Policy Submission
@@ -206,16 +206,24 @@ Apache 2.0 licence. **The boards' numbers are the ones that count:** the site pr
 Every circuit-design option is declared in the **Lean source** (`Policy.lean`), never in the table policy JSON.
 **Whether an option can be submitted for a score is the most important thing about it.** `SUBMISSION_FORMAT.md` section 2,
 "The design options, and which of them can be submitted", is the full matrix: the exact declarations, the recogniser's shape,
-the QFT design rules and the refusals. The short form:
+the design rules and the refusals. The short form:
 
 | Options | Status |
 |---|---|
 | the default design (coherent readout, exact logical QFT, Ross–Selinger synthesis, `oneQubit` negation), whether left out or written out in full; several tables of the same `k` selected per width band | **submittable for a score**: hosted intake accepts, publishes and ranks it |
-| on the PhaseProduct board: the semiclassical (measured) readout, and beside it a per-family QFT design for the full order-finding run | **submittable for a score**: hosted intake accepts, publishes and ranks it |
-| on the PhaseProduct board, beside the semiclassical readout: synthesis methods (`synthesis`, `<family>Rotations`, `step1`…`step5` := `.fallback`, `.mixedFallback`, `.direct` or `.rossSelinger`; beside the HRS streamed comparator too, where the steps name its own phase products) | **submittable for a score**: published and ranked as an expected T (fallback and mixed fallback by the KLMPP laws, direct by its measured mean, upper 95%); `starter.py forshor-doc` prints it |
-| the standalone synthesis primitives `.catalyticB2` and `.adaptiveB3` | **local only; does not publish**: attested and priced locally; not accepted by hosted intake; no score |
-| the HRS-PP-hybrid comparator (`def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid`), its approximate CT (`submittedHybridApproxCT`, one optional cutoff per transform), its catalytic a = −M route (`submittedScaledCatalyticRoute`, B-Y / B-ext / B-pp) and the `comparator` QFT family | **verified and priced by hosted intake** (draft): accepted only in the shipped forms; published on the full board (draft hybrid publication); its full-board row is priced at `1e-2` only (none at the other deltas) |
+| on the PhaseProduct board: the semiclassical (measured) readout, and beside it a per-family QFT design for the full order-finding run | **submittable for a score** |
+| beside the readout: catalytic phase-product steps (`step1`, `step2`, `step4`, `step5 := some (.catalytic ⟨…⟩)`) | **submittable for a score**: priced at δ = 1e-2 on the full order-finding board |
+| beside the readout: synthesis methods (`synthesis`, `dataRotations`, `workRotations`, `scratchRotations`, and a step's own field, `:= some .fallback`, `.mixedFallback`, `.direct` or `.rossSelinger`; beside the streamed comparator, `comparatorRotations` in place of `scratchRotations` and Steps 1, 2 and 5 only) | **submittable for a score**: ranked on an **expected** T, at δ = 1e-2 |
+| the HRS streamed comparator (`def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid`), with its optional cutoffs (`submittedHybridApproxCT`), its scaled-QFT route (`submittedScaledCatalyticRoute`) and the `comparator` QFT family | **submittable for a score** in the shipped forms only: verified and priced by hosted intake; its full order-finding row is published and ranked at δ = 1e-2 only (its PhaseProduct rows at all four deltas) |
+| `def submittedPrimitive : Shor.PrimitiveSynthesis := .catalyticB2` built on the readout route (`--balanced --readout submitted`), alone, beside a full-run design or beside the streamed comparator | **submittable for a score** on the full order-finding board, in that one shipped form: verified and priced by hosted intake; its T is a fixed worst case, not an expectation; not beside a catalytic phase-product step |
+| the standalone synthesis primitive `.adaptiveB3`, and `.catalyticB2` off the readout route (the PhaseProduct and PhaseTripleProduct boards) | **local only; does not publish**: attested and priced locally; not accepted by hosted intake; no score |
 | anything else, including any precision other than δ = 1e-2 | refused, naming what it found |
+
+Each option has a tutorial on the challenge page (`/tutorials`), written for a participant: the semiclassical readout
+(`/tutorials/semiclassical-readout.html`), QFT designs (`qft.html`, `catalytic-synthesis.html`), catalytic phase-product
+steps (`catalytic-phase-products.html`), synthesis methods (`synthesis-methods.html`), the streamed comparator
+(`streamed-comparator.html`). Point the user at them when they ask what an
+option does; quote numbers only from `starter.py` or the boards.
 
 **The default design in full.** Leaving the selectors out gives the default path: coherent readout, exact QFT, and Ross–Selinger synthesis, with `oneQubit` negation.
 Writing a default out in full changes nothing:
@@ -234,34 +242,84 @@ selectors — it is shorter and cannot be mis-shaped.
 **The semiclassical readout** (PhaseProduct board): `def submittedDesign : Shor.SubmissionDesign := { readout := .semiclassical }`,
 in the same exact shape. It replaces the exponent register's inverse QFT by measured phases. The full order-finding rows are
 priced on the measured circuit (about 4,094 fewer live qubits, T nearly unchanged); the PhaseProduct row does not change.
+Every full-run design below needs it.
 
-**A per-family QFT design**, beside the readout. One `def submittedFullRunDesign : Shor.FullRunDesign := …` at column 0
-directly in `namespace PolicySubmission`, declared once and mentioned nowhere else, with
-`import ForShor.ShorVerification.Framework.FullRunDesign` in the header. It sets any of the `data`, `work` and `scratch`
-families, each `some ⟨backend, target⟩` with backend `.rossSelinger` or `.catalytic` and target `.exact` or
-`.approximate ⟨units, scale, by decide, by decide, by decide⟩` (the error allowance `<units>e-<scale>`, the family's total
-over every call in the run, taken out of the synthesis budget; all allowances together must stay below half of δ, `5e-3`).
-The allowance is charged in full against the run's error budget, so loosening it can raise T; compare choices with
-`starter.py forshor-doc`. The minimal design:
+**The full-run design.** One `def submittedFullRunDesign : Shor.FullRunDesign := { … }` at column 0 directly in
+`namespace PolicySubmission`, declared once and mentioned nowhere else, with
+`import ForShor.ShorVerification.Framework.FullRunDesign` in the header. It carries three kinds of field, which may be
+combined within the limits below. Its error allowances (QFT families and catalytic steps) all come out of one synthesis
+budget and must sum to less than half of δ, `5e-3`; an allowance is the site's total over every call in the run, charged
+in full, so loosening it can raise T. Compare choices with `starter.py forshor-doc`. A design is priced on the full
+order-finding board at δ = 1e-2 only; the row ranks on the design's T and live-qubit peak.
+
+1. **QFT families** `data`, `work`, `scratch`: each `some ⟨backend, target⟩`, backend `.rossSelinger` or `.catalytic`,
+   target `.exact` or `.approximate ⟨units, scale, by decide, by decide, by decide⟩` (the allowance `<units>e-<scale>`).
+   An approximate family drops the rotations below its band; a `.rossSelinger` family synthesises the kept rotations, and
+   a `.catalytic` family applies each target's kept phases as one controlled addition into a shared catalyst register of
+   `b` qubits, with no synthesised rotation, which adds `b` to Q (`b` = the largest band plus one; the family's width for
+   `.exact`). The `exponent` family is refused under the readout, which replaces that QFT by measured phases.
+2. **Catalytic phase-product steps** `step1`, `step2`, `step4`, `step5`: `some (.catalytic ⟨units, scale, by decide, by decide, by decide⟩)`.
+   Each product leaf of the step computes its signed product once and adds a few shifted copies of it into the same
+   catalyst register, one per nonzero signed digit of the leaf's angle; the step's rotations disappear and its additions
+   cost 4 T per AND. The pricer picks the register width `W` (32 to 64) and guard bits for each step from its allowance;
+   an allowance that admits no width, or only one on the edge of the range, is refused by name. A leaf holds its product
+   while it adds, so Q grows (about 60 to 90 qubits on the template policy, plus the register).
+   `python suggest_phase_allowance.py policy.json [--steps step2 step4] [--keep-qft]` searches allowances for a printed
+   document. `some .rossSelinger` is the step's default and means the same as leaving it out.
+3. **Synthesis methods**: `synthesis := some <method>` sets every rotation of the run (the QFT families, the four steps,
+   the readout's measured phases and a catalyst's preparation); `dataRotations`, `workRotations`, `scratchRotations` set
+   one family's rotations and `step1`, `step2`, `step4`, `step5` one step's. A per-site field overrides `synthesis`. The
+   methods: `.direct` (a certified Ross–Selinger word per angle, priced by the measured mean T at the run's precision,
+   upper 95%), `.fallback` (KLMPP fallback: a short projective-rotation word, one measured ancilla, and a classically
+   controlled fallback word; mean T 1.03·log2(1/ε⋄) + 5.75 per rotation), `.mixedFallback` (a random mixture of fallback
+   protocols; 0.53·log2(1/ε⋄) + 4.86), and the explicit default `.rossSelinger` (3.075·log2(1/ε) + 0.86), with ε⋄ = 2ε.
+   The error budget is unchanged. Fallback and mixed fallback hold one measured ancilla, so Q grows by one, and that qubit
+   is not part of the count Lean proves. Mixed fallback assumes a fresh, independent random draw at every site on every
+   shot; say so whenever you quote it.
+
+Limits: a catalytic family takes no method of its own (`synthesis` then prices the catalyst's preparation); a catalytic
+step cannot sit beside a synthesis method, the streamed comparator or a non-default `submittedPrimitive`; any other field
+is refused, and the refusal names it.
 
 ```lean
 def submittedDesign : Shor.SubmissionDesign := { readout := .semiclassical }
 
 def submittedFullRunDesign : Shor.FullRunDesign :=
-  { data := some ⟨.rossSelinger, .approximate ⟨25, 5, by decide, by decide, by decide⟩⟩ }
+  { data := some ⟨.catalytic, .approximate ⟨25, 5, by decide, by decide, by decide⟩⟩,
+    work := some ⟨.catalytic, .approximate ⟨25, 5, by decide, by decide, by decide⟩⟩,
+    scratch := some ⟨.catalytic, .approximate ⟨25, 5, by decide, by decide, by decide⟩⟩,
+    step2 := some (.catalytic ⟨75, 5, by decide, by decide, by decide⟩),
+    step4 := some (.catalytic ⟨245, 5, by decide, by decide, by decide⟩) }
 ```
 
-`SUBMISSION_FORMAT.md` section 2, "Choose a QFT design", has a catalytic and a mixed example and says what each changes. In
-short: an approximate family drops the rotations below its band, whose depth is set by its allowance; a `.rossSelinger`
-family then synthesises the kept rotations, and a `.catalytic` family applies each target's kept phases as one controlled
-addition into a shared catalyst register of `b` qubits, with no synthesised rotation, which adds `b` to Q (`b` = the
-largest band plus one; the family's width for `.exact`). A design is priced on the full order-finding board at δ = 1e-2 only, with
-one error budget across the readout and the design; the row ranks on the design's T and live-qubit peak, and the published
-panel shows each family's backend, its band (and catalyst width), the budget split and, for a catalytic design, the catalyst
-register's width and preparation T. The `exponent` family is refused under
-the readout (the readout replaces that QFT by measured phases). A design may set only the QFT families above; any other
-field is refused, and the refusal names it. A refusal is raised before anything is priced, names the line and the cause, and
-nothing is published or archived.
+and, as a second design (not in the same file), every rotation by mixed fallback with Step 2 by direct words:
+
+```lean
+def submittedFullRunDesign : Shor.FullRunDesign :=
+  { synthesis := some .mixedFallback, step2 := some .direct }
+```
+
+`SUBMISSION_FORMAT.md` section 2 ("Choose a QFT design", "Choose a phase-product step design" and "Synthesis methods") has
+more examples and the template policy's prices for them. A refusal is raised before anything is priced, names the line and
+the cause, and nothing is published or archived. The published panel shows each family's backend and band, each catalytic
+step's `W`, guard and error bound (with the openings a reader needs to re-derive its leaves), each site's synthesis method
+with its law or table statistics, the budget split, and the catalyst register's width and preparation T.
+
+**The HRS streamed comparator** (PhaseProduct board): `def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid`,
+with `import ForShor.ShorVerification.Framework.ComparatorChoice`. It decides Steps 3 and 4's comparisons through one
+borrowed qubit instead of a 4,398-qubit scratch register. Optional,
+in their shipped forms only: `submittedHybridApproxCT` (one cutoff per transform, as one literal such as
+`{ wide := some 85, carry := some 85, accum := some 85, low := some 85 }`), `submittedScaledCatalyticRoute` (`.leafY`,
+`.extendedHalf` or `.partialProductKicks` beside `.inPlaceMultiply`, the default) and a `comparator` family in
+`submittedFullRunDesign`. Beside the semiclassical readout, synthesis methods apply at the comparator run's own sites:
+through `synthesis`, `dataRotations`, `workRotations` and `comparatorRotations` (the comparator has no scratch family), and
+`step1`, `step2` and `step5`, which there name the comparator's own Step 1 (load), Step 2 (subtract) and Step 5 (unload)
+phase products. A method on `step4` is refused beside it (Step 4 names the scratch comparator's product, which the
+comparator removes), and so is a catalytic step. Its full order-finding row is priced, published and ranked at δ = 1e-2
+only, and all its allowances (cutoffs, the comparator term, design families) must fit that row's synthesis budget; its
+PhaseProduct rows are priced at all four deltas. This pack's local
+pricing does not price the comparator (its export gates refuse the compiled comparator keys): check it with
+`./forshor check`, and read its price on the boards.
 
 **Checking a design.** `./forshor setup` once, then `./forshor check`: it runs the hosted source check, ForShor's build with
 the readout, the check that the compiled design is the one the file declares, and the policy check. It prints no price.
@@ -269,15 +327,22 @@ the readout, the check that the compiled design is the one the file declares, an
 **Pricing a design.** Build the file by hand in a ForShor checkout `$F` (`harness/LEAN_CHECKS.md`), print the measured
 document there with `--balanced --readout submitted > policy.json`, and run
 `python starter.py forshor-doc $F/policy.json --source Policy.lean`. It prices the
-document with the boards' own readout and QFT design rules, copied into the pack's `export_v2/` byte for byte, and prints
-each board's row T and Q at the four deltas, the coherent run, the readout alone and the readout with the design (the row at
-δ = 1e-2), each family's band (and catalyst width), the catalyst register when there is one, and the rule fingerprints (sha256) the published
-panel carries. Whatever hosted intake refuses is refused by name, with the same message, and nothing is priced.
+document with the boards' own readout, QFT design, phase-product step and synthesis rules, copied into the pack's
+`export_v2/` byte for byte, and prints each board's row T and Q at the four deltas, the coherent run, the readout alone and
+the readout with the design (the row at δ = 1e-2), each family's band (and catalyst width), each catalytic step's width and
+bound, a synthesis design's expected T, the catalyst register when there is one, and the rule fingerprints (sha256) the
+published panel carries. Whatever hosted intake refuses is refused by name, with the same message, and nothing is priced.
 `starter.py price` prices the tables under the default design only.
 
-**Local only is not a way to score.** The standalone synthesis primitives are real typed choices the verifier attests when
-you run them yourself, and they have no hosted publication route. Never offer one to a user as a submission, and never
-present its local number as a board number.
+**The full-board primitive.** `def submittedPrimitive : Shor.PrimitiveSynthesis := .catalyticB2`, in that exact shape, on a
+file built on the readout route, replaces each rotation of a PhaseProduct leaf with a kick into the run's one phase-gradient
+register, at a fixed worst-case T, and is priced on the full order-finding board, alone, beside a full-run design or beside
+the streamed comparator (a design or the comparator at δ = 1e-2 only). It is refused beside a catalytic phase-product step.
+This pack's local pricing does not price it: check it with `./forshor check`, and read its price on the boards.
+
+**Local only is not a way to score.** `.adaptiveB3`, and `.catalyticB2` off the readout route, are real typed choices the
+verifier attests when you run them yourself, and they have no hosted publication route. Never offer one to a user as a
+submission, and never present its local number as a board number.
 
 **Design options are never JSON.** A policy or band object carrying `readout`, `submittedDesign`, `submittedPrimitive`,
 `submittedFullRunDesign`, `qft`, `modmul`, `phase_product`, `synthesis` or `synthesis_backend` (or their snake_case forms)
@@ -352,9 +417,11 @@ Give the user:
 - for PP, the full-run single-run T, end-to-end T, Q, score and main ladder;
 - the scanned-width cross-check;
 - any widths notice;
-- for a policy with the semiclassical readout or a QFT design, the design as declared and the `forshor-doc` output for its
+- for a policy with the semiclassical readout or a full-run design, the design as declared and the `forshor-doc` output for its
   measured document (row T and Q per board and delta, the readout-only and readout-with-design prices, the catalyst
-  register, the rule fingerprints).
+  register, each catalytic step's width and bound, the rule fingerprints); for synthesis methods, say that the T is an
+  expected T, and for mixed fallback state its fresh-draw assumption;
+- for the streamed comparator, the shipped forms declared and the `./forshor check` result (the pack does not price it).
 
 Use the trust wording below exactly.
 
@@ -362,7 +429,7 @@ Use the trust wording below exactly.
 
 **Any T count:** "T counted in Python (Qualtran), not proved in Lean."
 
-**Any Q:** "Q is the live-qubit peak, a formula over the policy's widths, not proved in Lean for this policy." (ForShor has checked it in Lean for the boards' own policies; never say that of yours.)
+**Any Q:** "Q is the live-qubit peak, a formula over the policy's widths, not proved in Lean for this policy." (ForShor has checked it in Lean for the boards' own policies; never say that of yours.) The extra ancilla of fallback or mixed fallback is never part of a proved count.
 
 **PP or PTP that passed the policy check or the PhaseTripleProduct harness:** "Policy Lean-verified at exact widths" for PP, and "Policy Lean-verified at exact widths (PhaseTripleProduct harness, ForShor's Shor.PTP)" for PTP.
 At exact widths, Lean's kernel proved:
@@ -380,6 +447,10 @@ leaf, not the digital leaf the board prices. PTP covers equal-width operands onl
 The census, taken from ForShor's IR, is matched to the compiled circuit at sampled widths, not proved at n = 2048.
 
 **A QFT design:** "ForShor attests the declared design; its approximate or catalysed QFTs are priced, not proved in Lean."
+
+**Catalytic phase-product steps:** "ForShor attests the declared design; the catalytic steps' T, widths and error bounds are priced, not proved in Lean."
+
+**A synthesis method:** "An expected T, priced, not proved in Lean." For mixed fallback add: "It assumes a fresh, independent random draw at every rotation on every shot."
 
 **No level proves the T count.**
 
@@ -424,13 +495,15 @@ you name with `--out` or `--json`.
 | `error: the policy asks for negation 'scratch'` | ForShor's `scratch` method is not priced by the boards or this pack | remove the `negation` key (or set `"oneQubit"`) |
 | `submittedDesign is not accepted as written` | the file declares `submittedDesign` with a value other than `.coherent` or `.semiclassical`, writes either in a shape the recogniser does not take, or mentions the name elsewhere | write exactly `def submittedDesign : Shor.SubmissionDesign := { readout := .semiclassical }` (or the `.coherent` default, or leave it out), once, at column 0 directly in `namespace PolicySubmission` (`SUBMISSION_FORMAT.md` section 2) |
 | `readout qualification only supports PhaseProduct` | the semiclassical readout declared on the PhaseTripleProduct board | the readout is for the PhaseProduct board only; remove the declaration from a PhaseTripleProduct file |
-| a refusal that starts with `submittedPrimitive` | the file asks for `.catalyticB2` or `.adaptiveB3` (local only), or mis-shapes the `.rossSelinger` default, or mentions the name elsewhere | leave the selector out, or write exactly the default declaration. The standalone primitives have no hosted publication route |
+| a refusal that starts with `submittedPrimitive` | the file asks for `.adaptiveB3`, or for `.catalyticB2` off the readout route (local only), or mis-shapes the `.rossSelinger` default, or mentions the name elsewhere | leave the selector out, or write exactly the default declaration. The standalone primitives have no hosted publication route |
 | `submittedFullRunDesign is not accepted as written: line N, …` | the QFT design breaks a rule, and the rest of the message names it: the file does not declare the semiclassical readout; the design names the `exponent` family or a field other than `data`, `work` and `scratch`; the declaration is not the one admitted form (column 0 directly in `namespace PolicySubmission`, no attribute or modifier line, once, the name mentioned nowhere else); or it is on the PhaseTripleProduct board; or `.reference` is mis-shaped | fix what the message names (`SUBMISSION_FORMAT.md` section 2, "Choose a QFT design"). If you meant the default, delete the declaration |
 | `submittedComparator is not accepted as written: line N, …` | the file writes `.hrsPPHybrid`, a cutting `submittedHybridApproxCT` or a route other than `.inPlaceMultiply` off its shipped form (or without the hybrid, or on PhaseTripleProduct), mis-shapes one of the three defaults, or mentions a name elsewhere | write the shipped form the message names, once, at column 0 directly in `namespace PolicySubmission`, or leave them out |
+| a refusal that names a phase-product step (`step1`, `step2`, `step4`, `step5`) | the step's allowance admits no register width, or its cheapest width is on the edge of the 32–64 range; or the step sits beside the streamed comparator, a synthesis method or a non-default `submittedPrimitive`; or its route is not `.catalytic` | loosen or tighten the allowance (`suggest_phase_allowance.py` searches them), or remove the conflicting option; the allowances of the steps and the QFT families together must stay below `5e-3` |
+| a refusal that names a synthesis method or `exponentRotations` | a method on a catalytic QFT family, `exponentRotations` (the semiclassical run has no exponent QFT), a method beside a catalytic step, or, beside the streamed comparator, a method on `step4` or the `scratch` family | put the method on `synthesis` or a family that synthesises rotations; a catalytic family's preparation follows `synthesis`; beside the streamed comparator, use Steps 1, 2 and 5 and `comparatorRotations` |
 | `the compiled full-run design does not match the submitted Lean file: …` | the document the build printed names a different design from the one the file declares (for example, a document from another file) | build and check the file you submit, with `./forshor check` |
 | `Policy.lean imports must be the approved template modules, in the file's header: …` | an import outside the template's three, or `ForShor.ShorVerification.Framework.FullRunDesign` in a file that declares no design (or only the `.reference` default) | keep the template's imports; add the `FullRunDesign` import only with a `submittedFullRunDesign` declaration |
 | `full-run synthesis requires saved semiclassical readout and --balanced --readout submitted` | a manual ForShor build of a file with a QFT design, exported without the readout, or a file that declares the design without the semiclassical readout | declare the readout, and export with `lake exe forshor_policy_submission --balanced --readout submitted` (`./forshor check` does this for you) |
-| `full-run and standalone synthesis opt-ins are not jointly qualified` | a QFT design together with a standalone synthesis primitive | remove `submittedPrimitive`; a design is submitted with the default synthesis |
+| `full-run and standalone synthesis opt-ins are not jointly qualified` | a full-run design together with `.adaptiveB3` | remove `submittedPrimitive`, or use `.catalyticB2` |
 | a Lean run is killed for memory or time | over the memory cap, or the stage limit you set | run one or two checks at a time; some are hours long (see Lean Checks). If it persists, report the policy and the record rather than raising the cap. |
 | `rejected`: a missing object file, `Insufficient number of fields`, or a missing file under a temporary directory | an infrastructure failure (an unbuilt PhaseTripleProduct module, a stale harness script, a cleaned temporary directory) | fix the setup and run again; it is not a verdict on the policy |
 
@@ -443,14 +516,17 @@ you name with `--out` or `--json`.
 - Never use `sorry`, `admit`, `axiom`, `native_decide`, `#eval`, `set_option`, macros, `unsafe`, `extern`, `csimp` or
   `implemented_by` in a `Policy.lean`. Never edit any other ForShor file.
 - Never present a policy that asks for `negation: scratch` as priced. Never say Q is Lean-proved for a policy of yours.
-- Never set a selector to a value `SUBMISSION_FORMAT.md` section 2 does not list as submittable, and never offer a standalone
-  synthesis primitive as a way to score: it is local only, attested and priced locally, not accepted by hosted intake, no
-  score. Say that plainly rather than hedging.
+- Never set a selector to a value `SUBMISSION_FORMAT.md` section 2 does not list as submittable, and never offer `.adaptiveB3`,
+  or `.catalyticB2` off the readout route, as a way to score: it is local only, attested and priced locally, not accepted by
+  hosted intake, no score. Say that plainly rather than hedging.
 - Never put a design key in the table policy JSON. Design options are declared in `Policy.lean` only.
-- Never promise a QFT design on the `exponent` family or on any field other than `data`, `work` and `scratch` (plus the
-  synthesis-method fields), a design without the semiclassical readout, or any precision other than δ = 1e-2. A synthesis
-  method's T is an expected T, never a worst case: say so whenever you quote it. Quote a design's price only from
-  `starter.py forshor-doc` on the measured document ForShor printed for that file, never from the table JSON.
+- Never quote a synthesis method's T as a worst case or as a deterministic count: it is an expected T. Never drop mixed
+  fallback's fresh-draw assumption when you quote it.
+- Never promise a full-run design field other than the `data`, `work` and `scratch` QFT families (and `comparator` in place of `scratch`
+  beside the streamed comparator), the catalytic steps `step1`, `step2`, `step4`, `step5` and the synthesis-method fields; a design
+  without the semiclassical readout; or any precision other than δ = 1e-2. Quote a design's price only from
+  `starter.py forshor-doc` on the measured document ForShor printed for that file (or, for the streamed comparator,
+  from `./forshor check` and the boards), never from the table JSON.
 - Never report a timeout or memory stop as a refusal or as a pass. It is incomplete, it is not a verdict, and it may be retried.
 - Never present a local number as final. The site prices the policy again, and its numbers count.
 
