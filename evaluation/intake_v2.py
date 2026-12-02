@@ -560,8 +560,11 @@ def compiled_aqft(printed: Any) -> Optional[Dict[str, Any]]:
 
 def check_aqft_beside(printed: Dict[str, Any]) -> None:
     """The full-run fields a driver is never priced with, refused by ForShor's names: a catalytic phase-product step
-    (`R:aqft-catalytic-step`) and a synthesis method on any site (`R:aqft-synthesis`). Each divides the run's synthesis
-    pool by its own rule, and the driver's transforms have their own rotation inventory. Raises ValueError."""
+    (`R:aqft-catalytic-step`) on either multiplication, and a synthesis method on any site (`R:aqft-synthesis`) beside
+    the reference multiplication's driver. Each divides the run's synthesis pool by its own rule, and that driver's
+    transforms have their own rotation inventory. On the hybrid the driver is its cuts, carved from the pool once
+    (`aqft_overlay.fold_into_hybrid`), so a method there is priced as beside the same cuts declared directly.
+    Raises ValueError."""
     if FULL_RUN_KEY not in printed:
         return
     from export_v2 import fallback_overlay, full_run_design
@@ -572,8 +575,9 @@ def check_aqft_beside(printed: Dict[str, Any]) -> None:
         raise ValueError("R:aqft-catalytic-step: an approximate-QFT driver beside a catalytic phase-product step: the "
                          "step and the driver each divide the run's synthesis pool by their own rule, and the two are "
                          "not priced together")
-    _rest, methods = fallback_overlay.split_rotations(selection, hybrid=printed.get(COMPARATOR_KEY) == COMPARATOR_LABEL)
-    if methods:
+    hybrid = printed.get(COMPARATOR_KEY) == COMPARATOR_LABEL
+    _rest, methods = fallback_overlay.split_rotations(selection, hybrid=hybrid)
+    if methods and not hybrid:
         raise ValueError(f"R:aqft-synthesis: an approximate-QFT driver beside a synthesis method ({methods}): the "
                          "methods re-synthesise the run's rotation sites, and the driver's transforms have their own "
                          "rotation inventory and division of the pool; the two are not priced together")

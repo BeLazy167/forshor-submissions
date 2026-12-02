@@ -604,7 +604,7 @@ def check_full_run_selector(text):
                              f'(`{step[0]}`) beside an approximate-QFT driver (`submittedAqftDriver`); each divides the '
                              "run's synthesis pool by its own rule, and the two are not priced together "
                              '(R:aqft-catalytic-step, `Shor.OptIn.aqftCatalyticStep`)')
-        if (method := _synthesis_method(rotation_families, value)):
+        if not hybrid and (method := _synthesis_method(rotation_families, value)):
             raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, this declaration sets a synthesis method '
                              f'(`{method[0]}`) beside an approximate-QFT driver (`submittedAqftDriver`); the driver\'s '
                              'transforms have their own rotation inventory and division of the pool, and the two are '
