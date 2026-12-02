@@ -771,6 +771,8 @@ TREE_NAMESPACE = 'TreePolicySubmission'
 TREE_IMPORTS = ('ForShor.ShorVerification.Framework.ToomCookTable',
                 'ForShor.ShorVerification.Framework.Policy',
                 'ForShor.ShorVerification.Submission.Decide')
+#: The primitive framework a tree imports beside its full-board `submittedPrimitive` (a policy's header always may).
+PRIMITIVE_IMPORT = 'ForShor.ShorVerification.Framework.PrimitiveSynthesis'
 TREE_REQUIRED_IMPORT = 'ForShor.ShorVerification.Framework.Policy'
 TREE_REFUSAL = 'Policy.lean is not a tree submission in the shipped form'
 _TREE_BANNED = re.compile(r"(?<![A-Za-z0-9_'])(_root_|private|mutual|include|local|scoped)(?![A-Za-z0-9_'])")
@@ -815,11 +817,12 @@ def validate_tree(text):
     comparator = check_comparator_selector(text) or any(n in default_selectors(text)[1] for n in COMPARATOR_SELECTORS)
     check_aqft_selector(text)
     aqft = aqft_mentioned(text)
+    primitive = full_board_b2_declared(text) or 'submittedPrimitive' in default_selectors(text)[1]
     allowed = (set(TREE_IMPORTS) | ({FULL_RUN_IMPORT} if design else set()) | ({COMPARATOR_IMPORT} if comparator else set())
-               | ({AQFT_IMPORT} if aqft else set()))
+               | ({AQFT_IMPORT} if aqft else set()) | ({PRIMITIVE_IMPORT} if primitive else set()))
     if (unapproved := [m for m in imports if m not in allowed]):
         raise ValueError(f'{IMPORT_REFUSAL}: a tree submission imports only {", ".join(TREE_IMPORTS)} (and the full-run, '
-                         f'comparator or approximate-QFT driver framework beside the selector that needs it); this file '
+                         f'comparator, primitive or approximate-QFT driver framework beside the selector that needs it); this file '
                          f'imports {", ".join(unapproved)}')
     if len(set(imports)) != len(imports) or TREE_REQUIRED_IMPORT not in imports:
         raise ValueError(f'{IMPORT_REFUSAL}: a tree submission imports {TREE_REQUIRED_IMPORT}, and each module once')

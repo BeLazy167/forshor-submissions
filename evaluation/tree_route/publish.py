@@ -1,9 +1,8 @@
-"""Publish a tree submission: the request `intake_v2.publish_verification` sends for a tree's verification record.
-
-A tree is published and ranked as a band policy is: one row per board and delta, priced from the same views and mapped by
-the same `mapping.panel_of` / `mapping.row_of`, so its rows sort with every other row on T, Q and Q x T. What differs is
-where the numbers come from (`export_v2.tree_view`, the tree's own recursion on the engine's primitives) and the panel's
-`tree`, which the site draws instead of the band ladder.
+"""Publish a tree submission: `intake_v2.publish_verification` publishes a tree's verification record as it publishes a band
+policy's, with the tree's PhaseProduct provider (`export_v2.pp_provider.TreeProvider`) where a policy's own is: the same
+gates, bindings, request builders and archive axes, one row per board and delta, ranked on T, Q and Q x T with every other
+row. What differs is where the numbers come from (`export_v2.tree_view`, the tree's own recursion on the engine's
+primitives) and the panel's `tree`, which the site draws instead of the band ladder.
 
 Nothing in the record is trusted. Before anything is priced this module re-checks it (`check_record`): the printed raw is
 the digest's; the Python mirror and the board rules hold; the bands carry accepted policy-check evidence for this
@@ -17,8 +16,7 @@ the full board it is the evaluated order-finding peak, labelled as evaluated (`t
 from __future__ import annotations
 
 import hashlib
-import json
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict
 
 from . import VERIFICATION_SCHEMA, board as boards, lean_modules, mirror
 from .verify import digest_of
@@ -106,88 +104,3 @@ def check_record(v: Dict[str, Any], *, model: Dict[str, Any], store) -> Dict[str
          and all(name in axioms for name in lean_modules.FULL_QUBIT_OBLIGATIONS), "full-qubits",
          f"{FULL_PROOF_REFUSAL}: the record's module does not state xW + 8795 + {full_extra}")
     return {"raw": raw, "policy": policy, "mirror": evidence, "proof": proof, "widths": widths, "fullQubits": full}
-
-
-def selections_of(printed: Dict[str, Any]) -> Dict[str, Any]:
-    """The full board's selections from the printed tree document, by the converters a policy document's go through:
-    the readout, the full-run design (`intake_v2.compiled_full_run`), the approximate-QFT driver (`intake_v2.compiled_aqft`:
-    priced on the reference multiplication at every delta, `aqft`; on the hybrid its cuts, `aqftHybrid`, the archive's key)
-    and the hybrid comparator's census (`hybrid_census.bind_tree_hybrid`). Returns `price_views`-style keywords for
-    `pricing.full_hooks`."""
-    from intake_v2 import COMPARATOR_KEY, compiled_aqft, compiled_full_run, fallback_rotations
-
-    measured = printed.get("submitted_readout") == "semiclassical"
-    hybrid = COMPARATOR_KEY in printed
-    selection, design = (None, None)
-    if not hybrid and "submitted_full_run" in printed:
-        selection, design = compiled_full_run(printed, measured=measured)
-    rotations = fallback_rotations(printed, hybrid=hybrid)[1] if "submitted_full_run" in printed else {}
-    aqft = compiled_aqft(printed)
-    return {"measured": measured, "design": design, "selection": selection, "hybrid": hybrid,
-            "fallback": rotations or None, "aqft": None if hybrid else aqft, "aqftHybrid": aqft if hybrid else None}
-
-
-def build_tree_request(v: Dict[str, Any], checked: Dict[str, Any], *, model, head_sha: str, pull_number: int,
-                       github_login: str, run_id: str, submitted_at: str, evaluated_at: str, archive_commit: str,
-                       accepted_ids: List[str], number: int, evaluation_key: str, base_generation: str,
-                       readout: Optional[Dict[str, Any]] = None, hybrid=None,
-                       log: Callable[[str], None] = lambda s: None) -> Dict[str, Any]:
-    """The `forshor.publish/v2` request of a checked tree record, in `request._build_request`'s shape: every board and
-    delta priced from `tree_view`, mapped by `mapping`, with the panel's `tree`."""
-    from export_v2 import mapping, pp_provider, tree_view
-    from export_v2.canon import epoch_of, policy_digest
-    from export_v2.request import SUBMISSIONS_REPO, archive_aqft_of, archive_comparator_of
-
-    raw, policy = checked["raw"], checked["policy"]
-    sel = selections_of(v["printed"])
-    if sel["measured"] != (readout is not None):
-        raise TreeRefused("readout", "a semiclassical tree is published with its readout evidence, a coherent one without")
-    verification = {"stoMirror": checked["mirror"], "forshorPolicy": None, **({"readout": readout} if readout else {})}
-    epoch = epoch_of(model)
-    pr_url = f"https://github.com/{SUBMISSIONS_REPO}/pull/{pull_number}"
-    pp = pp_provider.TreeProvider(raw)
-    priced = []
-    for delta in mapping.DELTA_KEYS:
-        value = mapping.DELTA_VALUES[delta]
-        hooks = {"measured": sel["measured"]}
-        if sel["design"] and delta == mapping.DESIGN_DELTA:
-            hooks["design"] = sel["design"]
-        if sel["fallback"] and delta == mapping.DESIGN_DELTA:
-            hooks["fallback"] = sel["fallback"]
-        if hybrid is not None:
-            hooks["hybrid"] = hybrid
-        if sel["aqft"] is not None:
-            hooks["aqft"] = sel["aqft"]
-        views = {"pp": tree_view.pp_view(raw, N, value, f"Submission {head_sha[:12]}"),
-                 "full": tree_view.full_view(pp, N, value, delta, f"Submission {head_sha[:12]}, full order finding, "
-                                                                  f"n = {N}", **hooks)}
-        for board in BOARDS:
-            log(f"priced tree {board} {delta}")
-            detail = mapping.panel_path(epoch, head_sha, board, delta)
-            panel = tree_view.tree_panel(views[board], raw, board=board, epoch=epoch, row_id=head_sha, delta=delta,
-                                         verification=verification)
-            panel["tree"]["widthsProof"] = {"theorem": checked["widths"]["theorem"],
-                                            "moduleSha256": checked["widths"]["sha256"]}
-            if board == "full":
-                panel["tree"]["fullQubitsProof"] = {"theorem": checked["fullQubits"]["theorem"],
-                                                    "moduleSha256": checked["fullQubits"]["sha256"],
-                                                    "extra": checked["fullQubits"]["extra"]}
-            row = mapping.row_of(panel, origin="submission", name=f"{github_login}_sub{number}", created_at=submitted_at,
-                                 pull_request_url=pr_url, submission_id=head_sha, detail=detail)
-            priced.append({"board": board, "delta": delta, "row": row, "panel": json.loads(json.dumps(panel))})
-    comparator = archive_comparator_of(priced)
-    aqft = archive_aqft_of(priced, sel["aqftHybrid"])
-    return {
-        "schema": "forshor.publish/v2", "evaluationKey": evaluation_key, "baseGeneration": base_generation,
-        "evaluation": {"repository": SUBMISSIONS_REPO, "headSha": head_sha, "archiveCommit": archive_commit, "runId": run_id,
-                       "githubLogin": github_login, "pullRequestUrl": pr_url, "evaluatedAt": evaluated_at,
-                       "submittedAt": submitted_at},
-        "archive": {"policyId": head_sha, "runId": run_id, "pullRequestNumber": str(pull_number), "acceptedIds": accepted_ids,
-                    **({"comparator": comparator} if comparator is not None else {}),
-                    **({"aqft": aqft} if aqft is not None else {})},
-        "model": model,
-        "submission": {"id": head_sha, "pullRequestUrl": pr_url, "submittedAt": submitted_at,
-                       "contributors": [{"githubLogin": github_login, "role": "submitter", "evidenceUrl": pr_url}],
-                       "policyDigest": policy_digest(policy), "boards": list(BOARDS), "verification": verification},
-        "priced": priced,
-    }

@@ -366,7 +366,7 @@ FULL_BOARD_PRIMITIVE_MISMATCH = "the compiled full-board primitive does not matc
 def full_board_primitive_declared(source: str) -> Optional[str]:
     """The primitive (`"catalyticB2"`) the submitted source declares in its shipped form
     (`FULL_BOARD_PRIMITIVE_FORMS`) as its only mention of `submittedPrimitive`, directly inside
-    `namespace PolicySubmission`, or None: omission, the explicit default (consumed first), or any other mention, which
+    `namespace PolicySubmission` (a tree's `TreePolicySubmission`), or None: omission, the explicit default (consumed first), or any other mention, which
     is left to `refuse_unqualified_primitive`'s three cause classes. `.adaptiveB3` in the same form is refused by name
     (`FULL_BOARD_B3_REFUSAL`). Raises `Refused`."""
     residual = _without_default_selectors(source)
@@ -382,7 +382,7 @@ def full_board_primitive_declared(source: str) -> Optional[str]:
             namespace.append(m.group(1))
         elif re.fullmatch(r"end(?:[ \t]+\S+)?[ \t]*", earlier) and namespace:
             namespace.pop()
-    inside = namespace == ["PolicySubmission"]
+    inside = namespace in (["PolicySubmission"], ["TreePolicySubmission"])
     continued = found[0] + 1 < len(lines) and lines[found[0] + 1][:1].isspace() and lines[found[0] + 1].strip()
     if not inside or continued:
         return None
@@ -790,7 +790,7 @@ def compiled_comparator(printed: Any) -> Optional[Dict[str, Any]]:
     return out
 
 
-def bind_comparator(policy, printed: Dict[str, Any], lean_source: str) -> Optional[Dict[str, Any]]:
+def bind_comparator(policy, printed: Dict[str, Any], lean_source: str, provider=None) -> Optional[Dict[str, Any]]:
     """Hand a compiled hybrid selection to the hybrid overlay (`export_v2.comparator_overlay`), or None for the
     default comparator. The call is `bind_compiled_hybrid(policy, printed, verifier_pin=VERIFIER_PIN, lean_source=<bytes>,
     selection=compiled_comparator(printed))`, and its `ValueError` is a refusal at stage `forshor`, as the readout's is.
@@ -805,6 +805,10 @@ def bind_comparator(policy, printed: Dict[str, Any], lean_source: str) -> Option
     except ImportError:
         raise Refused("format", f"{COMPARATOR_BINDING_REFUSAL}: this checkout has no comparator overlay") from None
     try:
+        if provider is not None:
+            from export_v2 import request
+            return request.bind_provider_hybrid(provider, printed, lean_source=lean_source.encode("utf-8"),
+                                                selection=selection)
         return comparator_overlay.bind_compiled_hybrid(policy, printed, verifier_pin=comparator_overlay.VERIFIER_PIN,
                                                        lean_source=lean_source.encode("utf-8"), selection=selection)
     except ValueError as error:
@@ -817,7 +821,7 @@ HYBRID_POOL_REFUSAL = ("this HRS-PP-hybrid selection is not accepted: its full-b
                        "and its error allowances must fit that delta's rotation pool (0.5 x 1e-2 = 0.005)")
 
 
-def check_hybrid_pool(policy, bound, printed: Dict[str, Any]) -> None:
+def check_hybrid_pool(policy, bound, printed: Dict[str, Any], provider=None) -> None:
     """Price the bound hybrid's full-board row at `mapping.HYBRID_DELTA`, with the synthesis methods and the full-board
     primitive the publisher will price beside it (`pricing.price_views`, the overlays' own ledgers), so a selection
     whose allowances do not fit that pool is refused at verification, by name, and never fails at publication instead.
@@ -827,7 +831,8 @@ def check_hybrid_pool(policy, bound, printed: Dict[str, Any]) -> None:
     try:
         rotations = fallback_rotations(without_primitive(printed), hybrid=True)[1]
         selector = full_primitive_of(printed)
-        pricing.price_views(policy, "verification", mapping.HYBRID_DELTA, ["full"], measured=bound.readout == "measured",
+        pricing.price_views(policy if provider is None else provider, "verification", mapping.HYBRID_DELTA, ["full"],
+                            measured=bound.readout == "measured",
                             hybrid=bound, **({"fallback": rotations} if rotations else {}),
                             **({"full_primitive": selector} if selector is not None else {}))
     except ValueError as error:
@@ -1056,7 +1061,8 @@ def bind_qualified_primitive(policy, printed: Dict[str, Any], lean_source: str) 
         raise Refused("forshor", str(error)) from error
 
 
-def bind_measured_readout(verification: Dict[str, Any], policy, printed: Dict[str, Any], *, stored: bool = False) -> Dict[str, Any]:
+def bind_measured_readout(verification: Dict[str, Any], policy, printed: Dict[str, Any], *, stored: bool = False,
+                          provider=None) -> Dict[str, Any]:
     """The readout evidence for a qualified measured export, re-derived HERE from the compiled document and the
     submitted source. The receipt's own `localReadoutQualification.evidence` is never the proof: it is compared with
     what `bind_compiled_readout` independently produces, so evidence bound to another source, or naming another
@@ -1073,7 +1079,8 @@ def bind_measured_readout(verification: Dict[str, Any], policy, printed: Dict[st
             or printed.get("submitted_readout") != "semiclassical":
         raise Refused("forshor", "missing or mismatched compiled readout selection")
     try:
-        readout = bind_compiled_readout(policy, printed, verifier_pin=VERIFIER_PIN, lean_source=source.encode("utf-8"))
+        readout = (bind_compiled_readout(policy, printed, verifier_pin=VERIFIER_PIN, lean_source=source.encode("utf-8"))
+                   if provider is None else provider.readout_evidence(printed, VERIFIER_PIN, source.encode("utf-8")))
     except ValueError as error:
         raise Refused("forshor", str(error)) from error
     try:
@@ -1216,6 +1223,47 @@ def forshor_check(eng, P, forshor_tree: Path, workdir: Path, pin: str, timeout: 
     return forshor_record(eng, P, forshor_build(forshor_tree, ptt.template_text(P, "ForShor"), workdir, timeout), pin)
 
 
+def gate_readout_export(lean_text: str, doc: Dict[str, Any], hybrid: bool) -> None:
+    """The export gates of the readout route (`--readout submitted`), on a compiled document and the source that
+    declares it: the readout route's own gate, the full-run selection bound to the source and converted, the driver and,
+    on the hybrid, the comparator selection, all by name before anything is bound or priced. The verifier route runs them
+    on ForShor's printed document (`policy_from_lean`) and a tree's verification on the tree's export view
+    (`PhaseProduct.export_view`): one set of gates for both. Raises `Refused`."""
+    if hybrid:
+        # The hybrid: its selection (CT, route, and the design, whose families the comparator overlay prices) is
+        # checked by name now, before the mirror runs; the census is bound after it (`bind_comparator`).
+        readout_route_gate(without_aqft(without_primitive(doc)))
+        check_full_run_binding(lean_text, doc)
+        compiled_aqft(doc)
+        compiled_comparator(fallback_rotations(aqft_folded(doc), hybrid=True)[0])
+    else:
+        # A full-run design is admitted on the measured route, bound to this source, and converted now so that a
+        # selection that is not priced is refused by name before the mirror runs. For the exponent family beside the coherent readout: so is the exponent design on a
+        # coherent export, converted by the coherent converter (`full_run_design.design_of`). For catalyticB2 on the full board: the full-board
+        # primitive's key is set aside (bound by `bind_full_board_primitive`).
+        coherent_design = readout_route_gate(without_aqft(without_primitive(doc)))
+        check_full_run_binding(lean_text, doc)
+        compiled_full_run(without_primitive(doc), measured=not coherent_design)
+        compiled_aqft(doc)
+
+
+def gate_readout_selections(lean_text: str, doc: Dict[str, Any]) -> None:
+    """Everything the readout route holds a compiled document to against the source that declares it: each selection
+    the document names is the one the file declares (the comparator, the driver, the full-board primitive, the full-run
+    design) and passes its export gate (`gate_readout_export`). `policy_from_lean` runs it on ForShor's printed
+    policy; a tree's verification runs it on the tree's export view (`PhaseProduct.export_view`). Raises `Refused`."""
+    hybrid = comparator_declared(lean_text)
+    check_comparator_binding(doc, hybrid)
+    check_aqft_binding(doc, aqft_declared(lean_text))
+    full_primitive = full_board_primitive_declared(lean_text)
+    if full_primitive:
+        check_full_board_primitive_binding(doc, full_primitive)
+        check_full_board_primitive_beside(doc)
+    elif PRIMITIVE_KEY in doc:
+        raise Refused("format", PRIMITIVE_EXPORT_REFUSAL)
+    gate_readout_export(lean_text, doc, hybrid)
+
+
 def policy_from_lean(eng, lean_text: str, forshor_tree: Optional[Path], workdir: Path, timeout: int = 7200, *,
                      qualify_readout: bool = False, qualify_primitive: bool = False):
     """A submitted `Policy.lean` (ForShor's PolicyTemplate format for PhaseProduct, its PTPPolicyTemplate format for PhaseTripleProduct, told apart by the namespace it
@@ -1265,37 +1313,21 @@ def policy_from_lean(eng, lean_text: str, forshor_tree: Optional[Path], workdir:
     doc = forshor_build(forshor_tree, lean_text, workdir, timeout, kind=kind,
                         **({"qualify_readout": True} if qualify_readout else {}),
                         **({"qualify_primitive": True} if qualify_primitive else {}))
-    check_comparator_binding(doc, hybrid)
-    check_aqft_binding(doc, aqft)
-    if full_primitive:
-        check_full_board_primitive_binding(doc, full_primitive)
-        check_full_board_primitive_beside(doc)
-    elif PRIMITIVE_KEY in doc and not qualify_primitive:
-        raise Refused("format", PRIMITIVE_EXPORT_REFUSAL)
-    # The route picks the checker, as it already does for readout. A primitive export carries the selector the
-    # coherent checker has no opinion on, but it must still name no full-run selection and -- when it names NO
-    # primitive at all, which is what the explicit default compiles to -- it is the plain coherent export and gets the
-    # coherent checker, so the default path is identical to omission here too.
-    if qualify_primitive and PRIMITIVE_KEY in doc:
-        require_legacy_export(check_no_full_run_export, doc)
-    elif qualify_readout and hybrid:
-        # The hybrid: its selection (CT, route, and the design, whose families the comparator overlay prices) is
-        # checked by name now, before the mirror runs; the census is bound after it (`bind_comparator`).
-        readout_route_gate(without_aqft(without_primitive(doc)))
-        check_full_run_binding(lean_text, doc)
-        compiled_aqft(doc)
-        compiled_comparator(fallback_rotations(aqft_folded(doc), hybrid=True)[0])
-    elif qualify_readout:
-        # A full-run design is admitted on the measured route, bound to this source, and converted now so that a
-        # selection that is not priced is refused by name before the mirror runs. For the exponent family beside the coherent readout: so is the exponent design on a
-        # coherent export, converted by the coherent converter (`full_run_design.design_of`). For catalyticB2 on the full board: the full-board
-        # primitive's key is set aside (bound by `bind_full_board_primitive`).
-        coherent_design = readout_route_gate(without_aqft(without_primitive(doc)))
-        check_full_run_binding(lean_text, doc)
-        compiled_full_run(without_primitive(doc), measured=not coherent_design)
-        compiled_aqft(doc)
+    if qualify_readout:
+        gate_readout_selections(lean_text, doc)
     else:
-        require_legacy_export(check_coherent_export, doc)
+        check_comparator_binding(doc, hybrid)
+        check_aqft_binding(doc, aqft)
+        if PRIMITIVE_KEY in doc and not qualify_primitive:
+            raise Refused("format", PRIMITIVE_EXPORT_REFUSAL)
+        # The route picks the checker, as it already does for readout. A primitive export carries the selector the
+        # coherent checker has no opinion on, but it must still name no full-run selection and -- when it names NO
+        # primitive at all, which is what the explicit default compiles to -- it is the plain coherent export and gets the
+        # coherent checker, so the default path is identical to omission here too.
+        if qualify_primitive and PRIMITIVE_KEY in doc:
+            require_legacy_export(check_no_full_run_export, doc)
+        else:
+            require_legacy_export(check_coherent_export, doc)
     bands = doc["bands"]
     check_band_limit(bands)
     if not bands:
@@ -1374,12 +1406,97 @@ def _run_mirror_or_incomplete(run, policy_json, board, tree, out_dir, **kw):
         raise Incomplete("timeout", f"the Lean mirror reached its {kw['timeout']:g}s wall-clock limit") from None
 
 
+def refuse_awaiting_proofs(provider, printed: Any) -> None:
+    """A selector whose Lean proofs the provider's lowerer does not carry yet is refused by name, at verification
+    (`pp_provider.TREE_SELECTORS_AWAITING_PROOFS` is the one place that lists them). Raises `Refused`."""
+    if provider is None or not isinstance(printed, dict):
+        return
+    named = {"hrs-pp-hybrid": COMPARATOR_KEY in printed, "aqft-driver": AQFT_KEY in printed}
+    for selector in provider.awaiting_proofs:
+        if named.get(selector):
+            raise Refused("forshor", f"R:tree-lowerer-proofs: a tree's {selector} is not accepted yet: {AWAITING_PROOFS_WHY}")
+
+
+AWAITING_PROOFS_WHY = ("its error and peak theorems are proved over a band policy, and their versions over a tree's "
+                       "phase-product lowerer have not landed, so a panel would cite a proof of another circuit")
+
+
+def bind_readout_route(P, printed: Dict[str, Any], lean_source: str, model: Dict[str, Any], *, provider=None) -> tuple:
+    """The readout route's bindings of a compiled document, at verification and on every route a result enters by:
+    `(selected, readout, full_primitive, comparator)` -- the readout it selects (`semiclassical` with its evidence, or
+    `coherent`), the full-board primitive's evidence, and the hybrid's bound census (checked against its pool). A band
+    policy's `P` binds against ForShor's printed export; `provider` (a tree's `pp_provider.TreeProvider`) binds against
+    the tree's export view (`provider.export_view`) with the provider's own readout evidence and census, and every other
+    check, refusal and name is the same. Raises `Refused`, `Incomplete`."""
+    from export_v2.readout_overlay import MEASURED_SCHEMA, VERIFIER_PIN, bind_compiled_readout
+    refuse_awaiting_proofs(provider, printed)
+    gated = printed if provider is None else provider.export_view(printed)
+    readout = None
+    selected = gated.get("submitted_readout")
+    if selected == "semiclassical" and gated.get("schema") == MEASURED_SCHEMA:
+        require_readout_epoch(model)                        # an operator-side epoch stop is not this policy's fault
+        try:
+            # Without the full-board primitive's key, as the publisher and the request bind it (bound below).
+            readout = (bind_compiled_readout(P, without_primitive(gated), verifier_pin=VERIFIER_PIN,
+                                             lean_source=lean_source.encode("utf-8")) if provider is None else
+                       provider.readout_evidence(without_primitive(gated), VERIFIER_PIN, lean_source.encode("utf-8")))
+        except ValueError as error:
+            raise Refused("forshor", str(error)) from error
+    elif selected != "coherent" or gated.get("schema") != "forshor.policy-submission/v1":
+        raise Refused("forshor", "missing or mismatched compiled readout selection")
+    else:
+        # A coherent exponent design was gated and bound by `policy_from_lean`; the coherent gate rules on the rest
+        # (without the full-board primitive's key, bound below).
+        rest = without_comparator(without_primitive(gated))
+        require_coherent_export(without_full_run(rest) if coherent_full_run(rest) else rest)
+    full_primitive = None
+    if PRIMITIVE_KEY in gated:
+        # catalyticB2 on the full board, bound here; the readout and comparator bindings rule without its key.
+        full_primitive = bind_full_board_primitive(gated, lean_source)
+    comparator = None
+    if COMPARATOR_KEY in gated:
+        # The hybrid's census, design and route, bound to this source and this verifier by its overlay.
+        extra = {} if provider is None else {"provider": provider}
+        comparator = bind_comparator(P, fallback_rotations(without_primitive(gated), hybrid=True)[0], lean_source, **extra)
+        check_hybrid_pool(P, comparator, gated, **extra)
+    return selected, readout, full_primitive, comparator
+
+
+def qualification_record(P, printed: Dict[str, Any], selected: str, readout, full_primitive, comparator) -> Dict[str, Any]:
+    """The `local*Qualification` keys of a readout-route verification: what the selections were, as the verifier
+    bound them (`bind_readout_route`), for `publish_verification` to re-derive and compare. The same keys on every
+    route. `P` is the policy the catalyst preparation words are made for (`b2_preparation_result`)."""
+    out: Dict[str, Any] = {"localReadoutQualification": {"mode": selected, "evidence": readout}}
+    if comparator is not None:
+        out["localComparatorQualification"] = {"comparator": COMPARATOR_LABEL, "evidence": comparator.evidence}
+    if full_primitive is not None:
+        out["localFullBoardPrimitiveQualification"] = full_primitive
+        if full_primitive["primitive"] == "catalyticB2":
+            # The PhaseProduct row is repriced with B2, from catalyst preparation words made HERE by the local
+            # synthesiser and bound again by the publisher (`b2_preparation.bind`).
+            out["localFullBoardPrimitivePreparation"] = b2_preparation_result(P)
+    if (rotations := fallback_rotations(printed, hybrid=comparator is not None)[1]):
+        # The selection's rotation-fallback families, admitted and named. The price is an expected T count
+        # (`export_v2.fallback_overlay`), published as one.
+        from export_v2 import fallback_overlay
+        out["localFallbackQualification"] = {"sites": rotations, "pricingRule": fallback_overlay.RULE,
+                                             "ruleSha256": fallback_overlay.rule_fingerprint(), "publishable": True,
+                                             "tKind": "expected"}
+    if (aqft := compiled_aqft(printed)) is not None:
+        # The driver as compiled, checked by name; priced by `export_v2.aqft_overlay` (reference) or folded into the
+        # hybrid's cuts (hybrid). Published with `archive.aqft` once `publish_verification` re-derives this record
+        # from the compiled export; a missing or different record is refused (`AQFT_PUBLICATION_REFUSAL`).
+        out["localAqftQualification"] = {"driver": aqft, "multiplication": "hybrid" if comparator is not None else "reference"}
+    return out
+
+
 def _verify_submission(policy_doc, lean_policy, summary, login, url, token, tree, workdir, forshor_tree,
                        stage_timeout, mirror_timeout, run_mirror_fn, python, qualify_readout, qualify_primitive,
                        publishing, log):
     from export_v2 import engine, epoch
     from export_v2.canon import policy_digest
     from export_v2.evidence import run_mirror, stomirror_from_envelope
+    from export_v2.readout_overlay import VERIFIER_PIN as READOUT_PIN
     from publish_v2 import HOUSE_HANDLE
     if qualify_readout and (lean_policy is None or (url and not publishing)):
         # `publishing`: `run_intake` verifies and publishes in ONE trusted run, so there the publisher URL is the
@@ -1423,35 +1540,11 @@ def _verify_submission(policy_doc, lean_policy, summary, login, url, token, tree
             # No selector in the compiled export IS the default: `.rossSelinger` stamps nothing, so this is the plain
             # coherent policy and is checked and priced exactly as an ordinary submission is.
             require_coherent_export(printed)
-    readout = None
+    readout = selected = full_primitive = comparator = None
+    comparator_bound = None
     if qualify_readout:
-        from export_v2.readout_overlay import MEASURED_SCHEMA, VERIFIER_PIN, bind_compiled_readout
-        selected = printed.get("submitted_readout")
-        if selected == "semiclassical" and printed.get("schema") == MEASURED_SCHEMA:
-            require_readout_epoch(model)                        # an operator-side epoch stop is not this policy's fault
-            try:
-                # Without the full-board primitive's key, as the publisher and the request bind it (bound below).
-                readout = bind_compiled_readout(P, without_primitive(printed), verifier_pin=VERIFIER_PIN,
-                                                lean_source=lean_policy.encode("utf-8"))
-            except ValueError as error:
-                raise Refused("forshor", str(error)) from error
-        elif selected != "coherent" or printed.get("schema") != "forshor.policy-submission/v1":
-            raise Refused("forshor", "missing or mismatched compiled readout selection")
-        else:
-            # A coherent exponent design was gated and bound by `policy_from_lean`; the coherent gate rules on the rest
-            # (without the full-board primitive's key, bound below).
-            rest = without_comparator(without_primitive(printed))
-            require_coherent_export(without_full_run(rest) if coherent_full_run(rest) else rest)
-    full_primitive = None
-    if qualify_readout and isinstance(printed, dict) and PRIMITIVE_KEY in printed:
-        # catalyticB2 on the full board, bound here; the readout and comparator bindings rule without its key.
-        full_primitive = bind_full_board_primitive(printed, lean_policy)
-    comparator = None
-    if qualify_readout and isinstance(printed, dict) and COMPARATOR_KEY in printed:
-        # The hybrid's census, design and route, bound to this source and this verifier by its overlay.
-        comparator_bound = bind_comparator(P, fallback_rotations(without_primitive(printed), hybrid=True)[0], lean_policy)
-        check_hybrid_pool(P, comparator_bound, printed)
-        comparator = comparator_bound.evidence
+        selected, readout, full_primitive, comparator_bound = bind_readout_route(P, printed, lean_policy, model)
+        comparator = comparator_bound.evidence if comparator_bound is not None else None
     from export_v2 import point_rule
     general = board == "pp" and point_rule.policy_rule(policy_json) == GENERAL_POINTS
     if general:
@@ -1471,7 +1564,6 @@ def _verify_submission(policy_doc, lean_policy, summary, login, url, token, tree
         log(f"policy {digest[:12]} ({policy_json['mode']}, {len(policy_json['bands'])} bands): the Lean mirror at exact widths ...")
         envelope = _run_mirror_or_incomplete(run_mirror_fn or run_mirror, policy_json, board, tree, workdir / "evidence",
                                              timeout=mirror_timeout, python=python, stage_timeout=stage_timeout, fast=True)   # `fast`: skip the interpreted report stage, see run_mirror
-    aqft = compiled_aqft(printed) if qualify_readout else None
     mirror, why = stomirror_from_envelope(envelope, policy_json, model, board)
     if mirror is None:
         rec = envelope.get("record", {})
@@ -1503,7 +1595,7 @@ def _verify_submission(policy_doc, lean_policy, summary, login, url, token, tree
         bare = without_primitive(printed) if full_primitive is not None else printed
         recorded = without_comparator(bare) if comparator is not None else bare
         forshor = forshor_record(eng, P, without_full_run(recorded) if coherent_full_run(recorded) else recorded,
-                                 VERIFIER_PIN if qualify_readout else model["forshor"]["pin"])
+                                 READOUT_PIN if qualify_readout else model["forshor"]["pin"])
         log("  ForShor policy-verified")
     elif forshor_tree and P.mode == eng.tables.PAIR and max(b.table.k for b in P.bands) <= MAX_FORSHOR_K:
         log("ForShor's build and printed document ...")
@@ -1523,27 +1615,7 @@ def _verify_submission(policy_doc, lean_policy, summary, login, url, token, tree
     if general:
         out["pointRule"] = GENERAL_POINTS
     if qualify_readout:
-        out["localReadoutQualification"] = {"mode": selected, "evidence": readout}
-    if comparator is not None:
-        out["localComparatorQualification"] = {"comparator": COMPARATOR_LABEL, "evidence": comparator}
-    if full_primitive is not None:
-        out["localFullBoardPrimitiveQualification"] = full_primitive
-        if full_primitive["primitive"] == "catalyticB2":
-            # The PhaseProduct row is repriced with B2, from catalyst preparation words made HERE by the local
-            # synthesiser and bound again by the publisher (`b2_preparation.bind`).
-            out["localFullBoardPrimitivePreparation"] = b2_preparation_result(P)
-    if qualify_readout and (rotations := fallback_rotations(printed, hybrid=comparator is not None)[1]):
-        # The selection's rotation-fallback families, admitted and named. The price is an expected T count
-        # (`export_v2.fallback_overlay`), published as one.
-        from export_v2 import fallback_overlay
-        out["localFallbackQualification"] = {"sites": rotations, "pricingRule": fallback_overlay.RULE,
-                                             "ruleSha256": fallback_overlay.rule_fingerprint(), "publishable": True,
-                                             "tKind": "expected"}
-    if aqft is not None:
-        # The driver as compiled, checked by name; priced by `export_v2.aqft_overlay` (reference) or folded into the
-        # hybrid's cuts (hybrid). Published with `archive.aqft` once `publish_verification` re-derives this record
-        # from the compiled export; a missing or different record is refused (`AQFT_PUBLICATION_REFUSAL`).
-        out["localAqftQualification"] = {"driver": aqft, "multiplication": "hybrid" if comparator is not None else "reference"}
+        out.update(qualification_record(P, printed, selected, readout, full_primitive, comparator_bound))
     if qualify_primitive:
         # `primitive` is the DEFAULT name when the export named no selector, so the receipt states the default
         # explicitly rather than leaving a reader to infer it from an absent key.
@@ -1609,12 +1681,14 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
     from export_v2.canon import policy_digest
     from export_v2.evidence import EvidenceStore
     from export_v2.readout_overlay import MEASURED_SCHEMA
+    # A tree submission is published and ranked as a band policy is: this function, with the tree's PhaseProduct
+    # provider where a policy's own is. Its record is re-checked first (`tree_route.publish.check_record`); everything
+    # after that -- the gates, the bindings, the request, the archive -- is the policy's, on the tree's export view.
+    provider = checked = None
     if isinstance(v, dict) and v.get("route") == "tree":
-        # A tree submission is published and ranked as a band policy is, from its own record (`tree_route.publish`).
-        return publish_tree_verification(v, login=login, pull=pull, url=url, token=token, head_sha=head_sha,
-                                         run_id=run_id, archive_commit=archive_commit, archive_view=archive_view,
-                                         archive_write=archive_write, log=log)
-    printed = v.get("printed")
+        provider, checked = _tree_context(v, login)
+        refuse_awaiting_proofs(provider, v["printed"])
+    printed = v.get("printed") if provider is None else provider.export_view(v["printed"])
     # Owner decision 2026-11-24: the blanket refusal here was a conservative default while readout qualification was
     # pending. It exists now, so a qualified measured document THIS RUN's trusted verifier produced is priced on the
     # measured path below (`qualified_in_run`, set only by `run_intake`, which just ran the verifier itself).
@@ -1700,7 +1774,7 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
             try:
                 from export_v2 import engine as _engine
                 pp_preparation = b2_preparation.bind(v.get("localFullBoardPrimitivePreparation"),
-                                                     _engine.load().tables.Policy.from_json(normalise(v["policy"])))
+                                                     provider or _engine.load().tables.Policy.from_json(normalise(v["policy"])))
             except ValueError as error:
                 raise Refused("forshor", str(error)) from error
         printed = without_primitive(printed)
@@ -1785,7 +1859,7 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
         check_aqft_binding(printed, aqft_declared(v["leanSource"]))
     eng = engine.load()
     model = epoch.model_of()
-    if v.get("schema") != VERIFICATION_SCHEMA:
+    if provider is None and v.get("schema") != VERIFICATION_SCHEMA:
         raise Refused("format", "not a policy verification")
     if v.get("login") != login:
         raise Refused("format", "the verification was made for another handle")
@@ -1795,7 +1869,7 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
         if len(carried) != 3 or not isinstance(text, str) or check_summary(text, v.get("leanSource")) is not None \
                 or v["summarySha256"] != summary_tex.sha256(text.encode("utf-8")) or v["summaryBytes"] != len(text.encode("utf-8")):
             raise Refused("summary", "the verification's summary is inconsistent")
-    if v.get("model") != model:
+    if v.get("model") != model and not (provider is not None and v.get("model") is None):
         raise ModelMismatch("the verification was made under another model than this checkout's")
     state_of = lambda: request_json(url.rstrip("/") + "/v2/state", token)
     state = state_of()
@@ -1804,7 +1878,8 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
         raise ModelMismatch(f"live epoch {state['epoch']} was built for a different model than this checkout's; not publishing")
 
     policy_json = normalise(v["policy"])
-    digest = policy_digest(policy_json)
+    # A tree's identity is its printed tree's (`tree_route.verify.digest_of`), checked by `check_record`.
+    digest = policy_digest(policy_json) if provider is None else v["digest"]
     if digest != v.get("digest"):
         raise Refused("format", "the verification's policy does not match its digest")
     board = "ptp" if policy_json["mode"] == eng.tables.TRIPLE else "pp"
@@ -1813,21 +1888,23 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
     mirror, why = store.stomirror(policy_json, model, board)
     if mirror is None:
         raise Refused("mirror", f"the mirror evidence does not hold for this policy: {why}")
-    if mirror.get("pointRule") == GENERAL_POINTS:
-        require_general_kernel(eng, eng.tables.Policy.from_json(policy_json), printed, mirror["kernel"])
-    ev = workdir / "evidence"
-    ev.mkdir(parents=True, exist_ok=True)
-    with exclusive_attempt(ev / ".mirror.lock"):
-        (ev / f"{digest[:16]}.policy.json").write_text(json.dumps(policy_json, indent=1, ensure_ascii=False))
-        (ev / f"{digest[:16]}.evidence.json").write_text(json.dumps(v["envelope"], indent=1, ensure_ascii=False))
+    if provider is None:
+        if mirror.get("pointRule") == GENERAL_POINTS:
+            require_general_kernel(eng, eng.tables.Policy.from_json(policy_json), printed, mirror["kernel"])
+        ev = workdir / "evidence"
+        ev.mkdir(parents=True, exist_ok=True)
+        with exclusive_attempt(ev / ".mirror.lock"):
+            (ev / f"{digest[:16]}.policy.json").write_text(json.dumps(policy_json, indent=1, ensure_ascii=False))
+            (ev / f"{digest[:16]}.evidence.json").write_text(json.dumps(v["envelope"], indent=1, ensure_ascii=False))
     P = eng.tables.Policy.from_json(policy_json)
-    printed = v.get("printed")
+    printed = v.get("printed") if provider is None else provider.export_view(v["printed"])
     compiled = printed                                          # what the pricer binds: the full-board primitive included
     if full_primitive is not None:
         printed = without_primitive(printed)
     if measured:
         require_readout_epoch(model)                            # before the binding, for the same reason as in verify
-    readout = bind_measured_readout(v, P, printed, stored=not qualified_in_run) if measured else None
+    readout = (bind_measured_readout(v, P, printed, stored=not qualified_in_run, provider=provider)
+               if measured else None)
     comparator = None
     if hybrid:
         # The receipt's hybrid evidence is never the proof: it must equal what the overlay re-derives here from the
@@ -1837,7 +1914,7 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
         if not isinstance(v.get("leanSource"), str):
             raise Refused("format", f"{COMPARATOR_PUBLICATION_REFUSAL}: a hybrid result needs the submitted Lean source")
         hybrid_document = fallback_rotations(printed, hybrid=True)[0]
-        bound = bind_comparator(P, hybrid_document, v["leanSource"])
+        bound = bind_comparator(P, hybrid_document, v["leanSource"], **({"provider": provider} if provider else {}))
         if bound is None or json.loads(json.dumps(bound.evidence)) != v["localComparatorQualification"]["evidence"]:
             raise Refused("forshor", f"{COMPARATOR_PUBLICATION_REFUSAL}: {COMPARATOR_RECEIPT_MISMATCH}")
         hybrid_readout = readout
@@ -1846,8 +1923,10 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
             # driver's cuts restated (`aqft_folded`), as `bind_comparator` does, so its readout evidence hashes that
             # document; the receipt's own readout (re-derived above) is the compiled document's.
             from export_v2.readout_overlay import VERIFIER_PIN as READOUT_PIN, bind_compiled_readout
-            hybrid_readout = bind_compiled_readout(P, aqft_folded(hybrid_document), verifier_pin=READOUT_PIN,
-                                                   lean_source=v["leanSource"].encode("utf-8"))
+            hybrid_readout = (bind_compiled_readout(P, aqft_folded(hybrid_document), verifier_pin=READOUT_PIN,
+                                                    lean_source=v["leanSource"].encode("utf-8")) if provider is None else
+                              provider.readout_evidence(aqft_folded(hybrid_document), READOUT_PIN,
+                                                        v["leanSource"].encode("utf-8")))
         if readout is not None and (readout_pins.is_recorded(readout) or hybrid_readout != bound.evidence.get("readout")):
             raise Refused("forshor", f"{COMPARATOR_PUBLICATION_REFUSAL}: {request.HYBRID_NEEDS_CURRENT_READOUT}")
         comparator = json.loads(json.dumps(bound.evidence["selection"]))
@@ -1857,6 +1936,10 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
         # coherent single-run cost, and a measured export's IR is the readout round. `_build_request` refuses a request
         # that carries both.
         log("  verified the compiled readout and checked its reference arithmetic census")
+    elif provider is not None:
+        # A tree has no IR for `forshor_record` to price: its Lean model's price is in the record
+        # (`tree_route.verify`, `leanModel`), checked against the evaluated one by the verifier.
+        pass
     elif printed is not None and not str(printed.get("schema", "")).startswith("forshor.ptp-"):
         # A coherent hybrid's record attests the reference `ir` and the bands, as on the verifier route (and a coherent
         # reference design's, the exponent family beside the coherent readout, on the document without its key).
@@ -1877,6 +1960,8 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
     archive = archive_commit or (archive_view()[1] if archive_view else _published_archive_commit(url, token))
     accepted_now = archive_view or (lambda: (sorted(set(state_of().get("submissionIds", [])) | {head_sha}), archive))
 
+    via = {} if provider is None else {"provider": provider}   # the tree's PhaseProduct provider, where a policy's own is
+
     def price(primitive_from: Optional[str] = None) -> Dict[str, Any]:
         # `primitive_from` is the earlier archived copy of this policy that this one is a variant of, as the archive
         # step reported it: the request must then carry only the boards the archive entry claims (`archive_policy`).
@@ -1885,7 +1970,7 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
         if comparator is not None:
             from export_v2.comparator_overlay import VERIFIER_PIN as COMPARATOR_PIN
             # The hybrid pricer re-binds the comparator (and, measured, the readout) itself, as the measured one does.
-            return request.build_hybrid_request(policy_json, compiled=compiled, verifier_pin=COMPARATOR_PIN,
+            return request.build_hybrid_request(policy_json, compiled=compiled, verifier_pin=COMPARATOR_PIN, **via,
                                                 lean_source=v["leanSource"].encode("utf-8"), model=model, store=store,
                                                 head_sha=head_sha, pull_number=pull, github_login=login, run_id=run_id,
                                                 submitted_at=submitted_at, evaluated_at=submitted_at, archive_commit=archive,
@@ -1897,7 +1982,7 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
             # it prices is the one `compiled_full_run` gave the archive; a document that names none prices on the
             # readout-only pipeline, bit for bit.
             from export_v2.readout_pins import is_recorded
-            return request.build_measured_request(policy_json, compiled=compiled, verifier_pin=VERIFIER_PIN,
+            return request.build_measured_request(policy_json, compiled=compiled, verifier_pin=VERIFIER_PIN, **via,
                                                   stored_evidence=readout if is_recorded(readout) else None,
                                                   lean_source=v["leanSource"].encode("utf-8"), model=model, store=store,
                                                   head_sha=head_sha, pull_number=pull, github_login=login, run_id=run_id,
@@ -1916,12 +2001,12 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
             if unpassed:
                 raise Refused("format", f"catalyticB2 on the coherent reference run is not priced beside {unpassed[0]}")
             return request._build_request(policy_json, model=model, store=store, head_sha=head_sha, pull_number=pull,
-                                          github_login=login, run_id=run_id, submitted_at=submitted_at,
+                                          github_login=login, **via, run_id=run_id, submitted_at=submitted_at,
                                           evaluated_at=submitted_at, archive_commit=archive, accepted_ids=accepted,
                                           number=0, evaluation_key=evaluation_key, base_generation="", forshor=forshor,
                                           primitive_from=primitive_from, full_primitive=full_primitive, **({"pp_preparation": pp_preparation} if pp_preparation is not None else {}),
                                           **({"full_run": selection} if coherent_design else {}), log=log)
-        return request.build_request(policy_json, model=model, store=store, head_sha=head_sha, pull_number=pull, github_login=login, run_id=run_id,
+        return request.build_request(policy_json, model=model, store=store, head_sha=head_sha, pull_number=pull, github_login=login, run_id=run_id, **via,
                                      submitted_at=submitted_at, evaluated_at=submitted_at, archive_commit=archive, accepted_ids=accepted, number=0,
                                      evaluation_key=evaluation_key, base_generation="", forshor=forshor, primitive_from=primitive_from, log=log,
                                      # Only a coherent exponent design passes a selection, so every other call is unchanged
@@ -1986,7 +2071,8 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
                                  **({"comparator": comparator} if comparator is not None else {}),
                                  **({"synthesis": synthesis_key} if synthesis_key is not None else {}),
                                  **({"full_primitive": primitive_overlay_name(full_primitive)} if full_primitive is not None else {}),
-                                 **({"aqft": aqft} if aqft is not None else {}))
+                                 **({"aqft": aqft} if aqft is not None else {}),
+                                 **({"route": "tree"} if provider is not None else {}))
         # The archive entry says which boards this submission occupies: your own earlier copy priced the other way keeps
         # the boards both results price alike, so this one is a variant of it and enters the full board alone. The
         # request is priced again with that earlier entry named (`primitiveFrom`) so it carries the same boards; only a
@@ -2004,7 +2090,7 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
     if archived is not None:
         result["archive"] = archived
     result["policy"] = {"digest": digest, "headSha": head_sha, "login": login, "pull": pull, "mode": policy_json["mode"],
-                        "stoMirror": True, "forshorPolicy": bool(forshor)}
+                        **({"route": "tree"} if provider is not None else {}), "stoMirror": True, "forshorPolicy": bool(forshor)}
     # The publication record the trusted publish job uploads as `publication-result.json` (`./forshor status` and `watch` read it): which snapshot, which row, which boards.
     priced = (sent.get("payload") or {}).get("priced") or []
     result.update({"schema": PUBLICATION_SCHEMA, "kind": "policy", "name": (priced[0]["row"]["name"] if priced else None),
@@ -2012,26 +2098,12 @@ def publish_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, 
     return result
 
 
-#: A tree's approximate-QFT driver is checked and priced (`tree_route.publish.build_tree_request`), not published: the
-#: driver's error and peak theorems the panel cites (`Hybrid.aqftLowSpec`, `aqftCore_factAll`, ...) are proved over a band
-#: policy, and their versions over a tree's phase-product lowerer wait for the hybrid in ForShor (wave 1.5).
-TREE_AQFT_LOCAL_ONLY = ("a tree's approximate-QFT driver is priced locally only: the driver's error and peak theorems are "
-                        "proved over a band policy, not yet over a tree's phase-product lowerer, so its panel would cite "
-                        "a proof of another circuit")
-
-
-def publish_tree_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, token: str,
-                               head_sha: Optional[str] = None, run_id: Optional[str] = None,
-                               archive_commit: Optional[str] = None, archive_view: Optional[Callable[[], Any]] = None,
-                               archive_write: Optional[Callable[..., Dict[str, Any]]] = None,
-                               log: Callable[[str], None] = lambda s: print(s, flush=True)) -> Dict[str, Any]:
-    """Price and publish a tree submission's verification (`tree_route.verify`), on the path a policy's takes: the same
-    handle, model and epoch checks against the live publisher, the record re-checked from nothing it claims
-    (`tree_route.publish.check_record`: the printed tree, the mirror, the board rules, the bands' policy-check evidence
-    and the PhaseProduct board's qubit proof), the archive entry with `route: tree` and the selection's axes, and one
-    `forshor.publish/v2` request whose rows rank with every other row. Raises `Refused`, `ModelMismatch`."""
-    from export_v2 import epoch, readout_overlay
-    from export_v2.canon import policy_digest, sha256_hex
+def _tree_context(v: Dict[str, Any], login: str) -> tuple:
+    """`(provider, checked)` of a tree's verification record: the record re-checked from nothing it claims
+    (`tree_route.publish.check_record`: the printed tree, the mirror, the board rules, the bands' policy-check evidence and
+    the kernel proofs of the PhaseProduct board's Q, the widths and the full board's Q), and the tree's PhaseProduct
+    provider, which carries those proofs to its panels. Raises `Refused`, `ModelMismatch`."""
+    from export_v2 import epoch, pp_provider
     from export_v2.evidence import EvidenceStore
     from tree_route import publish as tree_publish
 
@@ -2043,82 +2115,20 @@ def publish_tree_verification(v: Dict[str, Any], *, login: str, pull: int, url: 
     source = v.get("leanSource")
     if not isinstance(source, str) or v.get("leanSha256") != hashlib.sha256(source.encode()).hexdigest():
         raise Refused("format", "the verification's Lean source does not match its own digest")
-    if isinstance(v.get("printed"), dict) and AQFT_KEY in v["printed"]:
-        raise Refused("format", TREE_AQFT_LOCAL_ONLY)
-    state_of = lambda: request_json(url.rstrip("/") + "/v2/state", token)   # noqa: E731
-    state = state_of()
-    policy_name(state, login)
-    if state["model"] != model:
-        raise ModelMismatch(f"live epoch {state['epoch']} was built for a different model than this checkout's; not publishing")
-    if isinstance(v.get("printed"), dict) and PRIMITIVE_KEY in v["printed"]:
-        raise Refused("format", "primitive qualification is local only; publishing is not enabled")
-    store = EvidenceStore(envelope=v.get("envelope"))
     try:
-        checked = tree_publish.check_record(v, model=model, store=store)
-        sel = tree_publish.selections_of(v["printed"])
+        checked = tree_publish.check_record(v, model=model, store=EvidenceStore(envelope=v.get("envelope")))
     except tree_publish.TreeRefused as refusal:
         raise Refused(refusal.stage, refusal.detail) from None
-    readout = None
-    if sel["measured"]:
-        require_readout_epoch(model)
-        readout = {"mode": "semiclassical", "pricingRule": readout_overlay.RULE, "ruleSha256": readout_overlay.rule_fingerprint(),
-                   "verifierPin": readout_overlay.VERIFIER_PIN, "irSha256": sha256_hex(v["printed"]),
-                   "policyDigest": policy_digest(checked["policy"]), "sourceSha256": hashlib.sha256(source.encode()).hexdigest()}
-    hybrid = None
-    if sel["hybrid"]:
-        from export_v2 import hybrid_census, pp_provider
-        try:
-            # A driver on the hybrid is its cuts, restated in the approximate CT before binding, as for a policy.
-            hybrid = hybrid_census.bind_tree_hybrid(pp_provider.TreeProvider(checked["raw"]), aqft_folded(v["printed"]),
-                                                    lean_source=source.encode())
-        except hybrid_census.HybridRefused as error:
-            raise Refused("forshor", str(error)) from error
-    head_sha = head_sha or hashlib.sha1(v["digest"].encode()).hexdigest()
-    run_id = run_id or str(int(dt.datetime.now(dt.timezone.utc).timestamp()))
-    submitted_at = _now()
-    pr_url = f"https://github.com/{REPO}/pull/{pull}"
-    evaluation_key = hashlib.sha256(f"{head_sha}:{run_id}:{pull}".encode()).hexdigest()
-    metadata = {"headSha": head_sha, "pullRequestUrl": pr_url, "githubLogin": login, "runId": run_id,
-                "submittedAt": submitted_at, "evaluationKey": evaluation_key}
-    archive = archive_commit or (archive_view()[1] if archive_view else _published_archive_commit(url, token))
-    accepted_now = archive_view or (lambda: (sorted(set(state_of().get("submissionIds", [])) | {head_sha}), archive))
+    return pp_provider.TreeProvider(checked["raw"], proofs=checked), checked
 
-    def price() -> Dict[str, Any]:
-        return tree_publish.build_tree_request(v, checked, model=model, head_sha=head_sha, pull_number=pull,
-                                               github_login=login, run_id=run_id, submitted_at=submitted_at,
-                                               evaluated_at=submitted_at, archive_commit=archive, accepted_ids=[head_sha],
-                                               number=0, evaluation_key=evaluation_key, base_generation="",
-                                               readout=readout, hybrid=hybrid, log=log)
 
-    sent: Dict[str, Any] = {}
-
-    def send(payload: Dict[str, Any]) -> Dict[str, Any]:
-        sent["payload"] = payload
-        return request_json(url.rstrip("/") + "/v2/publish", token, payload)
-
-    archived = None
-    if archive_write is not None:
-        template = price()
-        price = lambda: template                                # noqa: E731
-        comparator = None
-        if hybrid is not None:
-            comparator = json.loads(json.dumps(hybrid.evidence["selection"]))
-        aqft = sel["aqft"] if sel["aqft"] is not None else sel["aqftHybrid"]
-        archived = archive_write(v, readout="semiclassical" if sel["measured"] else "coherent", primitive=None,
-                                 design=sel["design"], route="tree",
-                                 **({"comparator": comparator} if comparator is not None else {}),
-                                 **({"aqft": aqft} if aqft is not None else {}))
-        log(f"archived {archived['path']} on submission-results ({archived['commit'][:12]})" if archived["added"]
-            else f"already archived: {archived['path']}")
-    result = publish_v2_with_recovery(metadata, model, state_of, price, accepted_now, send)
-    if archived is not None:
-        result["archive"] = archived
-    result["policy"] = {"digest": v["digest"], "headSha": head_sha, "login": login, "pull": pull, "mode": checked["policy"]["mode"],
-                        "route": "tree", "stoMirror": True, "forshorPolicy": False}
-    priced = (sent.get("payload") or {}).get("priced") or []
-    result.update({"schema": PUBLICATION_SCHEMA, "kind": "policy", "name": (priced[0]["row"]["name"] if priced else None),
-                   "boards": sorted({p["board"] for p in priced})})
-    return result
+def publish_tree_verification(v: Dict[str, Any], *, login: str, pull: int, url: str, token: str, **kw) -> Dict[str, Any]:
+    """Price and publish a tree submission's verification (`tree_route.verify`): `publish_verification`, which takes a
+    tree's record on the path a policy's takes, with the tree's PhaseProduct provider as the only difference."""
+    if not (isinstance(v, dict) and v.get("route") == "tree"):
+        raise Refused("format", "not a tree verification record")
+    kw.setdefault("workdir", Path(tempfile.gettempdir()))
+    return publish_verification(v, login=login, pull=pull, url=url, token=token, **kw)
 
 
 def run_intake(policy_doc: Any, *, lean_policy: Optional[str] = None, login: str, pull: int, url: str, token: str, tree: Path, workdir: Path,

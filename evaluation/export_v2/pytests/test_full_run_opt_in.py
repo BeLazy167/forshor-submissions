@@ -236,4 +236,6 @@ def test_the_measured_gate_is_called_from_the_measured_route_only():
     callers = callers_of("check_measured_full_run_export")
     assert callers == {"build_measured_request", "rehearse_qualified_request", "readout_route_gate",
                        "publish_verification", "build_hybrid_request"}, callers
-    assert callers_of("readout_route_gate") == {"_forshor_build", "policy_from_lean"}
+    # `gate_readout_export` is the readout route's gate sequence, which `policy_from_lean` (through
+    # `gate_readout_selections`) and a tree's verification both run.
+    assert callers_of("readout_route_gate") == {"_forshor_build", "gate_readout_export"}

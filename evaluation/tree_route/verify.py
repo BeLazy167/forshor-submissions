@@ -253,6 +253,37 @@ def bands_evidence(policy_json: Dict[str, Any], *, sto_tree: Optional[Path], wor
     return tree_general_envelope(policy_json, Path(sto_tree), out, kernel)
 
 
+def selection_record(raw: dict, document: dict, source: str) -> Dict[str, Any]:
+    """The readout route's verification of the printed document's selections (the readout, the full-run design, the
+    synthesis methods, the driver, the HRS-PP-hybrid, the full-board primitive), through the functions a band policy's
+    verification runs (`intake_v2.gate_readout_selections`, `bind_readout_route`, `qualification_record`) with the tree's
+    PhaseProduct provider in the policy's place. Returns the receipt's `local*Qualification` keys (none for a plain coherent tree, which
+    names no selection)."""
+    import intake_v2
+    from export_v2 import engine, epoch, pp_provider
+    selectors = [k for k in lean_modules.SELECTION_KEYS if k not in ("submitted_readout", "board_tables")]
+    if document.get("submitted_readout") != "semiclassical" and not any(k in document for k in selectors):
+        return {}                                   # the plain coherent tree: no selection to qualify
+    pp = pp_provider.TreeProvider(raw)
+    view = pp.export_view(document)
+    try:
+        intake_v2.refuse_awaiting_proofs(pp, document)
+        intake_v2.gate_readout_selections(source, view)
+        P = engine.load().tables.Policy.from_json(policy_json_of_raw(raw))
+        selected, readout, full_primitive, comparator = intake_v2.bind_readout_route(P, document, source, epoch.model_of(),
+                                                                                    provider=pp)
+        return intake_v2.qualification_record(pp, view, selected, readout, full_primitive, comparator)
+    except intake_v2.Refused as refusal:
+        raise Stop("refused", refusal.stage, refusal.reason) from None
+    except intake_v2.Incomplete as stop:
+        raise Stop("unverified", stop.stage, str(stop)) from None
+
+
+def policy_json_of_raw(raw: dict) -> Dict[str, Any]:
+    from .publish import policy_json_of
+    return policy_json_of(raw)
+
+
 def verify(source_bytes: bytes, *, forshor_tree: Optional[Path], workdir: Path, board: str = "pp",
            timeout: float = 7200.0, lake: Optional[Lake] = None, pricer=None, sto_tree: Optional[Path] = None,
            mirror_fn=None, full_extras=None) -> Dict[str, Any]:
@@ -331,6 +362,7 @@ def verify(source_bytes: bytes, *, forshor_tree: Optional[Path], workdir: Path, 
         from .publish import policy_json_of
         policy_json = policy_json_of(raw)
         record.update(policy=policy_json, mode=policy_json["mode"])
+        record.update(selection_record(raw, document, source))
 
         if pricer is None:
             from export_v2 import tree_overlay

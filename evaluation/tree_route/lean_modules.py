@@ -51,7 +51,7 @@ def _resources(value, where):
 
 
 #: A printed tree document's keys: its data and price, and the design selections `TreePolicyMain.lean` appends in the keys a
-#: policy export uses (their values are checked by the converters that read them, `tree_route.publish.selections_of`).
+#: policy export uses (their values are checked by the converters that read them, `intake_v2.bind_readout_route`).
 SELECTION_KEYS = ("submitted_readout", "submitted_full_run", "submitted_primitive", "submitted_comparator",
                   "submitted_hybrid_approx_ct", "submitted_scaled_catalytic_route", "submitted_hybrid_step3",
                   "submitted_aqft_driver", "hybrid", "board_tables")

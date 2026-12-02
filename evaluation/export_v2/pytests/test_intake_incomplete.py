@@ -104,6 +104,7 @@ def test_no_incomplete_path_can_reach_the_success_receipt():
     arms = [line.strip() for line in source.splitlines() if line.strip().startswith("except ")]
     incomplete = next(i for i, line in enumerate(arms) if "Incomplete" in line)
     assert incomplete < next(i for i, line in enumerate(arms) if "SubprocessError" in line)
-    # `Refused` itself, not a route's own refusal type caught inside its stage (`TreeRefused`, `HybridRefused`)
-    assert incomplete < next(i for i, line in enumerate(arms) if re.search(r"\bRefused\b", line))
+    # The CLI's arm for `Refused` and the errors beside it, not a route's own refusal type caught inside its stage
+    # (`HybridRefused`) nor the pricer's re-raise of `Refused` itself (`except Refused: raise`)
+    assert incomplete < next(i for i, line in enumerate(arms) if re.search(r"\(.*\bRefused\b", line))
     assert source.count("write_receipt(verification_path, v)") == 1   # one call site, on the success branch only
