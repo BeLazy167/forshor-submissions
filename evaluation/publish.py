@@ -18,6 +18,27 @@ class RetryPublication(Exception):
     """A transient error or a competing snapshot requires a fresh state read."""
 
 
+class PublisherRejected(RuntimeError):
+    """The publisher refused the request outright: a 4xx that is not a conflict or a throttle, so retrying cannot change it.
+    `reason` is the typed reason the publisher sent (its own fixed check message, never request content), or None when it sent none."""
+
+    def __init__(self, code, reason=None):
+        super().__init__(f'Publisher rejected the request: HTTP {code}' + (f': {reason}' if reason else '; inspect the publisher logs'))
+        self.code, self.reason = code, reason
+
+
+def rejection_reason(error):
+    """The plain-text `reason` of a publisher error body, at most 300 characters; None unless it is a non-empty string."""
+    try:
+        reason = json.load(error).get('reason')
+    except (ValueError, AttributeError, OSError):
+        return None
+    if not isinstance(reason, str):
+        return None
+    reason = ''.join(c if c.isprintable() else ' ' for c in reason)
+    return ' '.join(reason.split())[:300] or None
+
+
 def publish_with_recovery(metadata, fetch_state, refresh_archive, estimate, send,
                           sleep=time.sleep, now=lambda: dt.datetime.now(dt.timezone.utc), attempts=4):
     key = metadata['evaluationKey']
@@ -53,7 +74,7 @@ def request_json(url, token, payload=None):
     except urllib.error.HTTPError as error:
         if error.code in (409, 408, 429) or error.code >= 500:
             raise RetryPublication(f'Publisher HTTP {error.code}; rereading current state') from None
-        raise RuntimeError(f'Publisher rejected the request: HTTP {error.code}; inspect the publisher logs') from None
+        raise PublisherRejected(error.code, rejection_reason(error)) from None
     except (urllib.error.URLError, TimeoutError) as error:
         raise RetryPublication('Publisher connection interrupted; checking whether publication succeeded') from error
 

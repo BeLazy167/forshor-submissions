@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -47,7 +48,26 @@ def main():
                "--publisher-url", url, "--archive", "archive", "--workdir", "policy-publication-work", "--out", "publication-result.json"]
     if metadata.get("organizerBaseline"):
         command.extend(["--organizer-baseline", metadata["organizerBaseline"]])
-    return subprocess.run(command, cwd=REPO).returncode
+    code = subprocess.run(command, cwd=REPO).returncode
+    surface_publisher_rejection(Path("publication-result.json"))
+    return code
+
+
+#: What `intake_v2.py` writes when the publisher rejects the request: its `failed` result carries the exception's class and message,
+#: and `publish.PublisherRejected` puts the publisher's typed reason after the status. The pull request notice shows a refusal's
+#: reason but only a generic "did not finish" for a failure, and a rejection is not a failure to retry.
+REJECTED = re.compile(r"^PublisherRejected: Publisher rejected the request: HTTP 4\d\d: (?P<reason>.+)$", re.S)
+
+
+def surface_publisher_rejection(path):
+    """Rewrite a publisher rejection that carries a reason as a refusal at stage `publisher`; leave every other result alone."""
+    try:
+        result = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return
+    match = REJECTED.match(result.get("error", "")) if isinstance(result, dict) and result.get("failed") is True else None
+    if match:
+        path.write_text(json.dumps({"refused": True, "stage": "publisher", "reason": match["reason"].strip()}))
 
 
 if __name__ == "__main__":
