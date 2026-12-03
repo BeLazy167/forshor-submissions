@@ -174,17 +174,21 @@ class TreeProvider(PhaseProduct):
         return {**printed, "schema": schema, "submitted_readout": readout}
 
     def panel(self, view, *, board, **panel_args):
-        """The panel of `view`: the band policy's own (`mapping.panel_of`), with the tree the site draws and the kernel
-        proofs of the widths and of the full board's Q."""
+        """The panel of `view`: the band policy's own (`mapping.panel_of`), with the tree the site draws, the kernel proof of
+        the widths and, on the full board, the kernel proof of its Q when the price is the plain reference circuit that proof
+        covers (`tree_view.tree_panel`)."""
         from . import tree_view
-        panel = tree_view.tree_panel(view, self.raw, board=board, **panel_args)
+        full = None
+        if self.proofs is not None and board == "full":
+            q = self.proofs["fullQubits"]
+            full = {"theorem": q["theorem"], "moduleSha256": q["sha256"], "extra": q["extra"]}
+        panel = tree_view.tree_panel(view, self.raw, board=board, full_qubits_proof=full, **panel_args)
         if self.proofs is not None:
-            panel["tree"]["widthsProof"] = {"theorem": self.proofs["widths"]["theorem"],
-                                            "moduleSha256": self.proofs["widths"]["sha256"]}
-            if board == "full":
-                panel["tree"]["fullQubitsProof"] = {"theorem": self.proofs["fullQubits"]["theorem"],
-                                                    "moduleSha256": self.proofs["fullQubits"]["sha256"],
-                                                    "extra": self.proofs["fullQubits"]["extra"]}
+            tree = panel["tree"]
+            proved = tree.pop("fullQubitsProof", None)
+            tree["widthsProof"] = {"theorem": self.proofs["widths"]["theorem"], "moduleSha256": self.proofs["widths"]["sha256"]}
+            if proved is not None:
+                tree["fullQubitsProof"] = proved
         return panel
 
     def _impl(self, impl):

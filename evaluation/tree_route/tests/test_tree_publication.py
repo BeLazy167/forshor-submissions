@@ -238,6 +238,29 @@ def test_a_tree_is_verified_and_published_as_a_band_policy_is(case, tmp_path, mo
     assert_published_as_a_band_policy_is(v, model, axes, monkeypatch)
 
 
+def assert_full_board_q_is_proved_only_for_the_circuit_the_proof_covers(request):
+    """A tree's full-board Q is labelled kernel-checked, and its panel names the module, exactly when the panel prices the plain
+    balanced reference circuit (no design block): the module states that circuit's peak. A tree that prices a design (a readout,
+    a QFT design, catalytic steps, the hybrid, the driver, catalyticB2, a synthesis method) is labelled as a band policy's Q is,
+    evaluated, and names no proof: the reference circuit's number is not its Q."""
+    full = [p for p in request["priced"] if p["board"] == "full"]
+    assert full
+    for p in full:
+        f, tree = p["panel"]["fullRun"], p["panel"]["tree"]
+        designs = [k for k in mapping.DESIGN_BLOCKS if k in f]
+        if designs:
+            assert "fullQubitsProof" not in tree, designs
+            assert f["qubitsLabel"] == mapping.peak_label(False) and f["qubitsRule"] == mapping.peak_rule(False), designs
+            assert "kernel-checked" not in f["qubitsLabel"] and "TreePolicyFullQubits" not in f["qubitsRule"], designs
+        else:
+            proof = tree["fullQubitsProof"]
+            assert proof["theorem"] == "TreePolicyFullQubits.fullQubits"
+            assert "TreePolicyFullQubits.fullQubits" in f["qubitsLabel"] and "kernel-checked" in f["qubitsLabel"]
+            w = f["widths"]
+            assert p["row"]["qubits"] == f["qubits"] == w["xW"] + w["yW"] + 1 + w["workW"] + w["scratchW"] + 1 + proof["extra"]
+            assert f["peakExtra"] == proof["extra"]
+
+
 def assert_published_as_a_band_policy_is(v, model, axes, monkeypatch):
     assert v["status"] == "success", v.get("detail")
     request, archive = published(v, model, monkeypatch)
@@ -250,7 +273,7 @@ def assert_published_as_a_band_policy_is(v, model, axes, monkeypatch):
     assert {(p["board"], p["delta"]) for p in request["priced"]} == expected
     full = {p["delta"]: p for p in request["priced"] if p["board"] == "full"}
     assert all(p["panel"]["tree"] for p in request["priced"])
-    assert full[mapping.DESIGN_DELTA]["panel"]["tree"]["fullQubitsProof"]["theorem"] == "TreePolicyFullQubits.fullQubits"
+    assert_full_board_q_is_proved_only_for_the_circuit_the_proof_covers(request)
 
     # the archive's axes, the ones a band policy's publication records, and the route
     assert archive["route"] == "tree"

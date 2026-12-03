@@ -30,7 +30,9 @@ reached or two checkers disagree: no verdict on the submission); `tool-failure`.
 
 A PhaseProduct-board success whose bands the policy check accepted (`--sto-tree`, stage mirror) is publishable:
 `intake_v2 --publish-from` publishes it on both boards through `tree_route.publish`, where every claim is re-checked.
-Its ranked Q is the kernel-checked live peak on both boards (`TreePolicyQubits.qubits`, `TreePolicyFullQubits.fullQubits`).
+Its ranked Q is the kernel-checked live peak on the PhaseProduct board (`TreePolicyQubits.qubits`), and on the full board when the
+panel prices the plain balanced reference circuit (`TreePolicyFullQubits.fullQubits`); a tree that prices a design is ranked on its
+own evaluated Q (`tree_route.publish`).
 """
 from __future__ import annotations
 

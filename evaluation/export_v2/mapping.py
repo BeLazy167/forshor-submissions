@@ -131,8 +131,24 @@ def _aqft_block(result: Raw) -> Raw:
     return panel_block(result)
 
 
+#: The blocks a full-run panel carries when its ranked price is not the engine's own: a measured readout, a QFT design,
+#: both, the HRS-PP-hybrid, the approximate-QFT driver, catalyticB2, the synthesis methods (and the catalytic steps,
+#: which ride on the readout and design blocks). Each re-prices the whole run, and its qubit count with it.
+DESIGN_BLOCKS = ("readout", "qft", "readoutQft", "hybrid", "aqft", "primitive", "expected", "synthesis")
+
+
+def reference_circuit_priced(full: Raw) -> bool:
+    """Whether the full-board price is the plain balanced reference circuit's: no design block, so the ranked Q is the engine's own
+    live peak. A proof of that peak (Lean's `ReferenceBalancedPeakIs`, for a band policy's board row or for a tree's own module) is
+    about that circuit and no other."""
+    return not any(key in full for key in DESIGN_BLOCKS)
+
+
 def full_run_of(view: Raw, lean_peak: Any = False) -> Raw:
     f = view["full"]
+    if lean_peak and not reference_circuit_priced(f):
+        raise ValueError("a full-board Q is labelled as Lean-evaluated only for the plain balanced reference circuit, and this "
+                         "panel prices a design (" + ", ".join(k for k in DESIGN_BLOCKS if k in f) + ")")
     cc = f["cross_checks"]
     return {
         "T": f["T"], "TBase": f["T_base"], "rotations": f["rotations"], "tPerRotation": f["T_per_rotation"], "eps": f["eps"],

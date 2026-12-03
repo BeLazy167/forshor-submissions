@@ -157,6 +157,27 @@ def test_a_tree_record_is_publishable_and_its_request_ranks_its_numbers(tmp_path
         Path(os.environ["TREE_PUBLISH_OUT"]).write_text(json.dumps({"tree": req, "band": band_request(model)}))
 
 
+@pytest.mark.slow
+def test_the_panel_refuses_a_proof_module_that_states_another_peak_than_the_one_it_prices(tmp_path, monkeypatch):
+    """The module's extra must be the priced peak's: the publisher builds the label from the module it was handed, and a
+    module that states another extra is refused, never labelled."""
+    from export_v2 import pp_provider
+    raw = fixture("ref_mixed")["raw"]
+    v, model = record_for(tmp_path, raw)
+    seen = []
+    real = pp_provider.TreeProvider.panel
+
+    def other(self, view, **kw):
+        self.proofs = {**self.proofs, "fullQubits": {**self.proofs["fullQubits"], "extra": self.proofs["fullQubits"]["extra"] + 1}}
+        seen.append(1)
+        return real(self, view, **kw)
+
+    monkeypatch.setattr(pp_provider.TreeProvider, "panel", other)
+    with pytest.raises(ValueError, match="proof module states extra"):
+        published(v, model, monkeypatch)
+    assert seen
+
+
 def band_request(model):
     """The publish request of the tree's bands as a band policy, at the same epoch: the rows a tree ranks among."""
     from export_v2 import request

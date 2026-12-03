@@ -61,3 +61,21 @@ def test_the_panel_cites_the_lowerer_record_as_ForShor_printed_it(case, tmp_path
     assert cited == printed["hybrid"]["lowerer"]
     assert cited["kind"] == "tree" and cited["instance"].endswith(".ofTree")
     assert ("driver" in cited["theorems"]) == ("submitted_aqft_driver" in printed)
+
+
+@pytest.mark.parametrize("case", [c for c in RECORDED if "hybrid" in c])
+def test_a_hybrid_tree_ranks_its_own_q_and_names_no_proof_of_the_reference_circuits(case, tmp_path, monkeypatch):
+    """The kernel proves the plain balanced reference circuit's peak (the verification record carries that module), and the hybrid
+    prices another circuit: the ranked Q is the hybrid's, labelled as a band policy's hybrid Q is, and the reference number
+    (xW + 8795 + extra) is not presented as it."""
+    from export_v2 import mapping
+    from tree_route.tests.test_tree_publish import published
+    _, printed = recorded(case)
+    v, model, _ = P.run(case, tmp_path, monkeypatch, printed=printed)
+    extra = v["fullQubitsProof"]["extra"]
+    request, _ = published(v, model, monkeypatch)
+    for p in (p for p in request["priced"] if p["board"] == "full"):
+        f = p["panel"]["fullRun"]
+        assert "hybrid" in f and p["row"]["qubits"] == f["hybrid"]["qubits"] != 4095 + 8795 + extra
+        assert "fullQubitsProof" not in p["panel"]["tree"]
+        assert f["qubitsLabel"] == mapping.peak_label(False) and "TreePolicyFullQubits" not in f["qubitsRule"]

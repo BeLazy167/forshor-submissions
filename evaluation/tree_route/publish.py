@@ -10,8 +10,11 @@ epoch's model (`verification.stoMirror`, the evidence every submission row carri
 which the row presents as kernel-checked, is the one the record's proof module states. A record that claims a proved Q
 without its proof module, or whose module states another number, is refused by name.
 
-Qubits: on the PhaseProduct board the ranked Q is 2n + e, kernel-checked for the submission (`TreePolicyQubits`); on
-the full board it is the evaluated order-finding peak, labelled as evaluated (`tree_view.FULL_QUBITS_LABEL`).
+Qubits: on the PhaseProduct board the ranked Q is 2n + e, kernel-checked for the submission (`TreePolicyQubits`). On the
+full board the kernel proves the plain balanced reference circuit's peak (`TreePolicyFullQubits`), so a tree that prices
+that circuit is labelled kernel-checked (`tree_view.FULL_QUBITS_LABEL`) and its panel names the module; a tree that prices a
+design (readout, QFT design, catalytic steps, hybrid, driver, catalyticB2, a synthesis method) prices another circuit, and
+its Q is labelled as a band policy's is, evaluated, with no proof named (`mapping.reference_circuit_priced`).
 """
 from __future__ import annotations
 
@@ -26,7 +29,7 @@ BOARDS = ("pp", "full")
 PROOF_REFUSAL = "a tree's PhaseProduct-board Q is ranked as kernel-checked only with its proof module"
 WIDTHS_REFUSAL = "a tree is priced at the widths the kernel proved for its calls, and this record has no such proof"
 FULL_PROOF_REFUSAL = ("a tree's full-board Q is ranked as kernel-checked only with the module that proves it for the "
-                      "balanced circuit the board prices")
+                      "plain balanced reference circuit, and only when the board prices that circuit")
 
 
 class TreeRefused(ValueError):

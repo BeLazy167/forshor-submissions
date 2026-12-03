@@ -98,11 +98,14 @@ binds it as printed and the panel cites it (`fullRun.hybrid.evidence.lowerer`). 
 - **Panels** carry the tree (`panel.tree`), which the site draws instead of the band ladder. Their `levels` are the tree
   by depth; on the full board the band run's Qualtran gate census and cross-check tiers are absent (a tree's run has none).
 - **Qubits.** PhaseProduct board: Q = 2n + e, kernel-checked for the submission (`TreePolicyQubits`), labelled
-  kernel-checked; a record that claims it without its proof module is refused. Full board: the live peak of the balanced
-  order-finding circuit, `xW + 8795 + e`, kernel-checked for the submission (`TreePolicyFullQubits.fullQubits`,
-  `QubitCount.TreeReferenceBalancedPeakIs`, both 2048-bit exponent widths), labelled kernel-checked; the panel carries
-  the module's sha256 as `tree.fullQubitsProof`, and a record without the module, or whose module states another
-  number, is refused.
+  kernel-checked; a record that claims it without its proof module is refused. Full board: the kernel proves the live peak
+  of the plain balanced order-finding circuit through the tree, `xW + 8795 + e` (`TreePolicyFullQubits.fullQubits`,
+  `QubitCount.TreeReferenceBalancedPeakIs`, both 2048-bit exponent widths), and the check always generates that module. The
+  ranked Q is labelled kernel-checked, and the panel carries the module's sha256 as `tree.fullQubitsProof`, only when the
+  panel prices that circuit. A tree that prices a design (a readout, a QFT design, catalytic steps, the hybrid, the driver,
+  catalyticB2, a synthesis method) prices another circuit: its Q is labelled evaluated, as a band policy's is, and the panel
+  names no proof. The site refuses a tree panel that names the proof beside a design, or that prices the plain circuit
+  without it.
 - **Archive.** The entry records `"route": "tree"` and the same readout, design, synthesis, full-board primitive,
   comparator and driver axes a policy's does.
 

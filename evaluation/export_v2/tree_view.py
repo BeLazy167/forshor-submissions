@@ -265,12 +265,23 @@ def full_view(pp, n: int, delta: float, delta_key: str, title: str, **hooks) -> 
     return view
 
 
-def tree_panel(view: Dict[str, Any], raw: dict, *, board: str, **panel_args) -> Dict[str, Any]:
-    """`mapping.panel_of` on a tree view, with the panel's `tree`, and on the full board the run's qubit label."""
+def tree_panel(view: Dict[str, Any], raw: dict, *, board: str, full_qubits_proof=None, **panel_args) -> Dict[str, Any]:
+    """`mapping.panel_of` on a tree view, with the panel's `tree`. On the full board the Q is labelled as kernel-checked, and the
+    panel carries `full_qubits_proof` (the proof module's theorem, sha256 and extra), only when the price is the plain balanced
+    reference circuit the module covers (`mapping.reference_circuit_priced`) and the module's extra is the priced peak. Every
+    other design keeps the band policy's own label for its Q (evaluated, not Lean-evaluated on this policy): a hybrid, a driver,
+    a readout, a QFT design, catalytic steps, catalyticB2 or a synthesis method prices another circuit than the one the module
+    states, and the reference circuit's number is not its Q."""
     from . import mapping
     panel = mapping.panel_of(view, board=board, **panel_args)
-    if board == "full":
-        f = panel["fullRun"]
-        f["qubitsLabel"], f["qubitsRule"] = FULL_QUBITS_LABEL, FULL_QUBITS_RULE
     panel["tree"] = tree_overlay.panel_tree(raw, view["n"])
+    if board == "full" and full_qubits_proof is not None:
+        f = panel["fullRun"]
+        if mapping.reference_circuit_priced(f):
+            w, extra = f["widths"], full_qubits_proof["extra"]
+            if f["peakExtra"] != extra or f["qubits"] != w["xW"] + (w["yW"] + 1) + w["workW"] + w["scratchW"] + 1 + extra:
+                raise ValueError(f"the full board's proof module states extra {extra}, and this panel prices a peak of "
+                                 f"{f['qubits']} qubits with extra {f['peakExtra']}")
+            f["qubitsLabel"], f["qubitsRule"] = FULL_QUBITS_LABEL, FULL_QUBITS_RULE
+            panel["tree"]["fullQubitsProof"] = dict(full_qubits_proof)
     return panel
