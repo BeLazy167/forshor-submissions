@@ -1,0 +1,11 @@
+{
+ "case": "hybrid-cuts-measured",
+ "forshor": "903a603af903e70423f0e5099954caadb94f5912",
+ "dirty": false,
+ "sourceSha256": "ed566dee8644ffb3cb244e919238b8e1c12ce77a48606ad9680094c247b7819f",
+ "seconds": {
+  "build": 338.7,
+  "exe": 25.4
+ },
+ "stderrTail": "ntegration/ProviderStep3Flag.lean:948:0: 'Hybrid.policyCT_flagForShor' depends on axioms: [propext, Classical.choice, Quot.sound]\ninfo: hybrid/integration/ProviderStep3Flag.lean:949:0: 'Hybrid.policyRowsFlag_2347' depends on axioms: [propext]\ninfo: hybrid/integration/ProviderStep3Flag.lean:950:0: 'Hybrid.balancedRowsFlag_2347' depends on axioms: [propext]\ninfo: hybrid/integration/ProviderStep3Flag.lean:951:0: 'Hybrid.balancedRowsFlag_2153' depends on axioms: [propext]\ninfo: hybrid/integration/ProviderStep3Flag.lean:952:0: 'Hybrid.hybridRowsFlag_length' depends on axioms: [propext, Quot.sound]\n"
+}

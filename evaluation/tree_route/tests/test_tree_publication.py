@@ -165,10 +165,34 @@ CASES = {
                (SEMICLASSICAL, "def submittedAqftDriver : Shor.AqftDriver := "
                                "{ work := .arithmeticCT 85, dataCarry := .directCT 85 }"), {"aqft": True}),
 }
+CMP_CATALYTIC = f"{DESIGN} {{ comparator := some ⟨.catalytic, .exact⟩ }}"
+CUTS = ("def submittedHybridApproxCT : Shor.HybridApproxCT := "
+        "{ t1 := some (.truncated 85), t2 := some (.truncated 85), t5 := some (.truncated 85) }")
+STEP3 = "def submittedHybridStep3 : Shor.HybridStep3 := .flagCarry"
+
+
+def route(name):
+    return f"def submittedScaledCatalyticRoute : Shor.ScaledCatalyticRoute := {name}"
+
+
+def hybrid_print_case(*declarations, imports=(), measured=True, **axes):
+    return ({}, (COMPARATOR_IMPORT, *imports), ((SEMICLASSICAL,) if measured else ()) + (COMPARATOR, *declarations),
+            {"comparator": True, **axes})
+
+
 #: Cases with no scripted selection keys: only a real print (`test_tree_real_prints`) says what ForShor prints for them. The
 #: mixed tree (explicit nodes beside band tables) with the hybrid, whose census is its own recursion's.
 PRINT_ONLY = {
     "hybrid-mixed": ({}, (COMPARATOR_IMPORT,), (SEMICLASSICAL, COMPARATOR), {"comparator": True}),
+    # the scaled-QFT route B (it builds the a = -M member under a catalytic comparator family, a design, so only on the
+    # semiclassical readout: Lean refuses it beside the coherent one), the flag-carry Step 3 and the approximate-CT cuts, on the
+    # bands tree, measured and coherent
+    "hybrid-route-leafY-measured": hybrid_print_case(CMP_CATALYTIC, route(".leafY"), imports=(FULL_RUN_IMPORT,)),
+    "hybrid-route-extendedHalf-measured": hybrid_print_case(CMP_CATALYTIC, route(".extendedHalf"), imports=(FULL_RUN_IMPORT,)),
+    "hybrid-flag-carry-measured": hybrid_print_case(STEP3),
+    "hybrid-flag-carry-coherent": hybrid_print_case(STEP3, measured=False),
+    "hybrid-cuts-measured": hybrid_print_case(CUTS),
+    "hybrid-cuts-coherent": hybrid_print_case(CUTS, measured=False),
 }
 #: The selectors a case names, in `pp_provider.TREE_SELECTORS_AWAITING_PROOFS`'s words.
 SELECTORS = {"hybrid-measured": "hrs-pp-hybrid", "hybrid-coherent": "hrs-pp-hybrid", "hybrid-driver": "hrs-pp-hybrid",
@@ -193,7 +217,8 @@ def params():
 
 
 def tree_for(case):
-    return starter.EXAMPLES["bands"]() if case.startswith("hybrid") and case not in PRINT_ONLY else starter.EXAMPLES["mixed"]()
+    bands = case.startswith("hybrid") and (case not in PRINT_ONLY or "mixed" not in case)
+    return starter.EXAMPLES["bands"]() if bands else starter.EXAMPLES["mixed"]()
 
 
 def catalyst_words(monkeypatch):

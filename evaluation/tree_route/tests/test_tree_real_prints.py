@@ -21,6 +21,7 @@ import pytest
 
 from export_v2 import pp_provider
 from tree_route.tests import test_tree_publication as P
+from test_hybrid_publication import ctx  # noqa: E402,F401  (fixture; the import above puts its directory on the path)
 
 pytestmark = [pytest.mark.slow, pytest.mark.skipif(bool(pp_provider.TreeProvider.awaiting_proofs),
                                                   reason="a selector's proofs are still awaited: the tree is refused by name")]
@@ -35,7 +36,9 @@ def recorded(case):
 
 
 def test_a_real_print_is_recorded_for_every_selector_that_needs_the_lowerer_record():
-    assert {"hybrid-measured", "hybrid-coherent", "hybrid-driver", "hybrid-mixed", "driver"} <= set(RECORDED)
+    assert {"hybrid-measured", "hybrid-coherent", "hybrid-driver", "hybrid-mixed", "driver",
+            "hybrid-route-leafY-measured", "hybrid-route-extendedHalf-measured", "hybrid-flag-carry-measured",
+            "hybrid-flag-carry-coherent", "hybrid-cuts-measured", "hybrid-cuts-coherent"} <= set(RECORDED)
 
 
 @pytest.mark.parametrize("case", RECORDED)
@@ -79,3 +82,51 @@ def test_a_hybrid_tree_ranks_its_own_q_and_names_no_proof_of_the_reference_circu
         assert "hybrid" in f and p["row"]["qubits"] == f["hybrid"]["qubits"] != 4095 + 8795 + extra
         assert "fullQubitsProof" not in p["panel"]["tree"]
         assert f["qubitsLabel"] == mapping.peak_label(False) and "TreePolicyFullQubits" not in f["qubitsRule"]
+
+
+# ---------------------------------------------------------------- a tree of the recorded bands prices as the band policy does
+def band_counterpart(case):
+    """`(export, source)` of the band policy a bands-tree case stands beside: the recorded hybrid export of the same bands
+    and selection (`export_v2/pytests/data`), or that export with the same design and route added."""
+    import _hybrid_support as S
+    import test_hybrid_publication as G
+    from test_hybrid_step3 import flag_export
+    from test_hybrid_step3_publication import flag_source
+    plain = {"hybrid-measured": "B", "hybrid-coherent": "A", "hybrid-cuts-measured": "C", "hybrid-cuts-coherent": "D"}
+    routes = {"hybrid-route-leafY-measured": "B-Y", "hybrid-route-extendedHalf-measured": "B-ext"}
+    if case in plain:
+        return S.raw(plain[case]), G.source(plain[case])
+    if case in routes:
+        return G.variant("B", design={"comparator": G.CAT_EXACT}, route=routes[case])
+    key = {"hybrid-flag-carry-measured": "I", "hybrid-flag-carry-coherent": "J"}[case]
+    return flag_export(key), flag_source(key)
+
+
+BANDS_CASES = ["hybrid-measured", "hybrid-coherent", "hybrid-cuts-measured", "hybrid-cuts-coherent",
+               "hybrid-route-leafY-measured", "hybrid-route-extendedHalf-measured", "hybrid-flag-carry-measured",
+               "hybrid-flag-carry-coherent"]
+
+
+@pytest.mark.parametrize("case", [c for c in BANDS_CASES if c in RECORDED])
+def test_a_tree_of_the_recorded_bands_prices_the_hybrid_as_the_band_policy_does(case, tmp_path, monkeypatch, ctx):
+    """Drop-in: the tree whose nodes all defer to the bands has the band policy's lowerer, so its hybrid is priced to the same
+    T and Q and the same census, pools and timeline (only what names the document or the provider differs)."""
+    import test_hybrid_publication as G
+    from export_v2 import mapping
+    from tree_route.tests.test_tree_publish import published
+    doc, text = band_counterpart(case)
+    text = text.decode() if isinstance(text, bytes) else text
+    band = G.hybrid_request(ctx, None, doc=doc, text=text.encode())
+    _, printed = recorded(case)
+    v, model, _ = P.run(case, tmp_path, monkeypatch, printed=printed)
+    tree, _ = published(v, model, monkeypatch)
+
+    def full(request):
+        return next(p for p in request["priced"] if p["board"] == "full" and p["delta"] == mapping.HYBRID_DELTA)
+
+    def price(block):
+        return {k: x for k, x in block.items() if k not in ("evidence", "design", "ruleSha256", "componentRules")}
+
+    b, t = full(band), full(tree)
+    assert price(t["panel"]["fullRun"]["hybrid"]) == price(b["panel"]["fullRun"]["hybrid"])
+    assert (t["row"]["T"], t["row"]["qubits"]) == (b["row"]["T"], b["row"]["qubits"])
