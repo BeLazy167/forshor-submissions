@@ -83,8 +83,7 @@ def recorded_hybrid(key):
 
 
 def with_lowerer(doc):
-    keys = {k: copy.deepcopy(doc[k]) for k in ("submitted_readout", "submitted_comparator", "submitted_aqft_driver", "hybrid")
-            if k in doc}
+    keys = {k: copy.deepcopy(doc[k]) for k in doc if k.startswith("submitted_") or k == "hybrid"}
     keys["hybrid"]["lowerer"] = lowerer_record("submitted_aqft_driver" in keys, keys.get("submitted_readout") == "semiclassical")
     return keys
 
@@ -96,6 +95,21 @@ def recorded_hybrid_driver():
     import json
     with gzip.open(EVALUATION / "export_v2" / "pytests" / "data" / "aqft_hybrid_driver_B.json.gz") as f:
         return with_lowerer(json.load(f))
+
+
+def recorded_with_methods(key, method="fallback", driver=False):
+    """A recorded hybrid export (the coherent `A`, or the measured driver export) with a global synthesis method and the
+    comparator family's added to its selection, as ForShor prints them for that declaration (the two combinations:
+    methods beside the coherent hybrid, methods beside the driver on the hybrid)."""
+    import _synthesis_support as SS
+    import _hybrid_support as S
+    if driver:
+        doc, text = SS.recorded("aqft_hybrid_driver_B")
+    else:
+        doc, text = S.raw(key), ""
+    doc, _ = SS.with_methods(doc, text or "import ForShor.ShorVerification.Framework.ComparatorChoice\n"
+                                          "\n\nend PolicySubmission", method)
+    return with_lowerer(doc)
 
 
 #: id -> (printed selection keys, framework imports, declarations, the archive's axes beyond the readout)
@@ -137,13 +151,23 @@ CASES = {
         (SEMICLASSICAL, COMPARATOR, "def submittedAqftDriver : Shor.AqftDriver := "
                                     "{ work := .directCT 85, dataCarry := .arithmeticCT 85 }"),
         {"comparator": True, "aqft": True}),
+    "hybrid-coherent-synthesis": (
+        recorded_with_methods("A"), (COMPARATOR_IMPORT, FULL_RUN_IMPORT),
+        (COMPARATOR, f"{DESIGN} {{ comparatorRotations := some .fallback, synthesis := some .fallback }}"),
+        {"comparator": True, "synthesis": True}),
+    "hybrid-driver-synthesis": (
+        recorded_with_methods(None, driver=True), (COMPARATOR_IMPORT, AQFT_IMPORT, FULL_RUN_IMPORT),
+        (SEMICLASSICAL, COMPARATOR, "def submittedAqftDriver : Shor.AqftDriver := "
+                                    "{ work := .directCT 85, dataCarry := .arithmeticCT 85 }",
+         f"{DESIGN} {{ comparatorRotations := some .fallback, synthesis := some .fallback }}"),
+        {"comparator": True, "aqft": True, "synthesis": True}),
     "driver": (measured(submitted_aqft_driver=DRIVER), (AQFT_IMPORT,),
                (SEMICLASSICAL, "def submittedAqftDriver : Shor.AqftDriver := "
                                "{ work := .arithmeticCT 85, dataCarry := .directCT 85 }"), {"aqft": True}),
 }
 #: The selectors a case names, in `pp_provider.TREE_SELECTORS_AWAITING_PROOFS`'s words.
 SELECTORS = {"hybrid-measured": "hrs-pp-hybrid", "hybrid-coherent": "hrs-pp-hybrid", "hybrid-driver": "hrs-pp-hybrid",
-             "driver": "aqft-driver"}
+             "hybrid-coherent-synthesis": "hrs-pp-hybrid", "hybrid-driver-synthesis": "hrs-pp-hybrid", "driver": "aqft-driver"}
 
 
 def awaiting(case):
