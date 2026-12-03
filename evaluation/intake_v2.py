@@ -1447,8 +1447,8 @@ def refuse_awaiting_proofs(provider, printed: Any) -> None:
             raise Refused("forshor", f"R:tree-lowerer-proofs: a tree's {selector} is not accepted yet: {AWAITING_PROOFS_WHY}")
 
 
-AWAITING_PROOFS_WHY = ("its error and peak theorems are proved over a band policy, and their versions over a tree's "
-                       "phase-product lowerer have not landed, so a panel would cite a proof of another circuit")
+AWAITING_PROOFS_WHY = ("its error and peak theorems are not proved over this submission's phase-product lowerer yet, "
+                       "so a panel would cite a proof of another circuit")
 
 
 def bind_readout_route(P, printed: Dict[str, Any], lean_source: str, model: Dict[str, Any], *, provider=None) -> tuple:

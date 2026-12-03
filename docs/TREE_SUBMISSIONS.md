@@ -87,9 +87,12 @@ against the digest, the Python mirror, the board rules, the bands' policy-check 
 qubit counts, and every selection is bound again from the printed document and the source. Every board and delta is then
 priced by `pricing.price_views` from `export_v2/tree_view.py` and mapped with `mapping.panel_of` / `mapping.row_of`.
 
-The HRS-PP-hybrid and the approximate-QFT driver are refused at verification, by name (`R:tree-lowerer-proofs`), until
-their Lean proofs are stated over a tree's lowerer: `pp_provider.TREE_SELECTORS_AWAITING_PROOFS` lists them, and removing
-a name from it admits that selector on the same rules as a policy's.
+The HRS-PP-hybrid's and the approximate-QFT driver's theorems are stated for any `PhaseProductLowerer`, a tree's
+(`ofTree`) as a band policy's (`ofPolicy`), so a tree that selects either is verified and published on the same rules as a
+policy. ForShor's printed document carries, in the hybrid block, the `lowerer` record naming the lowerer instance and the
+theorems the census, the core, the circuit and (with a driver) the driver rest on; `export_v2/hybrid_census.bind_lowerer`
+binds it as printed and the panel cites it (`fullRun.hybrid.evidence.lowerer`). A selector can still be refused by name
+(`R:tree-lowerer-proofs`) by listing it in `pp_provider.TREE_SELECTORS_AWAITING_PROOFS`, which is empty.
 
 - **Rows** are rows like any other (the site's strict row schema), ranked by Q × T with every other row of the board.
 - **Panels** carry the tree (`panel.tree`), which the site draws instead of the band ladder. Their `levels` are the tree

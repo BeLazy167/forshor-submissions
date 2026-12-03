@@ -32,13 +32,12 @@ from typing import Any, Dict
 from . import engine
 
 
-#: The selectors a tree's lowerer does not yet carry the Lean proofs for: the HRS-PP-hybrid's and the approximate-QFT
-#: driver's error and peak theorems are stated over a band policy, and their versions over `PhaseProductLowerer.ofTree`
-#: have not landed. A tree that selects one is refused at verification by name (`PhaseProduct.refused_selectors`), and
-#: this tuple is the only place that says so: once the proofs land, empty it (or drop the name) and a tree with that
-#: selector is verified and published through the same path as a band policy (`pytests/test_tree_publication.py` holds
-#: the enabled-state tests, which run once a name leaves this list).
-TREE_SELECTORS_AWAITING_PROOFS = ("hrs-pp-hybrid", "aqft-driver")
+#: The selectors whose Lean proofs a tree's lowerer does not carry yet, refused at verification by name
+#: (`PhaseProduct.awaiting_proofs`, `intake_v2.refuse_awaiting_proofs`). Empty: the HRS-PP-hybrid's and the approximate-QFT
+#: driver's theorems are stated for any `PhaseProductLowerer` (a band policy is `ofPolicy P`, a tree `ofTree P t`), and a
+#: tree that selects either is verified and published through the same path as a band policy
+#: (`tree_route/tests/test_tree_publication.py`). Naming a selector here refuses a tree that selects it again.
+TREE_SELECTORS_AWAITING_PROOFS = ()
 
 
 def _fa():

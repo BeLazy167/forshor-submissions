@@ -7,9 +7,9 @@ stood in for, as in the band policies' publication tests). Whatever a selector's
 a tree, so the assertions are the policy's: the boards and deltas a result is priced at, the archive's axes, the same
 readout evidence on the same document at verification and at publication, and the pool rule on a hybrid.
 
-The HRS-PP-hybrid and the approximate-QFT driver are refused at verification, by name, while a tree's lowerer lacks the
-proofs their panels cite (`pp_provider.TREE_SELECTORS_AWAITING_PROOFS`). Their cases below are the enabled state, marked
-to fail while the name is on that list; when it leaves, they run, and nothing else changes.
+The HRS-PP-hybrid and the approximate-QFT driver are verified and published like every other selector. A selector named in
+`pp_provider.TREE_SELECTORS_AWAITING_PROOFS` is refused at verification by name instead: the cases below are then marked
+to fail, and the refusal-by-name tests run.
 
 WHAT IS REAL: the tree (`starter.EXAMPLES["bands"]`, whose bands are the recorded hybrid exports' policy, and the shipped
 mixed tree), every stage of the verification but ForShor's own, the gates, the bindings, the pricing, the request and its
