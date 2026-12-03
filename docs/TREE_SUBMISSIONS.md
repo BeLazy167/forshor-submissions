@@ -30,9 +30,11 @@ instead of the policy intake. Its stages, in order (the first failure ends the r
 | `audit` | a generated `TreePolicyAudit.lean` (`evaluation/tree_route/lean_modules.py`): the kernel proves the printed data equals the submitted object | unverified |
 | `mirror` | `evaluation/tree_route/mirror.py` re-derives C1–C4, sortedness and well-formedness from the print in Python; it must agree with Lean | unverified |
 | `board` | `evaluation/tree_route/board.py`: exact widths, the one-qubit negation, at most 256 bands, and every band through the boards' shared point gate (`export_v2/point_rule.py` `admit_tables`, called by `board.point_gate`), which records its `pointRule`: `dyadic-sto` (0, ∞, ± powers of two and their reciprocals) or `general-kernel` (any other point ForShor's kernel check admits, with STO's table contract less its point clause) | refused |
+| `widths` | a generated `TreePolicyWidths.lean` proves by `decide +kernel` the width of every call of the tree | unverified |
 | `mirror` (bands) | with `--sto-tree`, the policy check's harness on the bands (`verify.bands_evidence`): the evidence (`verification.stoMirror`) every submission row carries | refused |
 | `price` | `evaluation/export_v2/tree_overlay.py`, on the frozen engine's primitives (below) | tool failure |
 | `qubits` | PhaseProduct board: a generated `TreePolicyQubits.lean` proves the priced Q = 2n + e by `decide +kernel` from ForShor's `Shor.Tree.signedPhaseProductQubitsF` | unverified |
+| `full-qubits` | a generated `TreePolicyFullQubits.lean` proves the live peak of the plain balanced order-finding circuit through the tree (`QubitCount.TreeReferenceBalancedPeakIs`); it names the full board's Q only when the panel prices that circuit (see "Publication") | unverified |
 | `axioms` | every audited declaration of the generated modules uses only `propext`, `Classical.choice`, `Quot.sound` | refused |
 
 The ForShor checkout must carry the tree route: ForShor's `lean_lib TreePolicySubmission` and
@@ -42,8 +44,12 @@ submission.
 
 **Design selectors.** A tree is one implementation of ForShor's PhaseProduct interface (`PhaseProductLowerer`), so it
 takes every selector a policy does (`submittedDesign`, `submittedFullRunDesign`, `submittedPrimitive`,
-`submittedComparator`, `submittedHybridApproxCT`, `submittedScaledCatalyticRoute`, `submittedHybridStep3`), declared in
-`namespace TreePolicySubmission` in the same shipped forms. The source gate applies the policy rules to them, ForShor's
+`submittedComparator`, `submittedHybridApproxCT`, `submittedScaledCatalyticRoute`, `submittedHybridStep3` and
+`submittedAqftDriver`; the synthesis methods are fields of `submittedFullRunDesign` (`synthesis`, `dataRotations`,
+`workRotations`, `scratchRotations`, `comparatorRotations`, `step1` to `step5`), and a catalytic step's optional
+`max_leaf_bits` is part of its value), declared in `namespace TreePolicySubmission` in the same shipped forms. That
+includes the two combinations of the streamed comparator with synthesis methods (on the coherent readout, and beside the
+approximate-QFT driver). The source gate applies the policy rules to them, ForShor's
 `TreePolicyCheck.lean` resolves them and decides the same kernel rules (`Submission/OptIn.lean`), and the printed
 document carries the selections in the keys a policy's export uses. Every overlay prices a tree through the PhaseProduct
 provider (`export_v2/pp_provider.py`), so the QFT designs, the semiclassical readout, the catalytic phase-product steps,

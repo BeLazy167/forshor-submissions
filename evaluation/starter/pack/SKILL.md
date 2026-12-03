@@ -479,7 +479,7 @@ Use the trust wording below exactly.
 
 **Any T count:** "T counted in Python (Qualtran), not proved in Lean."
 
-**Any Q:** "Q is the live-qubit peak, a formula over the policy's widths, not proved in Lean for this policy." (ForShor has checked it in Lean for the boards' own policies; never say that of yours.) The one exception is a tree's Q, which `./forshor check` proves for that tree (below). The extra ancilla of fallback or mixed fallback is never part of a proved count.
+**Any Q:** "Q is the live-qubit peak, a formula over the policy's widths, not proved in Lean for this policy." (ForShor has checked it in Lean for the boards' own policies; never say that of yours.) The exceptions are a tree's PhaseProduct-board Q when the tree does not declare catalyticB2, and its full-board Q when the tree has no circuit-design option (below); `./forshor check` proves those for that tree. The extra ancilla of fallback or mixed fallback is never part of a proved count.
 
 **PP or PTP that passed the policy check or the PhaseTripleProduct harness:** "Policy Lean-verified at exact widths" for PP, and "Policy Lean-verified at exact widths (PhaseTripleProduct harness, ForShor's Shor.PTP)" for PTP.
 At exact widths, Lean's kernel proved:
@@ -502,7 +502,7 @@ The census, taken from ForShor's IR, is matched to the compiled circuit at sampl
 
 **A synthesis method:** "An expected T, priced, not proved in Lean." For mixed fallback add: "It assumes a fresh, independent random draw at every rotation on every shot."
 
-**A tree that passed `./forshor check`:** "Tree Lean-verified: the lowered circuit is the signed phase product at every width. Its PhaseProduct-board live-qubit peak at n = 2048 is proved, and so is its full-board qubit count, for the balanced circuit the board prices." The full-board count is the kernel-proved `TreeReferenceBalancedPeakIs` statement, checked by the `TreePolicyFullQubits` module generated for your submission, besides the PhaseProduct board's `TreePolicyQubits`. The T count is priced, not proved, and the measured ancilla of fallback or mixed fallback is never part of a proved count.
+**A tree that passed `./forshor check`:** "Tree Lean-verified: the lowered circuit is the signed phase product at every width. Its PhaseProduct-board live-qubit peak at n = 2048 is proved, and so is the live-qubit peak of the plain balanced order-finding circuit through the tree." The first is the PhaseProduct board's `TreePolicyQubits` (it is the ranked Q, and labelled proved, unless the tree declares catalyticB2, whose row ranks the primitive's own Q); the second is the kernel-proved `TreeReferenceBalancedPeakIs` statement, checked by the `TreePolicyFullQubits` module generated for your submission. The full board's Q is labelled proved only when the tree prices that plain circuit: a tree that also declares a readout, a QFT design, catalytic steps, the streamed comparator, the approximate-QFT driver, catalyticB2 or a synthesis method prices another circuit, and its full-board Q is published as evaluated, never as proved. Say so for such a tree. For a tree with the streamed comparator or the driver beside it, the census, error and peak theorems are stated over the tree's own lowerer and the published panel names them; a driver on a tree without the streamed comparator carries no theorem record, as on a policy. The T count is priced, not proved, and the measured ancilla of fallback or mixed fallback is never part of a proved count.
 
 **No level proves the T count.**
 
@@ -569,7 +569,7 @@ you name with `--out` or `--json`.
 - Never use `sorry`, `admit`, `axiom`, `native_decide`, `#eval`, `set_option`, macros, `unsafe`, `extern`, `csimp` or
   `implemented_by` in a `Policy.lean`. Never edit any other ForShor file.
 - Never present a policy that asks for `negation: scratch` as priced. Never say Q is Lean-proved for a policy of yours
-  (a tree's PhaseProduct-board and full-board Q, proved by `./forshor check` for that tree, are the exception).
+  (a tree's PhaseProduct-board Q when it does not declare catalyticB2, and its full-board Q when it declares no circuit-design option, proved by `./forshor check` for that tree, are the exception).
 - Never restrict, search or describe a tree as if siblings shared an arity.
 - Never set a selector to a value `SUBMISSION_FORMAT.md` section 2 does not list as submittable, and never offer `.adaptiveB3`,
   or `.catalyticB2` off the readout route, as a way to score: it is local only, attested and priced locally, not accepted by

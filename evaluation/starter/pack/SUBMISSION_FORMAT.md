@@ -638,8 +638,11 @@ def tree : ShorLoweringTree :=
   `Framework.Policy` (required) and `Submission.Decide`; one `namespace TreePolicySubmission`, opened right after the
   imports and closed at the end of the file; one `def policy : ShorTreeSubmission`; no `_root_`, `private`, `local`,
   `scoped`, `mutual` or attributes.
-- A tree takes every design selector a policy takes (`submittedDesign`, `submittedFullRunDesign`, `submittedComparator`,
-  …), declared inside `namespace TreePolicySubmission` in the same forms as section 2 and held to the same rules.
+- A tree takes every design selector a policy takes (`submittedDesign`, `submittedFullRunDesign`, `submittedPrimitive`,
+  `submittedComparator`, `submittedHybridApproxCT`, `submittedScaledCatalyticRoute`, `submittedHybridStep3`,
+  `submittedAqftDriver`, with synthesis methods through `submittedFullRunDesign` and a catalytic step's optional
+  `max_leaf_bits`), declared inside `namespace TreePolicySubmission` in the same forms as section 2 and held to the same
+  rules, including the two combinations of the HRS streamed comparator with synthesis methods.
 - The boards' rules apply as to a policy: `widthRule := .exact`, the one-qubit negation, at most 256 bands, and every
   table through the boards' point gate. Every table of a tree, on dyadic points or on others such as 3 or 1/3, is
   admitted by ForShor's kernel check of the per-table contract; a tree's palette is never held to the band ladder's
@@ -654,13 +657,18 @@ width, the live-peak qubit count of the phase product (`TreePolicyQubits.qubits`
 `TreePolicyWidths.widths` proves by `decide +kernel` the widths every call of the tree is handed (the published panel
 carries its sha256 as `tree.widthsProof`), `TreePolicyFullQubits.lean`, whose `TreePolicyFullQubits.fullQubits` proves the
 full board's Q (the live peak of the balanced order-finding circuit through the tree, the circuit
-`TreePolicySubmission.orderFinding_correct_balanced` certifies; `tree.fullQubitsProof`), and
+`TreePolicySubmission.orderFinding_correct_balanced` certifies; `tree.fullQubitsProof`; the panel names that proof, and
+labels the full board's Q kernel-checked, only when it prices that plain circuit; with a design option the Q is evaluated
+and no proof is named), and
 `TreePolicySubmission.board_tables` proves the board's per-table contract on every band (`Shor.Board.tableObligation`),
 dyadic or not. The T count is
 priced, not proved, on the same engine primitives as a policy's; the full-board panel carries the run's gate counts and
-cross-checks as a policy's does.
+cross-checks as a policy's does. The HRS streamed comparator's and the approximate-QFT driver's theorems (census, error
+and peak) are stated over any phase-product lowerer, a tree's as a policy's; for a tree the panel cites them from the
+printed document's `lowerer` record. A driver on a tree without the comparator carries no theorem record, as on a policy.
 
 `./forshor check` runs the tree route's checks on such a file (source, kernel, the printed document and its kernel
 binding, an independent Python check, the board rules, the policy check of the bands, the price and the qubit proof).
 An accepted tree is published and ranked like a policy, on both boards, by Q × T. On the PhaseProduct board its Q is the
-kernel-checked live peak, and so is its Q on the full board.
+kernel-checked live peak (unless the tree declares `.catalyticB2`, whose row ranks the primitive's own Q); on the full
+board its Q is kernel-checked only when the tree declares no circuit-design option, and is evaluated otherwise.
