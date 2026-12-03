@@ -105,3 +105,77 @@ class RetiredPolicyTests(unittest.TestCase):
                 publish_v2.reject_retired(state, 'b' * 40)
             finally:
                 os.chdir(old)
+
+
+class PublisherRejectionTests(unittest.TestCase):
+    """A deterministic publisher rejection (a 4xx that is not a conflict or throttle) says why, and reaches the PR as a refusal."""
+
+    @staticmethod
+    def _http_error(code, body):
+        import io
+        import urllib.error
+        return urllib.error.HTTPError('https://publisher.example/v2/publish', code, 'x', {}, io.BytesIO(body) if body is not None else None)
+
+    def _request(self, error):
+        with patch('urllib.request.urlopen', side_effect=error):
+            return publish.request_json('https://publisher.example/v2/publish', 'test-only', {'a': 1})
+
+    def test_the_typed_reason_travels_with_the_error(self):
+        body = json.dumps({'error': 'Publication rejected', 'reason': 'This participant already has the semiclassical design for this policy'}).encode()
+        with self.assertRaises(publish.PublisherRejected) as caught:
+            self._request(self._http_error(400, body))
+        self.assertEqual(caught.exception.code, 400)
+        self.assertEqual(caught.exception.reason, 'This participant already has the semiclassical design for this policy')
+        self.assertEqual(str(caught.exception), 'Publisher rejected the request: HTTP 400: This participant already has the semiclassical design for this policy')
+        self.assertIsInstance(caught.exception, RuntimeError, 'every existing handler of a rejection still catches it')
+
+    def test_a_body_without_a_reason_keeps_the_old_message(self):
+        for body in (None, b'not json', b'{}', json.dumps({'reason': 7}).encode(), json.dumps({'reason': '  \n\t '}).encode()):
+            with self.subTest(body=body), self.assertRaises(RuntimeError) as caught:
+                self._request(self._http_error(400, body))
+            self.assertEqual(str(caught.exception), 'Publisher rejected the request: HTTP 400; inspect the publisher logs')
+            self.assertIsNone(getattr(caught.exception, 'reason', None))
+
+    def test_the_reason_is_plain_text_and_bounded(self):
+        body = json.dumps({'reason': 'line one\nline\x1b[31m two ' + 'x' * 900}).encode()
+        with self.assertRaises(publish.PublisherRejected) as caught:
+            self._request(self._http_error(400, body))
+        reason = caught.exception.reason
+        self.assertLessEqual(len(reason), 300)
+        self.assertTrue(reason.isprintable() and reason.startswith('line one line [31m two '), reason)   # a control character becomes a space, never markup
+
+    def test_conflicts_throttles_and_server_errors_are_still_retried(self):
+        for code in (408, 409, 429, 500, 503):
+            with self.subTest(code=code), self.assertRaises(publish.RetryPublication):
+                self._request(self._http_error(code, json.dumps({'reason': 'ignored'}).encode()))
+
+    def _run_publish_with_result(self, result, returncode=2):
+        with tempfile.TemporaryDirectory() as temp:
+            old = Path.cwd()
+            try:
+                os.chdir(temp)
+                Path('evaluation-metadata.json').write_text(json.dumps({'kind': 'policy', 'headSha': 'a' * 40, 'githubLogin': 'c', 'pullRequest': 12, 'runId': '1'}))
+                Path('publication-result.json').write_text(json.dumps(result))
+                env = {'PUBLISHER_URL': 'https://publisher.example', 'ENGINE_PYTHON': '/engine/python', 'PUBLISHER_TOKEN': 'test-only'}
+                with patch.dict(os.environ, env), patch('sys.argv', ['publish_policy.py']), patch('subprocess.run') as run:
+                    run.return_value.returncode = returncode
+                    code = publish_policy.main()
+                return code, json.loads(Path('publication-result.json').read_text())
+            finally:
+                os.chdir(old)
+
+    def test_a_publisher_rejection_becomes_a_refusal_the_notifier_shows(self):
+        failed = {'failed': True, 'error': 'PublisherRejected: Publisher rejected the request: HTTP 400: This participant already has the semiclassical design for this policy'}
+        code, result = self._run_publish_with_result(failed)
+        self.assertEqual(code, 2, 'the job still fails; only the result file says why')
+        self.assertEqual(result, {'refused': True, 'stage': 'publisher',
+                                  'reason': 'This participant already has the semiclassical design for this policy'})
+
+    def test_every_other_result_is_left_exactly_as_it_was(self):
+        for original, returncode in (({'failed': True, 'error': 'RuntimeError: Publisher rejected the request: HTTP 400; inspect the publisher logs'}, 2),
+                                     ({'failed': True, 'error': 'RetryPublication: Publisher HTTP 409; rereading current state'}, 2),
+                                     ({'refused': True, 'stage': 'duplicate', 'reason': 'x', 'duplicateOf': {}}, 1),
+                                     ({'schema': 'forshor.publication/v2', 'kind': 'policy'}, 0)):
+            with self.subTest(original=original):
+                code, result = self._run_publish_with_result(original, returncode)
+                self.assertEqual((code, result), (returncode, original))
