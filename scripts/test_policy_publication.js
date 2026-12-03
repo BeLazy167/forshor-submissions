@@ -55,6 +55,46 @@ test('policy publication binds source, GitHub attribution and stable evaluation 
   assert.equal(v.ciVerification.runAttempt, 2);
 }));
 
+// The tree route's record (evaluation/tree_route/verify.py) has its own schema, route 'tree', and no login or model.
+const asTreeRecord = v => { delete v.login; delete v.model; v.schema = 'forshor.tree-policy-verification/v1'; v.route = 'tree'; v.board = 'pp'; v.publishable = true; };
+
+test('a tree submission\'s record, made without a handle, is bound to the PR author and prepared for publication', () => fixture(async f => {
+  asTreeRecord(f.verification); f.write();
+  await policy.prepare(f.input);
+  const v = JSON.parse(fs.readFileSync('artifacts/verification.json'));
+  assert.equal(v.schema, 'forshor.tree-policy-verification/v1');
+  assert.equal(v.login, 'contributor', 'the handle is GitHub\'s author of the PR');
+  assert.equal(v.ciVerification.pullRequest, 12);
+  const metadata = JSON.parse(fs.readFileSync('evaluation-metadata.json'));
+  assert.equal(metadata.githubLogin, 'contributor');
+  assert.equal(metadata.policyDigest, f.verification.digest);
+  assert.equal(f.outputs.kind, 'policy');
+}));
+
+test('a tree submission\'s record that names another handle, or is not a tree record, is refused', () => fixture(async f => {
+  asTreeRecord(f.verification); f.verification.login = 'someone-else'; f.write();
+  await assert.rejects(policy.prepare(f.input), /does not match the GitHub author/);
+  assert.ok(!fs.existsSync('evaluation-metadata.json'));
+  delete f.verification.login; delete f.verification.route; f.write();
+  await assert.rejects(policy.prepare(f.input), /does not match the GitHub author/, 'the tree schema without route "tree"');
+  f.verification.schema = 'forshor.something-else/v1'; f.verification.route = 'tree'; f.write();
+  await assert.rejects(policy.prepare(f.input), /does not match the GitHub author/, 'an unknown schema');
+}));
+
+test('a tree record is held to the exact submitted source and to the digest the verifier reported', () => fixture(async f => {
+  asTreeRecord(f.verification); f.verification.leanSource = TEXT + '-- edited\n'; f.write();
+  await assert.rejects(policy.prepare(f.input), /does not match the GitHub author and exact submitted source/);
+  asTreeRecord(f.verification); f.verification.leanSource = TEXT; f.verification.digest = 'c'.repeat(64); f.write();
+  await assert.rejects(policy.prepare(f.input), /digest changed/);
+}));
+
+test('a tree record that was archived with its handle is reused like a policy\'s', () => fixture(async f => {
+  asTreeRecord(f.verification); f.verification.login = 'contributor'; f.write();
+  f.input.recovered = { verification: f.verification, receipt: { ...f.input.identity, runId: '123', runAttempt: 2, pullRequest: 12 }, base: 'results/policy-submissions/x' };
+  await policy.prepare(f.input);
+  assert.equal(JSON.parse(fs.readFileSync('artifacts/verification.json')).login, 'contributor');
+}));
+
 for (const reused of [false, true]) test(`a ${reused ? 'reused receipt' : 'source-bound artifact'} cannot publish build-time execution commands`, () => fixture(async f => {
   const source = TEXT + '#eval IO.println "canary"\n';
   f.verification.leanSource = source;
