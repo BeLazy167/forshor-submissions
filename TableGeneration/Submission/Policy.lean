@@ -238,7 +238,7 @@ def t2 : ShorLoweringSetup where
 /-! ===== the policy ===== -/
 
 def policy : ShorPolicySubmission where
-  bands := [(2348, t0), (349, t1), (92, t2)]
+  bands := [(2348, t0), (349, t1), (91, t2)]
   sorted := by decide
 
 end PolicySubmission
