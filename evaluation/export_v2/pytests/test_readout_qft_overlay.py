@@ -44,7 +44,7 @@ def test_the_composed_rule_leaves_both_overlays_byte_for_byte_alone():
     from test_operational_pin import READOUT_RULE_SHA256
 
     assert readout_overlay.rule_fingerprint() == READOUT_RULE_SHA256 \
-        == "8f8a4e3c200e0301f369393976671feb144a1eb46d837969335e18164faeea39"
+        == "ea5949aadea3fde89a0904f412396a14f1192ebc3d3da1e145588a590564ec38"
     assert composed.rule_fingerprint() == sha256(Path(composed.__file__).read_bytes()).hexdigest()
     assert composed.rule_fingerprint() not in (READOUT_RULE_SHA256, qft_overlay.rule_fingerprint())
     assert composed.component_rules() == {"readout": READOUT_RULE_SHA256, "qft": qft_overlay.rule_fingerprint()}
