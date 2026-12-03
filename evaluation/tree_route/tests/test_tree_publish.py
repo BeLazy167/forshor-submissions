@@ -129,6 +129,7 @@ def request_of(v, model, monkeypatch):
 
 
 @pytest.mark.slow
+@pytest.mark.engine
 def test_a_tree_record_is_publishable_and_its_request_ranks_its_numbers(tmp_path, monkeypatch):
     raw = fixture("ref_mixed")["raw"]
     v, model = record_for(tmp_path, raw)
@@ -158,6 +159,7 @@ def test_a_tree_record_is_publishable_and_its_request_ranks_its_numbers(tmp_path
 
 
 @pytest.mark.slow
+@pytest.mark.engine
 def test_the_panel_refuses_a_proof_module_that_states_another_peak_than_the_one_it_prices(tmp_path, monkeypatch):
     """The module's extra must be the priced peak's: the publisher builds the label from the module it was handed, and a
     module that states another extra is refused, never labelled."""
@@ -192,6 +194,7 @@ def band_request(model):
 
 
 @pytest.mark.slow
+@pytest.mark.engine
 def test_a_non_dyadic_tree_publishes(tmp_path, monkeypatch):
     raw = fixture("anneal_free_min_qt")["raw"]
     v, model = record_for(tmp_path, raw)
@@ -203,6 +206,7 @@ def test_a_non_dyadic_tree_publishes(tmp_path, monkeypatch):
 
 
 @pytest.mark.slow
+@pytest.mark.engine
 def test_a_proved_q_without_its_proof_module_is_refused(tmp_path):
     """Negative control: the row presents the PhaseProduct board's Q as kernel-checked, so a record without the module
     that proves it, or whose module states another number, is refused by name."""

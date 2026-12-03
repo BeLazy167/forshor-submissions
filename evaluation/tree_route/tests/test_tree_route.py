@@ -352,6 +352,7 @@ def run(tmp_path, doc=None, source=None, **lake):
                          full_extras=lambda raw: {4095: 416, 4096: 416}), fake
 
 
+@pytest.mark.engine
 def test_a_well_formed_mixed_tree_is_verified_with_its_proved_qubit_count(tmp_path):
     result, fake = run(tmp_path)
     assert result["status"] == "success", result
@@ -368,6 +369,7 @@ def test_a_well_formed_mixed_tree_is_verified_with_its_proved_qubit_count(tmp_pa
     assert result["digest"] == verify.digest_of(document()["raw"])
 
 
+@pytest.mark.engine
 def test_stages_refuse_or_withhold_at_the_stage_that_fails(tmp_path):
     # Fails if a stage's failure is reported under another stage or status.
     assert run(tmp_path / "a", source="namespace PolicySubmission\n")[0]["phase"] == "source"
@@ -394,6 +396,7 @@ def test_a_printed_document_the_mirror_disagrees_with_is_unverified(tmp_path):
     assert (result["status"], result["phase"]) == ("unverified", "mirror")
 
 
+@pytest.mark.engine
 def test_a_non_dyadic_tree_is_verified_with_its_point_rule(tmp_path):
     raw = fixture("anneal_free_min_qt")["raw"]
     result = run(tmp_path, doc=document(raw))[0]

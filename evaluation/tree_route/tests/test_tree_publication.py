@@ -37,7 +37,7 @@ from export_v2.canon import sha256_hex  # noqa: E402
 from tree_route import starter  # noqa: E402
 from tree_route.tests.test_tree_publish import published, record_for, tree_source  # noqa: E402
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.engine]
 
 FULL_RUN_IMPORT = "ForShor.ShorVerification.Framework.FullRunDesign"
 COMPARATOR_IMPORT = "ForShor.ShorVerification.Framework.ComparatorChoice"

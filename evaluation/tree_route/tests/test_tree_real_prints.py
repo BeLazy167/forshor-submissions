@@ -23,7 +23,7 @@ from export_v2 import pp_provider
 from tree_route.tests import test_tree_publication as P
 from test_hybrid_publication import ctx  # noqa: E402,F401  (fixture; the import above puts its directory on the path)
 
-pytestmark = [pytest.mark.slow, pytest.mark.skipif(bool(pp_provider.TreeProvider.awaiting_proofs),
+pytestmark = [pytest.mark.slow, pytest.mark.engine, pytest.mark.skipif(bool(pp_provider.TreeProvider.awaiting_proofs),
                                                   reason="a selector's proofs are still awaited: the tree is refused by name")]
 
 PRINTS = Path(__file__).resolve().parent / "prints"
