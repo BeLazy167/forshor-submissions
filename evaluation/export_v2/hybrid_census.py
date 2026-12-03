@@ -796,6 +796,37 @@ def selection_of(document, cutoffs: Cutoffs) -> Dict[str, Any]:
     return out
 
 
+#: The `lowerer` record of a tree's hybrid block (ForShor `HRSHybrid.TreeProofs.record`): the lowerer instance the
+#: hybrid's theorems are read at and the theorems the block's census, core and circuit rest on. Its fields are bound as
+#: printed, never composed here, so a panel cites exactly what ForShor printed for that tree.
+LOWERER_KEY = "lowerer"
+LOWERER_FIELDS = ("kind", "reading", "instance", "facts", "obligations", "angle_free", "theorems", "premises")
+LOWERER_THEOREMS = ("census", "core_error", "circuit", "driver")
+AQFT_DRIVER_KEY = "submitted_aqft_driver"
+
+
+def bind_lowerer(block: Dict[str, Any], document: Dict[str, Any], provider) -> Dict[str, Any]:
+    """The `lowerer` record a provider's printed hybrid block carries, checked for shape and for what the document
+    selects, and returned as printed (the panel's `evidence.lowerer`). A policy's block has none: its theorems are read
+    at `ofPolicy P`, which is what a band policy is."""
+    record = block.get(LOWERER_KEY)
+    need(isinstance(record, dict) and set(record) == set(LOWERER_FIELDS), "R:hybrid-lowerer",
+         f"the hybrid block's {LOWERER_KEY} record must have exactly the fields {list(LOWERER_FIELDS)}")
+    need(record["kind"] == provider.route, "R:hybrid-lowerer",
+         f"the record is for a {record['kind']!r} lowerer, the submission is a {provider.route!r}")
+    for name in ("reading", "instance", "facts", "obligations", "angle_free", "premises"):
+        need(isinstance(record[name], str) and record[name], "R:hybrid-lowerer", f"the record's {name} is not a name or text")
+    theorems = record["theorems"]
+    need(isinstance(theorems, dict) and set(theorems) <= set(LOWERER_THEOREMS) and {"census", "core_error"} <= set(theorems),
+         "R:hybrid-lowerer", f"the record's theorems must name census and core_error and may name {LOWERER_THEOREMS}")
+    for group, names in theorems.items():
+        need(isinstance(names, list) and names and all(isinstance(n, str) and n for n in names) and len(set(names)) == len(names),
+             "R:hybrid-lowerer", f"the record's {group} is not a list of distinct theorem names")
+    need(("driver" in theorems) == (AQFT_DRIVER_KEY in document), "R:hybrid-lowerer",
+         "the record names the approximate-QFT driver's theorems exactly when the document declares a driver")
+    return json.loads(json.dumps(record))
+
+
 def bind_compiled_hybrid(policy, document, *, verifier_pin, lean_source, selection=None, provider=None) -> Bound:
     """Bind one compiled hybrid export (see the module docstring for the order of the checks). Returns the `Bound` census.
 
@@ -843,6 +874,8 @@ def bind_compiled_hybrid(policy, document, *, verifier_pin, lean_source, selecti
         else:
             need(document["schema"] == COHERENT_SCHEMA, "R:hybrid-readout", "a coherent hybrid needs a coherent export")
             _check_retained(fa, document)
+        if provider is not None:
+            evidence["lowerer"] = bind_lowerer(block, document, provider)
         digest = policy_digest(policy.to_json())
         if provider is None:
             need(policy_digest(policy_from_document(eng, document).to_json()) == digest, "R:hybrid-policy",
@@ -967,6 +1000,7 @@ def selective_kick_inventory(lp, rows) -> Dict[str, Any]:
 
 def bind_tree_hybrid(pp, document, *, lean_source: bytes = b"") -> Bound:
     """`bind_compiled_hybrid` for a tree submission's printed document: its `hybrid` block (ForShor
-    `HRSHybrid.lowererExtension` at `PhaseProductLowerer.ofTree`) checked against the tree's own provider."""
+    `HRSHybrid.lowererExtension` at `PhaseProductLowerer.ofTree`) checked against the tree's own provider, and its
+    `lowerer` record (the hybrid's theorems, read at that lowerer) bound as printed (`bind_lowerer`)."""
     from .comparator_overlay import VERIFIER_PIN
     return bind_compiled_hybrid(pp.policy, document, verifier_pin=VERIFIER_PIN, lean_source=lean_source, provider=pp)

@@ -62,11 +62,40 @@ def measured(**extra):
     return {"submitted_readout": "semiclassical", **extra}
 
 
+def lowerer_record(driver=False, measured=True):
+    """The `lowerer` record ForShor's tree print puts in the hybrid block (`HRSHybrid.TreeProofs.record`)."""
+    theorems = {"census": ["Hybrid.siteList_rows", "Hybrid.census_coreFor"], "core_error": ["Hybrid.hybridCore_error"],
+                "circuit": ["Hybrid.balancedMeasured2048_of" if measured else "Hybrid.balancedCoherent2048_of"]}
+    if driver:
+        theorems["driver"] = ["Hybrid.aqftLowSpec", "Hybrid.aqftHybridCore_peak"]
+    return {"kind": "tree", "reading": "the hybrid's theorems are read at ofTree P t",
+            "instance": "Shor.PhaseProductLowerer.ofTree", "facts": "Shor.PhaseProductLowerer.ofTreeFacts",
+            "obligations": "Shor.PhaseProductLowerer.treeObligations",
+            "angle_free": "Shor.PhaseProductLowerer.ofTree_angleFree", "theorems": theorems,
+            "premises": "the pools printed in `pools` fit the hybrid's sites"}
+
+
 def recorded_hybrid(key):
-    """The hybrid selection keys of a recorded export (`_hybrid_support.DOCS[key]`), as a tree prints them."""
+    """The hybrid selection keys of a recorded export (`_hybrid_support.DOCS[key]`), as a tree prints them: the hybrid
+    block carries the tree's `lowerer` record."""
     import _hybrid_support as S
-    doc = S.raw(key)
-    return {k: doc[k] for k in ("submitted_readout", "submitted_comparator", "hybrid") if k in doc}
+    return with_lowerer(S.raw(key))
+
+
+def with_lowerer(doc):
+    keys = {k: copy.deepcopy(doc[k]) for k in ("submitted_readout", "submitted_comparator", "submitted_aqft_driver", "hybrid")
+            if k in doc}
+    keys["hybrid"]["lowerer"] = lowerer_record("submitted_aqft_driver" in keys, keys.get("submitted_readout") == "semiclassical")
+    return keys
+
+
+def recorded_hybrid_driver():
+    """The recorded hybrid export with an approximate-QFT driver (`data/aqft_hybrid_driver_B`): on the hybrid the driver's
+    roles are the hybrid's cuts, and the block's record names the driver's theorems."""
+    import gzip
+    import json
+    with gzip.open(EVALUATION / "export_v2" / "pytests" / "data" / "aqft_hybrid_driver_B.json.gz") as f:
+        return with_lowerer(json.load(f))
 
 
 #: id -> (printed selection keys, framework imports, declarations, the archive's axes beyond the readout)
@@ -103,12 +132,18 @@ CASES = {
     "hybrid-measured": (
         recorded_hybrid("B"), (COMPARATOR_IMPORT,), (SEMICLASSICAL, COMPARATOR), {"comparator": True}),
     "hybrid-coherent": (recorded_hybrid("A"), (COMPARATOR_IMPORT,), (COMPARATOR,), {"comparator": True}),
+    "hybrid-driver": (
+        recorded_hybrid_driver(), (COMPARATOR_IMPORT, AQFT_IMPORT),
+        (SEMICLASSICAL, COMPARATOR, "def submittedAqftDriver : Shor.AqftDriver := "
+                                    "{ work := .directCT 85, dataCarry := .arithmeticCT 85 }"),
+        {"comparator": True, "aqft": True}),
     "driver": (measured(submitted_aqft_driver=DRIVER), (AQFT_IMPORT,),
                (SEMICLASSICAL, "def submittedAqftDriver : Shor.AqftDriver := "
                                "{ work := .arithmeticCT 85, dataCarry := .directCT 85 }"), {"aqft": True}),
 }
 #: The selectors a case names, in `pp_provider.TREE_SELECTORS_AWAITING_PROOFS`'s words.
-SELECTORS = {"hybrid-measured": "hrs-pp-hybrid", "hybrid-coherent": "hrs-pp-hybrid", "driver": "aqft-driver"}
+SELECTORS = {"hybrid-measured": "hrs-pp-hybrid", "hybrid-coherent": "hrs-pp-hybrid", "hybrid-driver": "hrs-pp-hybrid",
+             "driver": "aqft-driver"}
 
 
 def awaiting(case):
@@ -194,9 +229,17 @@ def test_a_tree_is_verified_and_published_as_a_band_policy_is(case, tmp_path, mo
         view = pp_provider.TreeProvider(v["printed"]["raw"]).export_view(intake_v2.without_primitive(v["printed"]))
         assert readout["irSha256"] == sha256_hex(view) and readout["sourceSha256"] == hashlib.sha256(
             v["leanSource"].encode()).hexdigest()
-        assert request["submission"]["verification"]["readout"] == readout
+        # on the hybrid with a driver, the request's readout evidence is bound on the document with the driver's cuts
+        # restated (`intake_v2.aqft_folded`), for a policy as for a tree
+        sent = readout
+        if hybrid and axes.get("aqft"):
+            folded = intake_v2.aqft_folded(intake_v2.fallback_rotations(view, hybrid=True)[0])
+            sent = pp_provider.TreeProvider(v["printed"]["raw"]).readout_evidence(
+                folded, readout["verifierPin"], v["leanSource"].encode())
+            assert sent["irSha256"] != readout["irSha256"]
+        assert request["submission"]["verification"]["readout"] == sent
         for p in request["priced"]:
-            assert p["panel"]["verification"]["readout"] == readout
+            assert p["panel"]["verification"]["readout"] == sent
     else:
         assert "readout" not in request["submission"]["verification"]
 
@@ -210,12 +253,15 @@ def test_a_tree_is_verified_and_published_as_a_band_policy_is(case, tmp_path, mo
         assert all("primitive" in p["panel"]["fullRun"] for p in full.values())
         assert all(p["panel"]["primitive"]["primitive"] == "catalyticB2" and p["row"]["T"] == p["panel"]["primitive"]["rankedT"]
                    for p in request["priced"] if p["board"] == "pp")
-    if axes.get("aqft"):
+    if axes.get("aqft") and not hybrid:
         assert all("aqft" in p["panel"]["fullRun"] for p in full.values())
     if hybrid:
         assert "hybrid" in full[mapping.HYBRID_DELTA]["panel"]["fullRun"]
         assert full[mapping.HYBRID_DELTA]["panel"]["fullRun"]["hybrid"]["evidence"]["policyDigest"] == \
             request["submission"]["policyDigest"]
+        # the panel cites the lowerer record exactly as ForShor printed it
+        assert full[mapping.HYBRID_DELTA]["panel"]["fullRun"]["hybrid"]["evidence"]["lowerer"] == \
+            v["printed"]["hybrid"]["lowerer"]
 
 
 @pytest.mark.parametrize("case", [c for c in SELECTORS])
@@ -234,7 +280,8 @@ def cut_hybrid(tmp_path, cut):
     """The recorded hybrid export F (members cut at `cut`) as a tree's print, with the tree's source declaring the cut."""
     import test_hybrid_publication as H
     doc, _ = H.cut_members(cut)
-    keys = {k: doc[k] for k in doc if k.startswith("submitted_") or k == "hybrid"}
+    keys = {k: copy.deepcopy(doc[k]) for k in doc if k.startswith("submitted_") or k == "hybrid"}
+    keys["hybrid"]["lowerer"] = lowerer_record(measured=keys.get("submitted_readout") == "semiclassical")
     imports, declarations = (COMPARATOR_IMPORT,), (SEMICLASSICAL, COMPARATOR,
                                                    "def submittedHybridApproxCT : Shor.HybridApproxCT := { wide := some "
                                                    f"{cut}, carry := some {cut}, accum := some {cut}, low := some {cut} }}")
@@ -262,3 +309,24 @@ def test_a_hybrid_that_fits_the_1e2_pool_alone_publishes_full_at_1e2_and_pp_at_f
     request, _ = published(v, model, monkeypatch)
     assert sorted((p["board"], p["delta"]) for p in request["priced"]) == sorted(
         [("pp", d) for d in mapping.DELTA_KEYS] + [("full", "1e-2")])
+
+
+def test_a_hybrid_block_without_its_lowerer_record_is_refused_at_verification_by_name(tmp_path):
+    """The tree's hybrid block names the lowerer its theorems are read at; a block without it, for another kind of
+    lowerer, with a field it does not know, or whose driver theorems do not follow the document, is refused."""
+    if awaiting("hybrid-measured"):
+        pytest.skip("this selector's proofs are over the tree's lowerer")
+    keys = recorded_hybrid("B")
+    drop = copy.deepcopy(keys)
+    del drop["hybrid"]["lowerer"]
+    kind = copy.deepcopy(keys)
+    kind["hybrid"]["lowerer"]["kind"] = "policy"
+    extra = copy.deepcopy(keys)
+    extra["hybrid"]["lowerer"]["note"] = "x"
+    driver = copy.deepcopy(keys)
+    driver["hybrid"]["lowerer"]["theorems"]["driver"] = ["Hybrid.aqftLowSpec"]
+    for i, bad in enumerate((drop, kind, extra, driver)):
+        raw = starter.EXAMPLES["bands"]()
+        v, _ = record_for(tmp_path / str(i), raw, bad, source=tree_source(raw, (COMPARATOR_IMPORT,), (SEMICLASSICAL, COMPARATOR)))
+        assert v["status"] == "refused" and v["phase"] == "forshor", v
+        assert "R:hybrid-lowerer" in v["detail"], v["detail"]
