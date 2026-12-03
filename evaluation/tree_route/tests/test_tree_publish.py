@@ -74,11 +74,16 @@ def tree_source(raw, imports=(), declarations=()):
     return (body + "\n".join(("", *declarations, "")) + "\nend TreePolicySubmission" + tail)
 
 
-def record_for(tmp_path, raw, extra_doc=None, source=None):
+def record_for(tmp_path, raw, extra_doc=None, source=None, printed=None):
+    """The verification record of `raw`. The scripted lake prints `printed` (a document ForShor printed) when given, else the
+    tree's own data with `extra_doc`'s keys and the palette's `board_tables`."""
     from export_v2 import epoch, point_rule
     model = epoch.model_of()
-    doc = dict(document(raw), **(extra_doc or {}))
-    doc["board_tables"] = board_tables_field(point_rule.policy_rule(publish.policy_json_of(raw)))
+    if printed is not None:
+        doc = copy.deepcopy(printed)
+    else:
+        doc = dict(document(raw), **(extra_doc or {}))
+        doc["board_tables"] = board_tables_field(point_rule.policy_rule(publish.policy_json_of(raw)))
     lake = FakeLake(tmp_path / "tree", doc)
     source = (source or starter.template(raw)).encode("utf-8")
     v = verify.verify(source, forshor_tree=None, workdir=tmp_path / "work", lake=lake,

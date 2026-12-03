@@ -165,6 +165,11 @@ CASES = {
                (SEMICLASSICAL, "def submittedAqftDriver : Shor.AqftDriver := "
                                "{ work := .arithmeticCT 85, dataCarry := .directCT 85 }"), {"aqft": True}),
 }
+#: Cases with no scripted selection keys: only a real print (`test_tree_real_prints`) says what ForShor prints for them. The
+#: mixed tree (explicit nodes beside band tables) with the hybrid, whose census is its own recursion's.
+PRINT_ONLY = {
+    "hybrid-mixed": ({}, (COMPARATOR_IMPORT,), (SEMICLASSICAL, COMPARATOR), {"comparator": True}),
+}
 #: The selectors a case names, in `pp_provider.TREE_SELECTORS_AWAITING_PROOFS`'s words.
 SELECTORS = {"hybrid-measured": "hrs-pp-hybrid", "hybrid-coherent": "hrs-pp-hybrid", "hybrid-driver": "hrs-pp-hybrid",
              "hybrid-coherent-synthesis": "hrs-pp-hybrid", "hybrid-driver-synthesis": "hrs-pp-hybrid", "driver": "aqft-driver"}
@@ -188,7 +193,7 @@ def params():
 
 
 def tree_for(case):
-    return starter.EXAMPLES["bands"]() if case.startswith("hybrid") else starter.EXAMPLES["mixed"]()
+    return starter.EXAMPLES["bands"]() if case.startswith("hybrid") and case not in PRINT_ONLY else starter.EXAMPLES["mixed"]()
 
 
 def catalyst_words(monkeypatch):
@@ -209,18 +214,31 @@ def catalyst_words(monkeypatch):
     monkeypatch.setattr(B, "run_driver", driver)
 
 
-def run(case, tmp_path, monkeypatch):
-    keys, imports, declarations, axes = CASES[case]
+def case_source(case):
+    """`(tree, source)` of a case: the tree and the source that declares its selectors."""
+    _, imports, declarations, _ = {**CASES, **PRINT_ONLY}[case]
+    raw = tree_for(case)
+    return raw, tree_source(raw, imports, declarations)
+
+
+def run(case, tmp_path, monkeypatch, printed=None):
+    """`(verification, model, axes)` of a case. `printed` is the document ForShor printed for the case's source (a real
+    print, `test_tree_real_prints`); without it the scripted lake prints the tree's own data and the case's selection keys."""
+    keys, imports, declarations, axes = {**CASES, **PRINT_ONLY}[case]
     if axes.get("full_primitive"):
         catalyst_words(monkeypatch)
-    raw = tree_for(case)
-    v, model = record_for(tmp_path, raw, copy.deepcopy(keys), source=tree_source(raw, imports, declarations))
+    raw, source = case_source(case)
+    v, model = record_for(tmp_path, raw, copy.deepcopy(keys), source=source, printed=printed)
     return v, model, axes
 
 
 @pytest.mark.parametrize("case", params())
 def test_a_tree_is_verified_and_published_as_a_band_policy_is(case, tmp_path, monkeypatch):
     v, model, axes = run(case, tmp_path, monkeypatch)
+    assert_published_as_a_band_policy_is(v, model, axes, monkeypatch)
+
+
+def assert_published_as_a_band_policy_is(v, model, axes, monkeypatch):
     assert v["status"] == "success", v.get("detail")
     request, archive = published(v, model, monkeypatch)
 
