@@ -596,14 +596,16 @@ def test_a_readout_variant_and_a_primitive_variant_divide_the_boards_the_other_w
         assert entry_of(checkout, HEAD2)["boards"] == boards, name
 
 
-def test_a_primitive_that_also_changes_the_full_run_is_its_own_primitive_on_both_boards(tmp_path):
-    # Fails if the boards are read off one axis rather than the union: an entry that re-prices BOTH rows surrenders
-    # nothing to the earlier entry, so it is its own base and names both boards.
+def test_a_primitive_that_also_changes_the_full_run_claims_the_full_board_and_is_refused_next_to_a_same_readout_row(tmp_path):
+    # Fails if the boards are read off one axis rather than the union: an entry that re-prices BOTH rows claims the full board
+    # as well, and the publisher keeps one design per readout there, so it is a repeat of the earlier same-readout entry.
     checkout = plain(tmp_path)
     put(checkout)
-    put(checkout, verification(SOURCE2, created="2026-11-09T10:00:00Z"), head=HEAD2, source=SOURCE2,
-        primitive=B2, design=BANDED)
-    assert entry_of(checkout, HEAD2)["boards"] == ["pp", "full"]
+    before = (checkout / ap.INDEX_PATH).read_bytes()
+    with pytest.raises(ap.DuplicatePolicy, match="full-board readout rule"):
+        put(checkout, verification(SOURCE2, created="2026-11-09T10:00:00Z"), head=HEAD2, source=SOURCE2,
+            primitive=B2, design=BANDED)
+    assert (checkout / ap.INDEX_PATH).read_bytes() == before
 
 
 @pytest.mark.parametrize("primitive", [None, B2, B3])
@@ -714,16 +716,59 @@ def test_a_design_bearing_entry_names_the_design_because_nothing_else_records_it
 
 
 @pytest.mark.parametrize("first,second", [(None, BANDED), (BANDED, None), (BANDED, CATALYTIC)])
-def test_your_own_policy_with_another_qft_design_is_a_full_only_variant(first, second, tmp_path):
-    # Fails if the design is left out of the planner's comparison: two designs of one policy would be refused as
-    # repeats of each other, and a design would be invisible to the variant rule that divides the boards.
+def test_your_own_policy_with_another_qft_design_is_refused_next_to_a_same_readout_full_board_row(first, second, tmp_path):
+    # A QFT design re-prices the full run, at mapping.DESIGN_DELTA, and nothing else; the publisher keeps one design per
+    # readout on that board, so a second same-readout design is a repeat (the design is still part of the planner's comparison:
+    # only the refusal's name tells the two repeats apart).
     checkout = plain(tmp_path)
     assert put(checkout, design=first) is True
+    before = (checkout / ap.INDEX_PATH).read_bytes()
+    with pytest.raises(ap.DuplicatePolicy, match="full-board readout rule"):
+        put(checkout, verification(SOURCE2, created="2026-11-09T10:00:00Z"), head=HEAD2, source=SOURCE2, design=second)
+    assert (checkout / ap.INDEX_PATH).read_bytes() == before
+
+
+AQFT_47 = {"schema": ap.AQFT_SCHEMA, "dataCarry": {"choice": "arithmeticCT", "t": 47}, "scratch": {"choice": "arithmeticCT", "t": 47}, "work": {"choice": "arithmeticCT", "t": 47}}
+AQFT_46 = {"schema": ap.AQFT_SCHEMA, "dataCarry": {"choice": "arithmeticCT", "t": 46}, "scratch": {"choice": "arithmeticCT", "t": 45}, "work": {"choice": "arithmeticCT", "t": 46}}
+
+
+@pytest.mark.parametrize("readout", ["coherent", "semiclassical"])
+def test_a_same_readout_variant_of_your_own_published_full_board_row_is_refused_early(readout, tmp_path):
+    # Fails if the planner admits a full-board variant that the publisher can only refuse (PRs 195 and 213: the same policy with
+    # a different AQFT driver archived as a full-only variant, then "HTTP 400: This participant already has the <readout> design
+    # for this policy"). The publisher keeps one coherent and one measured design per participant per policy on the full board.
+    checkout = plain(tmp_path)
+    assert put(checkout, readout=readout, aqft=AQFT_47) is True
+    before = (checkout / ap.INDEX_PATH).read_bytes()
+    with pytest.raises(ap.DuplicatePolicy, match="already submitted") as refused:
+        put(checkout, verification(SOURCE2, created="2026-11-09T10:00:00Z"), head=HEAD2, source=SOURCE2, readout=readout, aqft=AQFT_46)
+    assert refused.value.duplicate_of["policyId"] == HEAD and refused.value.duplicate_of["sameParticipant"] is True
+    assert "full-board readout rule" in str(refused.value), "the refusal names which check found it"
+    assert (checkout / ap.INDEX_PATH).read_bytes() == before, "the refused variant wrote nothing"
+
+
+def test_another_readout_with_another_aqft_driver_is_still_a_full_only_variant(tmp_path):
+    # The rule is per readout: the other readout's design is the one extra full-board entry the publisher allows.
+    checkout = plain(tmp_path)
+    assert put(checkout, readout="semiclassical", aqft=AQFT_47) is True
     assert put(checkout, verification(SOURCE2, created="2026-11-09T10:00:00Z"), head=HEAD2, source=SOURCE2,
-               design=second) is True
-    variant = entry_of(checkout, HEAD2)
-    assert variant.get("design") == second
-    assert variant["boards"] == ["full"], "a QFT design re-prices the full run, at mapping.DESIGN_DELTA, and nothing else"
+               readout="coherent", aqft=AQFT_46) is True
+    assert entry_of(checkout, HEAD2)["boards"] == ["full"]
+
+
+def test_a_same_readout_primitive_variant_that_claims_only_the_standalone_board_is_still_allowed(tmp_path):
+    # The publisher's check does not run for a submission that claims no full board, so this variant publishes.
+    checkout = plain(tmp_path)
+    assert put(checkout) is True
+    assert put(checkout, verification(SOURCE2, created="2026-11-09T10:00:00Z"), head=HEAD2, source=SOURCE2, primitive="catalyticB2") is True
+    assert entry_of(checkout, HEAD2)["boards"] == ["pp"]
+
+
+def test_another_participants_same_readout_variant_is_not_refused_by_this_rule(tmp_path):
+    checkout = plain(tmp_path)
+    assert put(checkout, readout="semiclassical", aqft=AQFT_47) is True
+    assert put(checkout, verification(SOURCE2, created="2026-11-09T10:00:00Z"), head=HEAD2, source=SOURCE2, login="someone-else",
+               readout="semiclassical", aqft=AQFT_46) is True
 
 
 def test_the_same_policy_with_the_same_design_is_still_a_repeat(tmp_path):
@@ -852,14 +897,14 @@ def test_a_synthesis_entry_records_its_resolution_and_an_expected_t_kind(tmp_pat
         ap.check_entry({"policy_id": HEAD, "synthesis": FALLBACK_ALL, "tKind": "deterministic"})
 
 
-def test_another_synthesis_resolution_is_a_full_only_variant_and_the_same_one_a_repeat(tmp_path):
-    # Fails if the planner compares the spelling or ignores the axis: a different resolution is a variant of the earlier
-    # entry on the full board only; the same resolution is the repeat the rules refuse.
+def test_another_synthesis_resolution_is_a_same_readout_full_board_repeat_like_the_same_one(tmp_path):
+    # A synthesis resolution re-prices the full run, so a different resolution next to a same-readout full-board row is
+    # refused by the full-board readout rule, and the same resolution by the planner's own comparison.
     checkout = plain(tmp_path)
     put(checkout, synthesis=FALLBACK_ALL)
-    assert put(checkout, verification(SOURCE2, created="2026-11-09T10:00:00Z"), head=HEAD2, source=SOURCE2,
-               synthesis=resolved(step2="direct")) is True
-    assert entry_of(checkout, HEAD2)["boards"] == ["full"]
+    with pytest.raises(ap.DuplicatePolicy, match="full-board readout rule"):
+        put(checkout, verification(SOURCE2, created="2026-11-09T10:00:00Z"), head=HEAD2, source=SOURCE2,
+            synthesis=resolved(step2="direct"))
     with pytest.raises(ap.DuplicatePolicy, match="already submitted"):
         put(checkout, verification(SOURCE3, created="2026-11-10T10:00:00Z"), head=HEAD3, source=SOURCE3,
             synthesis=dict(FALLBACK_ALL))
