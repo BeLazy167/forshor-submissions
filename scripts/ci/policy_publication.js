@@ -15,6 +15,12 @@ const strictUtf8 = new TextDecoder('utf-8', { fatal: true });
 
 const MEASURED_SCHEMA = 'forshor.policy-submission-semiclassical/v1';
 
+const POLICY_SCHEMA = 'forshor.policy-verification/v1';
+// A tree submission's record (evaluation/tree_route/verify.py, run by scripts/policy_verifier.py) has its own schema and is made for the
+// repository, not for a handle, so it carries no `login`; a band policy's record is made with `--login` and does.
+const TREE_SCHEMA = 'forshor.tree-policy-verification/v1';
+const isTreeRecord = verification => verification.schema === TREE_SCHEMA && verification.route === 'tree';
+
 // A compiled per-family QFT design rides only on the semiclassical (measured) document; intake's check_full_run_binding
 // is the real gate for what it may contain. Anywhere else the key means a coherent export carrying a design.
 function requireOrdinaryExport(verification) {
@@ -83,7 +89,10 @@ async function prepare({ github, context, core, run, pr, identity, result, recov
     if (result.policy?.digest !== verification.digest) throw new Error('Policy verification digest changed');
   }
   const source = await content(github, context, SOURCE, pr.headSha);
-  if (verification.schema !== 'forshor.policy-verification/v1' || verification.login !== login
+  // A tree's record gets the handle here, from GitHub's author of this PR (never from the artifact): the same binding a band policy's carries,
+  // and intake re-checks it against --login. A record that names any other handle is still refused below.
+  if (isTreeRecord(verification) && verification.login === undefined) verification.login = login;
+  if ((verification.schema !== POLICY_SCHEMA && !isTreeRecord(verification)) || verification.login !== login
       || verification.leanSource !== source || verification.leanSha256 !== digest(source))
     throw new Error('Policy evidence does not match the GitHub author and exact submitted source');
   // Apply even to archived/reused evidence. Read GitHub's exact source as data;
