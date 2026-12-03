@@ -88,6 +88,31 @@ def test_the_label_depends_on_the_per_row_lean_peak_flag_and_defaults_to_not_eva
     assert default == flagged, "the flag changes the text and nothing else"
 
 
+@pytest.mark.parametrize("block", mapping.DESIGN_BLOCKS)
+def test_a_lean_evaluated_label_is_for_the_plain_reference_circuit_only(block):
+    """The proof behind the label states the balanced reference circuit's peak: a panel that prices a design (any block that
+    re-prices the run) is never labelled Lean-evaluated, for a band policy's row or a tree's."""
+    case = GOLDEN["cases"]["full_submission"]
+    kw = dict(epoch=GOLDEN["epoch"], row_id=case["rowId"], board=case["board"], delta=case["delta"], verification=case["panel"]["verification"])
+    assert mapping.reference_circuit_priced(case["view"]["full"])
+    view = copy.deepcopy(case["view"])
+    view["full"][block] = {}
+    assert not mapping.reference_circuit_priced(view["full"])
+    with pytest.raises(ValueError, match="plain balanced reference circuit"):
+        mapping.panel_of(view, lean_peak=True, **kw)
+
+
+def test_a_lean_evaluated_single_product_label_is_for_the_panel_without_a_primitive_only():
+    """A standalone primitive's own Q is the ranked one on a single-product board, so the kernel-checked number the label states
+    is not the ranked Q: the label is refused beside the primitive."""
+    case = GOLDEN["cases"]["ptp_planner"]
+    kw = dict(epoch=GOLDEN["epoch"], row_id=case["rowId"], board=case["board"], delta=case["delta"], verification=case["panel"]["verification"])
+    assert mapping.panel_of(case["view"], lean_peak=True, **kw)["qubitsLabel"] == mapping.PTP_LEAN_LABEL
+    view = {**copy.deepcopy(case["view"]), "primitive": {}}
+    with pytest.raises(ValueError, match="standalone primitive"):
+        mapping.panel_of(view, lean_peak=True, **kw)
+
+
 def test_the_epoch_model_keeps_negation_incrementer_and_names_the_engine_conventions():
     from export_v2 import epoch
     assert epoch.negation_label("gidney_circuit") == "incrementer"     # ForShor oneQubit; the engine's default

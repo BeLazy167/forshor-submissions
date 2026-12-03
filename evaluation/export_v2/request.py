@@ -33,7 +33,7 @@ def build_request(policy_json: Dict[str, Any], *, model: Dict[str, Any], store: 
                   accepted_ids: List[str], evaluation_key: str, base_generation: str, number: int,
                   forshor: Optional[Dict[str, Any]] = None, primitive_from: Optional[str] = None,
                   log: Callable[[str], None] = lambda s: None, full_run: Optional[Dict[str, Any]] = None,
-                  compiled: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                  compiled: Optional[Dict[str, Any]] = None, provider=None) -> Dict[str, Any]:
     """The coherent request. `full_run` is a coherent export's compiled exponent-only selection, bound and gated by
     the intake (`intake_v2.check_coherent_full_run_export`); its design is priced at `mapping.DESIGN_DELTA` by
     `qft_overlay` on the coherent run, exactly as `_build_request` prices any design. None (every other caller) builds the
@@ -46,11 +46,11 @@ def build_request(policy_json: Dict[str, Any], *, model: Dict[str, Any], store: 
                           archive_commit=archive_commit, accepted_ids=accepted_ids, evaluation_key=evaluation_key,
                           base_generation=base_generation, number=number, forshor=forshor,
                           primitive_from=primitive_from, log=log, **({"full_run": full_run} if full_run is not None else {}),
-                          **({"aqft": aqft} if aqft is not None else {}))
+                          **({"aqft": aqft} if aqft is not None else {}), **({"provider": provider} if provider is not None else {}))
 
 
 def build_measured_request(policy_json: Dict[str, Any], *, compiled, verifier_pin, lean_source, model,
-                           primitive_from=None, stored_evidence=None, **request_args) -> Dict[str, Any]:
+                           primitive_from=None, stored_evidence=None, provider=None, **request_args) -> Dict[str, Any]:
     """The measured request: `publish_verification` prices a qualified measured receipt through this entry point.
 
     A compiled full-run selection is admitted here, and only here: the verifier emits one
@@ -61,7 +61,11 @@ def build_measured_request(policy_json: Dict[str, Any], *, compiled, verifier_pi
 
     `stored_evidence` is a stored receipt's evidence recorded under an earlier verifier pin (`readout_pins`, ruling
     the stored-receipt rule): it is admitted against the evidence re-derived here, and the request then carries the pair it was recorded
-    under, as it did before the pin move."""
+    under, as it did before the pin move.
+
+    `provider` (a `pp_provider.PhaseProduct` that is not a band policy: a tree) prices the run through its own
+    recursion; the document is its printed export view and the readout evidence is `provider.readout_evidence`'s. Nothing
+    else differs."""
     from intake_v2 import Refused, check_full_run_binding
     from policy_options import check_measured_full_run_export
     from .readout_overlay import EPOCH, bind_compiled_readout
@@ -83,12 +87,13 @@ def build_measured_request(policy_json: Dict[str, Any], *, compiled, verifier_pi
     policy = eng.tables.Policy.from_json(policy_json)
     if policy.mode != eng.tables.PAIR or epoch_of(model) != EPOCH:
         raise ValueError("measured pricing supports only PhaseProduct under the current epoch")
-    evidence = bind_compiled_readout(policy, compiled, verifier_pin=verifier_pin, lean_source=lean_source)
+    evidence = (bind_compiled_readout(policy, compiled, verifier_pin=verifier_pin, lean_source=lean_source)
+                if provider is None else provider.readout_evidence(compiled, verifier_pin, lean_source))
     if stored_evidence is not None:
         from .readout_pins import admit
         evidence = admit(stored_evidence, evidence, stored_evidence=True)
     return _build_request(policy_json, model=model, readout=evidence, full_run=selection,
-                          primitive_from=primitive_from,
+                          primitive_from=primitive_from, **({"provider": provider} if provider is not None else {}),
                           **({"full_primitive": full_primitive} if full_primitive is not None else {}), **request_args,
                           **({"aqft": aqft} if aqft is not None else {}))
 
@@ -100,7 +105,7 @@ HYBRID_NEEDS_CURRENT_READOUT = ("an HRS-PP-hybrid price is a new row: its readou
 
 
 def build_hybrid_request(policy_json: Dict[str, Any], *, compiled, verifier_pin, lean_source, model,
-                         **request_args) -> Dict[str, Any]:
+                         provider=None, **request_args) -> Dict[str, Any]:
     """The HRS-PP-hybrid comparator's request: `publish_verification` prices a qualified hybrid receipt here.
 
     The compiled selection is bound here -- `intake_v2.compiled_comparator`, then
@@ -150,14 +155,28 @@ def build_hybrid_request(policy_json: Dict[str, Any], *, compiled, verifier_pin,
     policy = eng.tables.Policy.from_json(policy_json)
     if policy.mode != eng.tables.PAIR or epoch_of(model) != comparator_overlay.EPOCH:
         raise ValueError("hybrid pricing supports only PhaseProduct under the current epoch")
-    bound = comparator_overlay.bind_compiled_hybrid(policy, compiled, verifier_pin=verifier_pin,
-                                                    lean_source=lean_source, selection=selection)
+    bound = (comparator_overlay.bind_compiled_hybrid(policy, compiled, verifier_pin=verifier_pin,
+                                                     lean_source=lean_source, selection=selection) if provider is None
+             else bind_provider_hybrid(provider, compiled, lean_source=lean_source, selection=selection))
     readout = bound.evidence.get("readout") if bound.readout == "measured" else None
     if readout is not None and is_recorded(readout):
         raise ValueError(HYBRID_NEEDS_CURRENT_READOUT)
     return _build_request(policy_json, model=model, readout=readout, hybrid=bound, fallback=rotations or None,
+                          **({"provider": provider} if provider is not None else {}),
                           **({"full_primitive": full_primitive} if full_primitive is not None else {}), **request_args,
                           **({"aqft_hybrid": aqft} if aqft is not None else {}))
+
+
+def bind_provider_hybrid(provider, document, *, lean_source: bytes, selection=None):
+    """`comparator_overlay.bind_compiled_hybrid` for a provider's document (a tree's): the census checked against the
+    provider's own reserves and peaks (`hybrid_census`), the readout evidence from `provider.readout_evidence`, and the
+    design and route admitted by the overlay, as it admits a band policy's."""
+    from . import comparator_overlay, hybrid_census
+    bound = hybrid_census.bind_compiled_hybrid(provider.policy, document, verifier_pin=comparator_overlay.VERIFIER_PIN,
+                                                lean_source=lean_source, selection=selection, provider=provider)
+    admitted = comparator_overlay.check_design(bound.design, bound.readout, bound, bound.scaled_route)
+    bound.evidence["verdict"] = admitted["verdict"]
+    return bound
 
 
 def hybrid_gated(compiled: Dict[str, Any]) -> Dict[str, Any]:
@@ -424,7 +443,7 @@ def _build_request(policy_json, *, model, store, head_sha, pull_number, github_l
                    archive_commit, accepted_ids, evaluation_key, base_generation, number, forshor=None,
                    readout=None, full_run=None, primitive_from=None, primitive=None, preparation=None,
                    primitive_evidence=None, hybrid=None, full_primitive=None, fallback=None,
-                   pp_preparation=None, aqft=None, aqft_hybrid=None,
+                   pp_preparation=None, aqft=None, aqft_hybrid=None, provider=None,
                    log=lambda s: None):
     # First, before any evidence lookup or any pricing: a compiled selection this pipeline cannot convert is
     # reported, never priced as the default, and no part of a request is built for it. A selection that DOES
@@ -505,7 +524,7 @@ def _build_request(policy_json, *, model, store, head_sha, pull_number, github_l
         if not on:
             continue
         full_here = "full" in on
-        views = pricing.price_views(policy, f"Submission {head_sha[:12]}", delta, on,
+        views = pricing.price_views(policy if provider is None else provider, f"Submission {head_sha[:12]}", delta, on,
                                     **({"measured": True} if readout else {}),
                                     **({"design": design} if design and delta == mapping.DESIGN_DELTA else {}),
                                     **({"fallback": fallback} if fallback and delta == mapping.DESIGN_DELTA else {}),
@@ -544,7 +563,8 @@ def _build_request(policy_json, *, model, store, head_sha, pull_number, github_l
         for board in on:
             log(f"priced {board} {delta}")
             detail = mapping.panel_path(epoch, head_sha, board, delta)
-            panel = mapping.panel_of(views[board], epoch=epoch, row_id=head_sha, board=board, delta=delta, verification=verification)
+            panel = (mapping.panel_of if provider is None else provider.panel)(
+                views[board], epoch=epoch, row_id=head_sha, board=board, delta=delta, verification=verification)
             row = mapping.row_of(panel, origin="submission", name=f"{github_login}_sub{number}", created_at=submitted_at, pull_request_url=pr_url,
                                  submission_id=head_sha, detail=detail)
             priced.append({"board": board, "delta": delta, "row": row, "panel": panel})

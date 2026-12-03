@@ -23,7 +23,7 @@ INPUTS = ["TableGeneration", "TableGeneration.lean", "scripts/verifier.py",
           "scripts/memcap.py", "scripts/tree_copy.py", "scripts/PTPPolicyReport.lean", "scripts/BandedPolicyReport.lean",
           "scripts/policy_json_to_lean.py", "scripts/ptp_policy_json_to_lean.py", "scripts/ci/policy_source.py",
           "evaluation/policy-trees.json", "evaluation/intake_v2.py", "evaluation/starter/pack/harness/policy_options.py",
-          "evaluation/export_v2", "evaluation/export_v2/data/synthesis", "evaluation/engine"]
+          "evaluation/export_v2", "evaluation/export_v2/data/synthesis", "evaluation/engine", "evaluation/tree_route"]
 
 
 def identity(root: Path, head: str) -> dict:

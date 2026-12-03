@@ -131,8 +131,24 @@ def _aqft_block(result: Raw) -> Raw:
     return panel_block(result)
 
 
+#: The blocks a full-run panel carries when its ranked price is not the engine's own: a measured readout, a QFT design,
+#: both, the HRS-PP-hybrid, the approximate-QFT driver, catalyticB2, the synthesis methods (and the catalytic steps,
+#: which ride on the readout and design blocks). Each re-prices the whole run, and its qubit count with it.
+DESIGN_BLOCKS = ("readout", "qft", "readoutQft", "hybrid", "aqft", "primitive", "expected", "synthesis")
+
+
+def reference_circuit_priced(full: Raw) -> bool:
+    """Whether the full-board price is the plain balanced reference circuit's: no design block, so the ranked Q is the engine's own
+    live peak. A proof of that peak (Lean's `ReferenceBalancedPeakIs`, for a band policy's board row or for a tree's own module) is
+    about that circuit and no other."""
+    return not any(key in full for key in DESIGN_BLOCKS)
+
+
 def full_run_of(view: Raw, lean_peak: Any = False) -> Raw:
     f = view["full"]
+    if lean_peak and not reference_circuit_priced(f):
+        raise ValueError("a full-board Q is labelled as Lean-evaluated only for the plain balanced reference circuit, and this "
+                         "panel prices a design (" + ", ".join(k for k in DESIGN_BLOCKS if k in f) + ")")
     cc = f["cross_checks"]
     return {
         "T": f["T"], "TBase": f["T_base"], "rotations": f["rotations"], "tPerRotation": f["T_per_rotation"], "eps": f["eps"],
@@ -214,6 +230,9 @@ def panel_of(view: Raw, *, epoch: str, row_id: str, board: str, delta: str, veri
     `lean_peak`: Lean's kernel has evaluated this policy's qubit peak (per row; False until a manifest says so); only the qubit label and
     rule depend on it: the full run's (PhaseProduct) and, on the PhaseTripleProduct board, the panel's own."""
     qubits_label, qubits_rule = view["qubits_label"], view["qubits_rule"]
+    if lean_peak and "primitive" in view:
+        raise ValueError("a panel's Q is labelled as Lean-evaluated only for the plain circuit its proof states, and this panel "
+                         "prices a standalone primitive: the primitive's own Q is the ranked one")
     if lean_peak and board == "ptp":
         qubits_label, qubits_rule = PTP_LEAN_LABEL, ptp_lean_rule(qubits_rule, row_id)
     sc, gl = view.get("scan_cross_check"), view.get("grid_leaf_cross_check")

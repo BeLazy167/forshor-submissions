@@ -142,12 +142,29 @@ def parse_phase(design):
         _require(is_catalytic_step(value),
                  f"phase-product step {step!r}: {value!r} is not a catalytic step; only "
                  f"{{'backend': 'catalytic', 'max_error': ...}} is priced, and a step at the default route is omitted")
-        extra = sorted(set(value) - {"backend", "max_error"})
+        extra = sorted(set(value) - {"backend", "max_error", "max_leaf_bits"})
         _require(not extra, f"phase-product step {step!r}: unexpected keys {extra} in {dict(value)!r}")
         _require("max_error" in value,
                  f"phase-product step {step!r}: backend 'catalytic' needs a 'max_error'; without one there is no "
                  f"allowance to choose the gradient width against, and the step is refused")
         out[step] = (value["max_error"], allowance_of(step, value["max_error"]))
+        parse_cutoffs({step: value})
+    return out
+
+
+def parse_cutoffs(design):
+    """`{step: max_leaf_bits}` for the catalytic steps that declare a leaf-width cutoff. A step that declares one is
+    priced by the per-shape rule (`SHAPE_RULE`, `shape_plan`); a step without one by the single-shape rule
+    (`RULE_PHASE`, `plan_of`), as before."""
+    out = {}
+    for step in STEPS:
+        value = (design or {}).get(step)
+        if is_catalytic_step(value) and "max_leaf_bits" in value:
+            k = value["max_leaf_bits"]
+            _require(type(k) is int and k >= 1,
+                     f"phase-product step {step!r}: max_leaf_bits {k!r} is not a positive integer leaf width; the step "
+                     f"is refused, not priced")
+            out[step] = k
     return out
 
 
@@ -385,7 +402,7 @@ def enumerate_step(policy, c, step, grid, n_workers=None, rounds=None):
     return counts, roots
 
 
-def step_census(policy, coherent, step, *, grid=None, refuse=_refuse, census=None, n_workers=None):
+def step_census(policy, coherent, step, *, grid=None, refuse=_refuse, census=None, n_workers=None, sites_of_part=True):
     """Everything about one step that does not depend on its allowance: its factored census, the totals at every grid
     point, the leaf costs, and the Merkle roots and openings its reader checks. `grid` overrides the spec grid (tests
     only); `n_workers` the per-round enumeration's processes (`workers()` by default)."""
@@ -396,7 +413,8 @@ def step_census(policy, coherent, step, *, grid=None, refuse=_refuse, census=Non
     _check_engine(coherent, need)
     c = census if census is not None else leaf_census.leaf_census(policy, coherent, step)
     row = leaf_census.part_of(coherent, step)
-    need(int(row["rotations"]) == c.sites,
+    # A per-shape census (`shape_plan`) holds one shape's sites only; the whole step's are checked there.
+    need(not sites_of_part or int(row["rotations"]) == c.sites,
          f"phase-product step {step!r}: its leaves hold {c.sites} rotation sites, but the coherent part has "
          f"{row['rotations']}; the step is reported as unpriced")
     need(c.fact is not None and sum(x["leaves"] for x in c.fact) == c.leaves_per_call,
@@ -485,16 +503,185 @@ def step_plan(policy, coherent, step, max_error, allowance, *, grid=None, refuse
                    max_error, allowance, refuse=refuse)
 
 
-def phase_plan(policy, coherent, allowances, *, refuse=_refuse, grid=None):
-    """`{step: step_plan}` for the declared steps (`parse_phase`'s output), in step order."""
-    return {step: step_plan(policy, coherent, step, max_error, allowance, refuse=refuse, grid=grid)
-            for step, (max_error, allowance) in allowances.items()}
+def phase_plan(policy, coherent, allowances, *, refuse=_refuse, grid=None, cutoffs=None):
+    """`{step: plan}` for the declared steps (`parse_phase`'s output), in step order: `step_plan` (the single-shape
+    rule) for a step without a cutoff, `shape_plan` (the per-shape rule) for one that declares `max_leaf_bits`
+    (`parse_cutoffs`'s output, `cutoffs`)."""
+    cutoffs = cutoffs or {}
+    out = {}
+    for step, (max_error, allowance) in allowances.items():
+        if step in cutoffs:
+            out[step] = shape_plan(policy, coherent, step, max_error, allowance, cutoffs[step], refuse=refuse)
+        else:
+            out[step] = step_plan(policy, coherent, step, max_error, allowance, refuse=refuse, grid=grid)
+    return out
+
+
+# ----------------------------------------------------------------------------- the per-shape rule (declared cutoff)
+
+#: The per-shape rule, used only for a step that declares `max_leaf_bits`. Its leaves are grouped by shape (lx, lz),
+#: shapes of at most `max_leaf_bits` bits are catalytic, each with its own guard G_s on its own grid, one gradient width
+#: W shared, and the wider shapes keep their rotations at the step's site. One catalytic shape is the single-shape rule
+#: on that shape's leaves, except for its grid.
+SHAPE_RULE = "phase-step-cma-shape-v2"
+SHAPE_GRID_RULE = "W in [32, 64]; G_s in [max(0, n_s - 2 - W), n_s] for each W"
+SHAPE_CHOICE_RULE = ("the lexicographic minimum of (sum Ands, W, (G_s)) over one shared W in [32, 64] and each catalytic "
+                     "shape's G_s in [max(0, n_s - 2 - W), n_s], within the allowance; a W or a G_s on its range's edge is "
+                     "refused")
+
+
+def shape_grid(n):
+    """The per-shape grid: (W, G) for W in `W_RANGE` and G in [max(0, n - 2 - W), n]."""
+    return [(W, G) for W in range(W_RANGE[0], W_RANGE[1] + 1) for G in range(max(0, n - 2 - W), n + 1)]
+
+
+def split_shapes(c):
+    """[(shape, census of that shape's leaves only)] in shape order (n, lx, lz): the step's census restricted to one
+    leaf shape, its factored entries, weights and its rounds (Steps 1 and 5) or scale (Steps 2 and 4) unchanged."""
+    inst = leaf_census.board_instance()
+    shapes = sorted({(x["lx"], x["lz"]) for x in c.fact}, key=lambda s: (s[0] + s[1], s[0], s[1]))
+    out = []
+    for lx, lz in shapes:
+        fact = tuple(x for x in c.fact if (x["lx"], x["lz"]) == (lx, lz))
+        weights = Counter()
+        for w, _lx, _lz in leaf_census.leaf_weights(fact):
+            weights[(leaf_census._plain(w), lx, lz)] += 1
+        leaves = sum(x["leaves"] for x in fact)
+        sites = (lx + lz) * leaves * c.calls
+        if c.per_call is not None:
+            s = leaf_census.Census(c.step, c.calls, sites, leaves, fact=fact,
+                                   per_call=leaf_census._Rounds(weights, c.per_call.terms()[1], inst.N))
+        else:
+            s = leaf_census.Census(c.step, c.calls, sites, leaves, fact=fact, scale=c.scale,
+                                   shared=leaf_census._leaves(weights, c.scale))
+        out.append(((lx, lz), s))
+    _require(sum(s.sites for _, s in out) == c.sites and sum(s.leaves_per_call for _, s in out) == c.leaves_per_call,
+             f"{c.step}: the shapes do not add up to the step's census")
+    return out
+
+
+def choose_shapes(step, scs, allowance, max_error, need=_require):
+    """The (W, (G_s)) choice over the catalytic shapes' `step_census` totals `scs` (shape order): the lexicographic
+    minimum of (sum Ands, W, (G_s)) with 2 PI_UP sum units 2^-W <= allowance. Exact: per W, a Pareto merge over the
+    shapes of (Ands, units, G prefix), dropping a partial choice only when another has no more Ands, no more units and a
+    lexicographically smaller (Ands, G prefix), so every completion of the dropped one is matched or beaten."""
+    all_ws = sorted({W for W, _ in scs[0]["grid"]})
+    for sc in scs:
+        need(sorted({W for W, _ in sc["grid"]}) == all_ws, f"phase-product step {step!r}: the shapes' W ranges differ")
+    best = None
+    for W in all_ws:
+        cap = allowance * (1 << W) / (2 * PI_UP)
+        states = [(0, (), 0, 0)]                             # (Ands, (G_s), units, nu_lo)
+        for sc in scs:
+            opts = [(G, *sc["totals"][(W, G)]) for (w, G) in sc["grid"] if w == W]
+            merged = [(a + oa, gs + (G,), u + ou, nu + onu)
+                      for a, gs, u, nu in states for G, oa, onu, ou in opts if u + ou <= cap]
+            merged.sort(key=lambda st: (st[0], st[1]))
+            states, low = [], None
+            for st in merged:
+                if low is None or st[2] < low:
+                    states.append(st)
+                    low = st[2]
+        if states and (best is None or (states[0][0], W, states[0][1]) < (best[0], best[1], best[2])):
+            a, gs, u, nu = states[0]
+            best = (a, W, gs, u, nu)
+    need(best is not None,
+         f"phase-product step {step!r}: no gradient width W in [{all_ws[0]}, {all_ws[-1]}] and guards G_s fit its "
+         f"max_error {max_error!r}; the allowance is too small and the step is refused, not priced")
+    ands, W, gs, units, nu = best
+    return {"W": W, "Gs": gs, "ands": ands, "nuLo": nu, "units": units, "bound": 2 * PI_UP * units / (1 << W)}
+
+
+def shape_plan(policy, coherent, step, max_error, allowance, cutoff, *, refuse=_refuse, census=None, n_workers=None):
+    """One step's plan under the per-shape rule (`SHAPE_RULE`): shapes with n_s <= `cutoff` catalytic, each with its
+    own `step_census` on `shape_grid(n_s)`; the others keep their rotations (`rotationSites`). Refusals by name: no
+    catalytic shape under the cutoff, nothing fits the allowance, W or any G_s on its range's edge."""
+    def need(condition, message):
+        if not condition:
+            refuse(message)
+
+    _check_engine(coherent, need)
+    c = census if census is not None else leaf_census.leaf_census(policy, coherent, step)
+    row = leaf_census.part_of(coherent, step)
+    need(int(row["rotations"]) == c.sites,
+         f"phase-product step {step!r}: its leaves hold {c.sites} rotation sites, but the coherent part has "
+         f"{row['rotations']}; the step is reported as unpriced")
+    controlled = CONTROLLED[step]
+    shapes = split_shapes(c)
+    cat = [(sh, cs) for sh, cs in shapes if sh[0] + sh[1] <= cutoff]
+    rot = [(sh, cs) for sh, cs in shapes if sh[0] + sh[1] > cutoff]
+    need(cat, f"phase-product step {step!r}: max_leaf_bits {cutoff} leaves no catalytic leaf shape (the narrowest is "
+              f"{shapes[0][0][0]}x{shapes[0][0][1]}, n = {sum(shapes[0][0])}); the step is refused, not priced")
+    scs = [step_census(_ShapeKey(policy, sh), coherent, step, grid=shape_grid(sh[0] + sh[1]), refuse=refuse,
+                       census=cs, n_workers=n_workers, sites_of_part=False) for sh, cs in cat]
+    choice = choose_shapes(step, scs, allowance, max_error, need)
+    W = choice["W"]
+    ws = [w for w, _ in scs[0]["grid"]]
+    need(W not in (min(ws), max(ws)),
+         f"phase-product step {step!r}: the cheapest W = {W} within max_error {max_error!r} lies on the edge of the grid "
+         f"W in [{min(ws)}, {max(ws)}] (grid edge; reported, not priced)")
+    entries = []
+    for (sh, cs), sc, G in zip(cat, scs, choice["Gs"]):
+        gs = [g for w, g in sc["grid"] if w == W]
+        need(G not in (min(gs), max(gs)),
+             f"phase-product step {step!r}: shape {sh[0]}x{sh[1]}'s cheapest guard G = {G} (W = {W}) within max_error "
+             f"{max_error!r} lies on the edge of its grid G in [{min(gs)}, {max(gs)}] (grid edge; reported, not priced)")
+        entries.append(_shape_entry(sc, W, G, controlled))
+    for sh, cs in rot:
+        entries.append({"lx": sh[0], "lz": sh[1], "n": sh[0] + sh[1], "catalytic": False,
+                        "leavesPerCall": cs.leaves_per_call, "sites": cs.sites})
+    entries.sort(key=lambda e: (e["n"], e["lx"], e["lz"]))
+    out = {"step": step, "backend": "catalytic", "rule": SHAPE_RULE, "maxLeafBits": cutoff, "maxError": max_error,
+           "allowance": allowance, "controlled": controlled, "calls": c.calls,
+           "leaves": sum(sc["leaves"] for sc in scs), "sitesRemoved": sum(sc["sites"] for sc in scs),
+           "rotationSites": sum(cs.sites for _, cs in rot), "shellDeltaT": sum(sc["shellDeltaT"] for sc in scs),
+           "rowsT": 4 * choice["ands"], "W": W, "ands": choice["ands"], "nuLo": choice["nuLo"],
+           "units": choice["units"], "bound": choice["bound"],
+           "leafQubits": max(e["leafQubits"] for e in entries if e["catalytic"]), "shapes": entries}
+    need(out["bound"] <= allowance, f"phase-product step {step!r}: the chosen bound exceeds the allowance")
+    return out
+
+
+class _ShapeKey:
+    """Stands where `enumerate_step` keys its per-round cache by a policy: the policy's bands, the shape and the rule,
+    so two shapes of one step (whose censuses may agree in their call and leaf counts) never share an entry."""
+
+    def __init__(self, policy, shape):
+        self.policy, self.shape = policy, tuple(shape)
+
+    def to_json(self):
+        doc = self.policy.to_json()
+        return {"mode": doc["mode"], "bands": {"bands": doc["bands"], "shape": list(self.shape), "rule": SHAPE_RULE}}
+
+
+def _shape_entry(sc, W, G, controlled):
+    """One catalytic shape of a per-shape plan: its own census, guard and openings, in a single-shape step's keys."""
+    (lx, lz), = sc["shapes"]
+    a, nu, u = sc["totals"][(W, G)]
+    e = {"lx": lx, "lz": lz, "n": lx + lz, "catalytic": True, "G": G, "ands": a, "nuLo": nu, "units": u,
+         "leaves": sc["leaves"], "sites": sc["sites"], "shellDeltaT": sc["shellDeltaT"], "leafShapes": sc["leafShapes"],
+         "leafQubits": leaf_qubits(lx, lz, W, controlled), "turnBits": sc["fTop"], "census": sc["census"],
+         "openings": sc["openings"],
+         "grid": {"W": [min(w for w, _ in sc["grid"]), max(w for w, _ in sc["grid"])],
+                  "G": [min(g for w, g in sc["grid"] if w == W), max(g for w, g in sc["grid"] if w == W)]}}
+    if sc["perRound"]:
+        i = sc["grid"].index((W, G))
+        per_unit = _rounding_units(sc["nMult"], G)
+        e["perCall"] = [(r[i][0], per_unit + r[i][1]) for r in sc["rounds"]]
+        e["perCallNu"] = [r[i][1] for r in sc["rounds"]]
+        e.update(roots=sc["roots"], constantsSha256=sc["constantsSha256"])
+    else:
+        e["root"] = sc["root"]
+    return e
 
 
 def block_of(plans, upper_float):
     """The panel's `phaseSteps` block: every number a reader needs to re-derive the step's price."""
     steps = {}
     for step, p in plans.items():
+        if p.get("rule") == SHAPE_RULE:
+            steps[step] = _shape_block(p, upper_float)
+            continue
         entry = {k: p[k] for k in ("backend", "maxError", "controlled", "calls", "leaves", "sitesRemoved", "shellDeltaT",
                                    "rowsT", "W", "G", "ands", "nuLo", "leafQubits", "leafShapes", "turnBits", "grid")}
         entry.update(allowance=str(p["allowance"]), units=str(p["units"]), bound=str(p["bound"]),
@@ -512,3 +699,32 @@ def block_of(plans, upper_float):
     return {"rule": RULE_PHASE, "ruleSha256": rule_fingerprint(), "instanceSha256": leaf_census.instance_fingerprint(),
             "errorRule": ERROR_RULE, "choiceRule": CHOICE_RULE, "patchRule": PATCH_RULE, "qubitRule": QUBIT_RULE,
             "piUp": str(PI_UP), "steps": steps}
+
+
+def _shape_block(p, upper_float):
+    """A per-shape step's `phaseSteps` entry: the step's totals, and per shape either a catalytic shape's own census,
+    guard, totals and openings (in a single-shape step's keys) or a rotation shape's leaves and sites."""
+    entry = {k: p[k] for k in ("backend", "rule", "maxLeafBits", "maxError", "controlled", "calls", "leaves",
+                               "sitesRemoved", "rotationSites", "shellDeltaT", "rowsT", "W", "ands", "nuLo",
+                               "leafQubits")}
+    entry.update(allowance=str(p["allowance"]), units=str(p["units"]), bound=str(p["bound"]),
+                 errorBound=upper_float(p["bound"]), gridRule=SHAPE_GRID_RULE, choiceRule=SHAPE_CHOICE_RULE)
+    shapes = []
+    for e in p["shapes"]:
+        if not e["catalytic"]:
+            shapes.append(dict(e))
+            continue
+        x = {k: e[k] for k in ("lx", "lz", "n", "catalytic", "G", "ands", "nuLo", "leaves", "sites", "shellDeltaT",
+                               "leafShapes", "leafQubits", "turnBits", "grid", "census", "openings")}
+        x["units"] = str(e["units"])
+        if "perCall" in e:
+            x.update(perCall=[[a, nu, h] for (a, _u), nu, h in zip(e["perCall"], e["perCallNu"], e["roots"])],
+                     constantsSha256=e["constantsSha256"])
+        else:
+            x["root"] = e["root"]
+        shapes.append(x)
+    entry["shapes"] = shapes
+    if "phaseExtra" in p:
+        entry.update(phase=p["phase"], phaseExtra=p["phaseExtra"])
+    return entry
+

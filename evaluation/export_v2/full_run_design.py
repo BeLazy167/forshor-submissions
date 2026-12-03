@@ -251,7 +251,8 @@ def _design_of_body(body: Any, profile: Optional[str] = None) -> Optional[Dict[s
             f"is refused: a full-run design is priced on the reference topology only, and a {multiplier!r} run "
             f"is never priced as the reference one")
 
-    # THE PHASE-PRODUCT STEPS. A step is carried only as `{"backend": "catalytic", "max_error": ...}`, which joins the
+    # THE PHASE-PRODUCT STEPS. A step is carried only as `{"backend": "catalytic", "max_error": ...}` (with an optional
+    # declared leaf-width cutoff `max_leaf_bits`, checked by `phase_overlay.parse_cutoffs`), which joins the
     # flat design beside the families (`phase_overlay` prices it); `{"backend": "ross_selinger"}` is the default route,
     # equal to omission. Every other step value is refused by name.
     phases = body.get(PHASE_KEY) or {}
@@ -266,7 +267,8 @@ def _design_of_body(body: Any, profile: Optional[str] = None) -> Optional[Dict[s
             value = phases[step]
             if _is_mapping(value) and dict(value) == {"backend": "ross_selinger"}:
                 continue
-            if _is_mapping(value) and value.get("backend") == "catalytic" and set(value) == {"backend", "max_error"}:
+            if _is_mapping(value) and value.get("backend") == "catalytic" and set(value) in (
+                    {"backend", "max_error"}, {"backend", "max_error", "max_leaf_bits"}):
                 catalytic[step] = copy.deepcopy(value)
                 continue
             refused.append(step)

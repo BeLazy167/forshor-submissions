@@ -15,7 +15,8 @@ The compiled document's `submitted_aqft_driver` (`forshor.aqft-driver/v1`, print
   scratch    the four Step 4 transforms on the scratch register
 
 with `exact` (absent), `classic m`, `directCT t` or `arithmeticCT t`. The Lean side (forshor-hrs-hybrid
-`integration/AqftDriver.lean`, `integration/AqftReferencePeak.lean`) proves the core's error `aqftLowSpec`
+`integration/AqftDriver.lean`, `integration/AqftReferencePeak.lean`) proves, for any `PhaseProductLowerer` (a band policy
+`P` is `ofPolicy P`, a tree `t` of it `ofTree P t`), the core's error `aqftLowSpec`
 (`2 eps_work + 2 eps_dataCarry + 4 eps_scratch + stepErr 1600 eta`), its peak `aqftCore_fact`
 (`|L| + aqftModMulPeak`) and both seams into the measured loop (`aqftMeasured_dist`, `aqftMeasured_fact`).
 Priced on the measured run and (`measured=False`, Lean `aqftCoherent_dist`/`aqftCoherent_fact`) on the coherent
@@ -79,7 +80,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from . import comparator_overlay, engine, epoch, qft_overlay, readout_overlay
+from . import comparator_overlay, engine, epoch, pp_provider, qft_overlay, readout_overlay
 from .canon import epoch_of
 from .mapping import DELTA_VALUES
 
@@ -113,6 +114,10 @@ def _refuse(cls, message):
 def _require(condition, cls, message):
     if not condition:
         _refuse(cls, message)
+
+
+#: What the theorems in a result's `lean` are proved over: the submission's phase-product lowerer, whichever it is.
+LEAN_OVER = "the submission's phase-product lowerer (ofPolicy P for a band policy, ofTree P t for a tree)"
 
 
 def rule_fingerprint():
@@ -207,7 +212,7 @@ def role_bound(choice: str, n: int, p: int) -> Fraction:
 
 # ----------------------------------------------------------------------------- the price
 def project(policy, coherent, driver_body, design=None, measured=True) -> Dict[str, Any]:
-    """Price `policy`'s run with the driver, from the frozen detailed coherent result: the MEASURED run (from
+    """Price `policy`'s run (a band policy or a PhaseProduct provider, `pp_provider`) with the driver, from the frozen detailed coherent result: the MEASURED run (from
     `readout_overlay.project`'s census) by default, the COHERENT run (from the coherent census itself, the exponent IQFT
     kept; Lean `aqftCoherent_dist`, `aqftCoherent_fact`) with `measured=False`."""
     eng = engine.load()
@@ -235,7 +240,8 @@ def project(policy, coherent, driver_body, design=None, measured=True) -> Dict[s
         start = None
         base, rotations, rounds = int(coherent["T_base"]), int(coherent["rotations"]), int(coherent["widths"]["xW"])
         start_qubits, start_peak = int(coherent["qubits_peak"]), coherent["peak_extra"]
-    lp = fa.to_l2q_full(policy, "exact")
+    # The run's PhaseProduct (`pp_provider`): a band policy's L2Q policy, or a tree's own recursion.
+    lp = pp_provider.of(policy)
     spec = fa.HEADLINE.with_(negate=coherent["negate"])
     families = [ROLE_FAMILY[r] for r in driver]
     sites = qft_overlay._family_sites(fa, coherent, families)
@@ -244,7 +250,7 @@ def project(policy, coherent, driver_body, design=None, measured=True) -> Dict[s
         w, count, row = sites[ROLE_FAMILY[role]]
         _require(count == CALLS_PER_ROUND[role] * rounds, "R:aqft-census",
                  f"{role}: {count} QFT calls at width {w}, expected {CALLS_PER_ROUND[role]} per round x {rounds} rounds")
-        exact = fa.cc.split(fa.pr.PolicyQFT(lp, w, spec))
+        exact = lp.qft_cost(w, spec)
         scaled = exact.scale(count)
         _require(int(row["rotations"]) == scaled.rot and row["T"] == scaled.base + scaled.rot * coherent["T_per_rotation"],
                  "R:aqft-census", f"{role}: the coherent part at width {w} disagrees with PolicyQFT({w})")
@@ -302,7 +308,7 @@ def project(policy, coherent, driver_body, design=None, measured=True) -> Dict[s
                   "peak": "Hybrid.AqftPeak.aqftCore_factAll / aqftMeasured_factAll"}
                  if measured else
                  {"error": "Hybrid.aqftLowSpec / aqftCoherent_dist",
-                  "peak": "Hybrid.AqftPeak.aqftCore_factAll / aqftCoherent_factAll"}),
+                  "peak": "Hybrid.AqftPeak.aqftCore_factAll / aqftCoherent_factAll"}) | {"over": LEAN_OVER},
         "tNote": f"T = TBase + rotations * tPerRotation, TBase/rotations the {run} census with each approximated role's "
                  "PolicyQFT(w) replaced at all its calls; tPerRotation divides (pool - allowance) over rotations",
         "qubitsNote": f"the {run} circuit's qubits plus whatever one And temporary at an approximated QFT site adds over "

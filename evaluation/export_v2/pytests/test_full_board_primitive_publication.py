@@ -21,7 +21,7 @@ from test_hybrid_publication import ctx, publisher  # noqa: F401  (fixtures)
 
 import archive_policy as ap
 import intake_v2
-from export_v2 import full_board_primitive as fbp, mapping, readout_overlay, request
+from export_v2 import engine, full_board_primitive as fbp, mapping, readout_overlay, request
 
 pytestmark = pytest.mark.slow
 #: The template policy's catalyst preparation words (b2_prep_driver.py, the certified synthesiser), at its four (b, budget).
@@ -85,6 +85,10 @@ def test_a_b2_hybrid_request_prices_its_1e2_full_panel_and_carries_its_key(built
     for d, p in pp.items():
         assert bare(p) == bare(pp_plain[d])
         assert p["panel"]["primitive"]["primitive"] == "catalyticB2" and p["row"]["T"] == p["panel"]["primitive"]["rankedT"]
+        # The row ranks the primitive's own Q; the panel's `qubits` stays the engine's number, labelled as a band policy's is
+        # (a formula, never Lean-proved for a submission): the tree route carries the same label beside the primitive.
+        assert p["row"]["qubits"] == p["panel"]["primitive"]["qubits"] != p["panel"]["qubits"]
+        assert p["panel"]["qubitsLabel"] == engine.load().frontier.QUBITS_LABEL_PEAK
     assert pp["1e-2"]["row"]["T"] == 26478500
     full_plain = {p["delta"]: p for p in plain["priced"] if p["board"] == "full"}
     for p in full:

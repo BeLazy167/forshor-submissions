@@ -8,7 +8,7 @@ from collections import Counter
 from hashlib import sha256
 from pathlib import Path
 
-from . import engine, epoch
+from . import engine, epoch, pp_provider
 from .canon import epoch_of, policy_digest, sha256_hex
 from .mapping import DELTA_VALUES
 
@@ -26,7 +26,7 @@ RULE = "exact-reference-readout-v1"
 # panel until the consumer is updated in the SAME change: this is a two-repository change, never a drive-by.
 # `pytests/test_operational_pin.py` transcribes the current digest independently and is the guard that fires the
 # moment the two drift -- if it is red, the published pin is stale, not wrong.
-VERIFIER_PIN = "154e4cba0f63a311759e4e36e4e02af58ca8a39b"
+VERIFIER_PIN = "ca934108f733b51cd5c5098cb131074c346cf6ca"
 MEASURED_SCHEMA = "forshor.policy-submission-semiclassical/v1"
 SCHEDULE = {
     "schema": "forshor.readout-loop/v1", "mode": "semiclassical",
@@ -138,12 +138,12 @@ def project(policy, coherent):
     _require(coherent["n"] == fa.HERO_N and coherent["width_rule"] == "exact"
              and coherent["negate"] == fa.HEADLINE.negate and coherent["delta"] in DELTA_VALUES.values(),
              "readout overlay requires the current exact reference price")
-    lp = fa.to_l2q_full(policy, "exact")
+    pp = pp_provider.of(policy)
     w = coherent["widths"]
     rounds = w["xW"]
     iqfts = [p for p in coherent["parts"] if p["site"] == "qft" and p["xw"] == rounds and p["count"] == 1]
     _require(len(iqfts) == 1, "coherent reference needs one exponent IQFT")
-    iqft = fa.cc.split(fa.pr.PolicyQFT(lp, rounds, fa.HEADLINE))
+    iqft = pp.qft_cost(rounds, fa.HEADLINE)
     _require(iqfts[0]["rotations"] == iqft.rot and iqfts[0]["T"] == iqft.base + iqft.rot * coherent["T_per_rotation"],
              "coherent exponent IQFT disagrees with the exact cost split")
     base = coherent["T_base"] - iqft.base
@@ -151,7 +151,7 @@ def project(policy, coherent):
     _require(base >= 0 and rotation_count >= rounds - 1 and rounds > 1, "invalid measured gate census")
     delta = coherent["delta"]
     rate = fa.sc.ts_per_rotation(delta, rotation_count)
-    peak = max(fa.ppk.modmul_phase_peaks(lp, w["yW"], w["workW"], w["scratchW"], coherent["negate"]))
+    peak = max(pp.phase_peaks(w["yW"], w["workW"], w["scratchW"], coherent["negate"]))
     return {"T": base + rotation_count * rate, "TBase": int(base), "rotations": int(rotation_count),
             "tPerRotation": rate, "eps": fa.sc.rotation_eps(delta, rotation_count), "rounds": rounds,
             "iqftTBase": int(iqft.base), "iqftRotations": int(iqft.rot), "peakExtra": peak,

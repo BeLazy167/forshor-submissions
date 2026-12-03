@@ -516,18 +516,21 @@ def strip_document(document, *, hybrid: bool) -> Tuple[Dict[str, Any], Dict[str,
     return out, rotations
 
 
+HYBRID_ROUTES = {"hrs-pp-hybrid-measured": "hybrid-measured", "hrs-pp-hybrid-coherent": "hybrid-coherent"}
+
+
 def price_hybrid(policy, coherent, document, *, verifier_pin, lean_source) -> Dict[str, Any]:
-    """The hybrid route (measured): the document's methods split off, the rest bound and priced by `comparator_overlay`
-    exactly as without them, then the methods."""
+    """The hybrid route, on either readout: the document's methods split off, the rest bound and priced by
+    `comparator_overlay` exactly as without them, then the methods. On the coherent run the base census holds the exponent
+    IQFT's rotations too, which the global method reaches."""
     from . import comparator_overlay
 
     doc, rotations = strip_document(document, hybrid=True)
     need(rotations, "R:fallback-family", "the selection names no synthesis method")
     bound = comparator_overlay.bind_compiled_hybrid(policy, doc, verifier_pin=verifier_pin, lean_source=lean_source)
-    need(bound.readout == "measured", "R:fallback-route",
-         "a full-run design is offered beside the semiclassical readout only")
     base = comparator_overlay.project(policy, coherent, bound)
-    return project(base, sites_of(coherent, base, rotations, route="hybrid-measured"), route="hybrid-measured")
+    route = HYBRID_ROUTES[base["mode"]]
+    return project(base, sites_of(coherent, base, rotations, route=route), route=route)
 
 
 # ============================================================================ publication
@@ -583,11 +586,11 @@ def synthesis_of(detail, rotations) -> Dict[str, Any]:
 
 def _detail(policy, coherent, view_full, rotations):
     base = view_full.get("hybrid") or view_full.get("readoutQft") or view_full.get("readout")
-    need(base is not None, "R:fallback-route", "a full-run design is offered beside the semiclassical readout only")
+    need(base is not None, "R:fallback-route",
+         "a full-run design is offered beside the semiclassical readout, or beside the coherent HRS-PP-hybrid")
     if "hybrid" in view_full:
-        need(view_full["hybrid"].get("mode") == "hrs-pp-hybrid-measured", "R:fallback-route",
-             "a full-run design is offered beside the semiclassical readout only")
-        route = "hybrid-measured"
+        route = HYBRID_ROUTES.get(view_full["hybrid"].get("mode"))
+        need(route is not None, "R:fallback-route", "a hybrid's synthesis price starts from its measured or coherent run")
     else:
         route = "reference-measured"
     rotations = {k: v for k, v in rotations.items()}

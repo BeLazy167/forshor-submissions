@@ -440,15 +440,83 @@ class _Rounds(Sequence):
 
 
 def leaf_census(policy, coherent, step: str, instance: Optional[Instance] = None) -> Census:
-    """Every leaf of `step` in the run of `policy` (a tcost policy at exact widths), on the frozen coherent result
-    `coherent` (`fullalg.price_full(policy, 2048, delta, detail=True)`) and the instance (default: the pinned one)."""
+    """Every leaf of `step` in the run of `policy`, on the frozen coherent result `coherent` (the provider's
+    `coherent`, `fullalg.price_full(policy, 2048, delta, detail=True)` for a band policy) and the instance (default:
+    the pinned one). `policy` is a tcost policy at exact widths or a PhaseProduct provider (`pp_provider`)."""
+    from . import pp_provider
     inst = board_instance() if instance is None else instance
+    return pp_provider.of(policy).leaf_census(coherent, step, inst)
+
+
+def band_leaf_census(policy, coherent, step: str, inst: Instance) -> Census:
+    """`leaf_census` of a band policy: its Toom-Cook recursion along the chain (`tree`, `factored`)."""
     row = part_of(coherent, step)
     calls = int(row["count"])
     lp = l2q_policy(policy)
     subs = sub_products(lp, coherent, step)
     weights = _weights(lp, subs)
     fact = factored(lp, subs)
+    per_leaf = sum((lx + lz) * m for (_, lx, lz), m in weights.items())
+    leaves = sum(weights.values())
+    if step in PER_ROUND:
+        xW = int(coherent["widths"]["xW"])
+        _need(calls == xW, f"{step}: {calls} calls, expected one per exponent bit ({xW})")
+        return Census(step, calls, per_leaf * calls, leaves, per_call=_Rounds(weights, round_r(step, inst, calls), inst.N),
+                      fact=fact)
+    scale = step_phi(coherent, step, inst) / 2
+    return Census(step, calls, per_leaf * calls, leaves, shared=_leaves(weights, scale), fact=fact, scale=scale)
+
+
+def tree_leaf_census(pp, coherent, step: str, inst: Instance) -> Census:
+    """`leaf_census` of a provider whose products are lowered through a tree (`pp_provider.TreeProvider`). The call and
+    its sub-products are found as for a band policy (`part_of`; a balanced call split by its IR body at the tree's own
+    reserve capacities, `balanced_split` on the run's reserve holder, and checked against the part's `balanced_into`);
+    each sub-product's leaves are the tree's. The factored census has one entry per frontier of the tree: every
+    root-to-frontier path through explicit nodes (each explicit child at its own checkpoint width) is one entry whose
+    first levels hold the single Toom coefficient each explicit node applies on the path, followed by the `bands`
+    chain's own levels below the frontier (`levels`, as for a band policy) or nothing at a leaf. So every leaf's weight
+    is `mult` times one coefficient per level, as in a band policy's census, and on the tree `bands` the census is the
+    band policy's entry for entry."""
+    row = part_of(coherent, step)
+    calls = int(row["count"])
+    xw, zw = int(row["xw"]), int(row["zw"])
+    run = pp.run
+    if row["site"].startswith("balanced_"):
+        subs = balanced_split(run.holder, coherent, xw, zw, row["site"] == "balanced_cphase_product")
+        got = Counter((a, b) for a, b, _ in subs)
+        want = Counter()
+        for sub in row["balanced_into"] or ():
+            want[(int(sub["xw"]), int(sub["zw"]))] += int(sub["count"])
+        _need(got == want, f"{step}: the balanced split {sorted(got.items())} disagrees with the coherent part's "
+                           f"balanced_into {sorted(want.items())}")
+    else:
+        subs = ((xw, zw, 1),)
+    from l2q_full.bloqs import policy_phase_product as ppp
+    lp = ppp._norm_policy(run.LP)
+    fact = []
+
+    def frontier(node, wx, wz, prefix, a, b, mult):
+        step_ = None if node in ("leaf", "bands") else run._step(node, wx, wz)
+        if node == "bands" or step_ is None:
+            lx, lz, lv = levels(lp, wx, wz) if node == "bands" else (wx, wz, ())
+            size = 1
+            for c in lv:
+                size *= len(c)
+            fact.append({"a": a, "b": b, "mult": mult, "lx": lx, "lz": lz, "levels": tuple(prefix) + tuple(lv),
+                         "leaves": size})
+            return
+        table, child, children = step_
+        limb = min(wx // table.k, wz // table.k)
+        for l, (sub, width) in enumerate(zip(children, run._widths(table, wx, wz, child, len(children)))):
+            c = Fraction(table.coeff(l, limb))
+            frontier(sub, width, width, prefix + [(c,)], a, b, mult)
+
+    for a, b, mult in subs:
+        frontier(run.at(a, b), a, b, [], a, b, mult)
+    fact = tuple(fact)
+    weights: Counter = Counter()
+    for w, lx, lz in leaf_weights(fact):
+        weights[(_plain(w), lx, lz)] += 1
     per_leaf = sum((lx + lz) * m for (_, lx, lz), m in weights.items())
     leaves = sum(weights.values())
     if step in PER_ROUND:

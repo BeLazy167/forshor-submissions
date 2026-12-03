@@ -10,7 +10,8 @@ price and the published bytes are the same however many shards there are.
     python -m export_v2.phase_shard merge DOCUMENT.json --step S SHARD.npz ...   # writes the cache entry
 
 DOCUMENT.json is the compiled measured export (`--balanced --readout submitted`), or a verification receipt carrying it
-as `printed`. A document whose design catalyses neither Step 1 nor Step 5 plans no shard, and so does one that cannot
+as `printed`; a tree's printed document is read through its PhaseProduct provider (a step that declares `max_leaf_bits`
+is planned on the whole step's census, and its per-shape census is enumerated in the pricing job). A document whose design catalyses neither Step 1 nor Step 5 plans no shard, and so does one that cannot
 be read: `plan` never fails, because sharding only accelerates pricing (publication validates and refuses on its own, and
 enumerates in-job whatever the shards do not supply). Run from `evaluation/` in the engine's environment; the cache
 directory is `$FORSHOR_PHASE_CACHE`.
@@ -22,7 +23,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import engine, leaf_census, phase_cache, phase_overlay
+from . import engine, leaf_census, phase_cache, phase_overlay, pp_provider
 
 #: Leaf-rounds one shard is sized for: measured ~10-13 microseconds per leaf-round on a 2-vCPU hosted runner, so 4e7
 #: keeps a shard near 4 minutes on production's 4 vCPU (6e7 would take about 4.7-6.3 minutes there). The first,
@@ -47,7 +48,10 @@ def _policy_and_steps(document):
     from . import full_run_design, readout_qft_overlay
 
     eng = engine.load()
-    policy = policy_from_document(eng, document).with_widths("exact")
+    if isinstance(document, dict) and document.get("schema") == "forshor.tree-policy-submission/v1":
+        policy = pp_provider.TreeProvider(document["raw"])      # a tree's print: its calls, read through the provider
+    else:
+        policy = policy_from_document(eng, document).with_widths("exact")
     # The design publication prices: the full-board selector set aside and the rotation methods split off first.
     bare = without_primitive(document)
     bare = fallback_rotations(bare, hybrid=isinstance(bare, dict) and COMPARATOR_KEY in bare)[0]
@@ -57,6 +61,8 @@ def _policy_and_steps(document):
 
 
 def _coherent(eng, policy):
+    if isinstance(policy, pp_provider.PhaseProduct):
+        return policy.coherent(1e-2)
     return eng.fullalg.price_full(policy, 2048, 1e-2, detail=True)
 
 

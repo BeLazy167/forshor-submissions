@@ -44,7 +44,7 @@ from .mapping import DELTA_VALUES
 
 EPOCH = "ab1f8887b1b50e56"
 RULE = "standalone-primitive-pricing-v1"
-VERIFIER_PIN = "154e4cba0f63a311759e4e36e4e02af58ca8a39b"
+VERIFIER_PIN = "ca934108f733b51cd5c5098cb131074c346cf6ca"
 SELECTION_SCHEMA = "forshor.primitive-selection/v1"
 BOARD_SCHEMA = {"pp": "forshor.policy-submission/v1", "ptp": "forshor.ptp-policy-submission/v1"}
 #: The compiled `submitted_primitive.backend` label of each `Shor.PrimitiveSynthesis` constructor that is
@@ -96,6 +96,9 @@ def _schedule(eng, policy, n):
     attested call graph; the Toom leaf charges 4 Ands per product cell (compute and inverse, 2 each)."""
     from qualtran.resource_counting import QECGatesCost, get_cost_value
 
+    from . import pp_provider
+    if isinstance(policy, pp_provider.PhaseProduct):
+        return policy.standalone_schedule(eng, n)       # the provider's own recursion, in this layout's terms
     tb, currency = eng.tcost.bloqs, eng.tcost.currency
     sides, w, calls = tb.arity(policy.mode), n, 1
     table_t = table_meas = parent_extra = table_peak = 0
@@ -125,9 +128,12 @@ def _schedule(eng, policy, n):
 
 def _peak(sched, carry_slots):
     """The serial live-slot upper bound: the root registers, the resident catalyst (`carry_slots`, 0 for the
-    adaptive probe, which measures and resets) and the deepest of the table levels and the leaf."""
-    leaf_extra = max(sched["leafHold"], sched["leafProducts"] + carry_slots)
-    return sched["liveBase"] + carry_slots + max(sched["tablePeak"], sched["parentExtra"] + leaf_extra)
+    adaptive probe, which measures and resets) and the deepest of the table levels and the leaf. A schedule of one chain
+    (a band policy) is its own one path; a tree lists every distinct root-to-leaf path (`paths`)."""
+    def at(p):
+        leaf_extra = max(p["leafHold"], p["leafProducts"] + carry_slots)
+        return max(p["tablePeak"], p["parentExtra"] + leaf_extra)
+    return sched["liveBase"] + carry_slots + max(at(p) for p in sched.get("paths", [sched]))
 
 
 def _prep_t(b, prep_budget, words):
@@ -192,7 +198,8 @@ def project(policy, view, selection, *, preparation=None):
         _refuse(primitive, board, "the recorded standalone science is the exact-width benchmark only")
     if view.get("delta") not in DELTA_VALUES.values():
         _refuse(primitive, board, f"delta {view.get('delta')!r} is not one of the epoch's deltas")
-    sched = _schedule(eng, policy.with_widths("exact"), view["n"])
+    from . import pp_provider
+    sched = _schedule(eng, policy if isinstance(policy, pp_provider.PhaseProduct) else policy.with_widths("exact"), view["n"])
     if (sched["leafCalls"], sched["leafWidth"]) != (view.get("leaf_calls"), view.get("leaf_width")):
         _refuse(primitive, board, "the standalone layout disagrees with the priced ladder")
     if sched["sites"] != view.get("gate_counts", {}).get("rotation"):

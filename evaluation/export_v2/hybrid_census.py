@@ -46,7 +46,7 @@ from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from . import engine
+from . import engine, pp_provider
 from .canon import sha256_hex
 
 SCHEMA = "forshor.hybrid/v1"
@@ -344,7 +344,7 @@ def _fa():
 
 def site_need(lp, a: int, b: int) -> Tuple[int, int]:
     """One policy product at grown widths on the pools: 1 + `Policy.reserveNeed` (sign bits X[0], Z[0])."""
-    x, z = lp.reserve_need(int(a), int(b))
+    x, z = pp_provider.of(lp).reserve_need(int(a), int(b))
     return (1 + x, 1 + z)
 
 
@@ -371,7 +371,7 @@ def twiddles(n: int, t: Optional[int] = None) -> Counter:
 def qft_need(lp, n: int, t: Optional[int] = None) -> Tuple[int, int]:
     """`Policy.qftWorkspaceNeed` of a (truncated) CT: max over its split nodes of 1 + reserveNeed of the twiddle."""
     if t is None:
-        return tuple(_fa().pi.qft_workspace_need(lp, int(n)))
+        return tuple(pp_provider.of(lp).qft_workspace_need(int(n)))
     needs = [site_need(lp, a, b) for (a, b) in _twiddles(n, t)]
     return (max([x for x, _ in needs] or [0]), max([z for _, z in needs] or [0]))
 
@@ -394,6 +394,8 @@ BOARD_WIDTH_RULE = "exact"
 def board_lp(policy):
     """The priced policy as an l2q `PhasePolicy` at the board's width rule (an l2q policy is taken as given)."""
     fa = _fa()
+    if isinstance(policy, pp_provider.PhaseProduct):
+        return policy
     return policy if isinstance(policy, fa.lpol.PhasePolicy) else fa.to_l2q_full(policy, BOARD_WIDTH_RULE)
 
 
@@ -404,21 +406,21 @@ def _impl() -> str:
 def approx_qft_peak(lp, n: int, t: Optional[int]) -> int:
     """`approxQftPeak P t n` (ApproxPolicyPeak.lean:40): max over split nodes of 2 + peakReserve of the truncated twiddle.
     With t = None (or t >= ceil(n/2)) it is `qftPeak`."""
-    ppk = _fa().ppk
+    pp = pp_provider.of(lp)
     if t is None:
-        return int(ppk.qft_peak(lp, int(n), _impl()))
-    return max([2 + ppk.peak_reserve(lp, a, b, _impl()) for (a, b) in _twiddles(n, t)] or [0])
+        return int(pp.qft_peak(int(n), _impl()))
+    return max([2 + pp.peak_reserve(a, b, _impl()) for (a, b) in _twiddles(n, t)] or [0])
 
 
 def row_term(lp, row: Dict[str, Any]) -> int:
     """A row's peak term over the base: products 2 + peakReserve (balanced: 2 + `sitePeakU`); transforms `qftPeak` (the
     scaled a = -M member walks the same tree, lemma 11; approx_qft its truncated tree)."""
-    ppk = _fa().ppk
+    pp = pp_provider.of(lp)
     tmpl, a, b = row["template"], int(row["xw"]), int(row["zw"])
     if tmpl in BALANCED:
-        return 2 + int(ppk.site_peak(lp, a, b, _impl()))
+        return 2 + int(pp.site_peak(a, b, _impl()))
     if tmpl in ("phase_product", "cphase_product"):
-        return 2 + int(ppk.peak_reserve(lp, a, b, _impl()))
+        return 2 + int(pp.peak_reserve(a, b, _impl()))
     if tmpl == "approx_qft":
         return approx_qft_peak(lp, a, row["t"])
     if tmpl == "leading_qft":
@@ -429,7 +431,7 @@ def row_term(lp, row: Dict[str, Any]) -> int:
         # The same direct CPhase gates on the cross pairs of order <= t (truncPlan): none below t = 2.
         return 1 if a >= 2 and int(row["t"]) >= 2 else 0
     if tmpl in ("qft", "scaled_qft"):
-        return int(ppk.qft_peak(lp, a, _impl()))
+        return int(pp.qft_peak(a, _impl()))
     refuse("R:hybrid-census", f"no timeline rule for template {tmpl!r}")
 
 
@@ -460,7 +462,7 @@ def static_layout(lp, d: int, w: int, X: int, Z: int, xW: Optional[int] = None) 
     if xW is None:
         regs = {"control": 1, **regs}
     else:
-        regs = {"x": xW + sum(_fa().pi.qft_workspace_need(lp, int(xW))), **regs}
+        regs = {"x": xW + sum(pp_provider.of(lp).qft_workspace_need(int(xW))), **regs}
     return {"registers": regs, "total": sum(regs.values()),
             "rule": "data = d + max(3, X + 1), work = w + max(2, Z + 1), flag 1, plus the control (measured) or the "
                     "exponent register with its reference-IQFT reserve (coherent); hybridStatic / static_minimal"}
@@ -499,8 +501,8 @@ def reference_doc_id() -> int:
 def expand_balanced(lp, site: Tuple) -> Tuple:
     """The plain sites one balanced call (template, xw, zw, xCap, zCap) makes: the frozen reference's balanced body under lp."""
     fa = _fa()
-    return tuple(fa.pr._expand_balanced(lp, tuple(int(x) if not isinstance(x, str) else x for x in site),
-                                        reference_doc_id()))
+    return tuple(pp_provider.of(lp).expand_balanced(tuple(int(x) if not isinstance(x, str) else x for x in site),
+                                                    reference_doc_id()))
 
 
 # ============================================================================ the walker
@@ -672,7 +674,7 @@ def port_binding(lp, *, readout: str, cutoffs: Cutoffs = EXACT, balanced: bool =
     provider = ("stacked" if cutoffs.any else "balanced") if balanced else "policy"
     b = Bound(readout, provider, d, w, xW, xW, pools, cutoffs, sites, rows, core_ops(d, w, step3), timeline(lp, rows),
               static_layout(lp, d, w, *pools, xW=None if readout == "measured" else xW),
-              int(_fa().ppk.qft_peak(lp, xW, _impl())) if readout == "coherent" else None,
+              int(pp_provider.of(lp).qft_peak(xW, _impl())) if readout == "coherent" else None,
               balanced_split_record(lp, rows) if balanced else [], step3=step3)
     b.evidence = {"source": "closed form (port of Hybrid.hybridRows)", "censusSha256": census_sha256(rows)}
     return b
@@ -794,11 +796,49 @@ def selection_of(document, cutoffs: Cutoffs) -> Dict[str, Any]:
     return out
 
 
-def bind_compiled_hybrid(policy, document, *, verifier_pin, lean_source, selection=None) -> Bound:
+#: The `lowerer` record of a tree's hybrid block (ForShor `HRSHybrid.TreeProofs.record`): the lowerer instance the
+#: hybrid's theorems are read at and the theorems the block's census, core and circuit rest on. Its fields are bound as
+#: printed, never composed here, so a panel cites exactly what ForShor printed for that tree.
+LOWERER_KEY = "lowerer"
+LOWERER_FIELDS = ("kind", "reading", "instance", "facts", "obligations", "angle_free", "theorems", "premises")
+LOWERER_THEOREMS = ("census", "core_error", "circuit", "driver")
+AQFT_DRIVER_KEY = "submitted_aqft_driver"
+
+
+def bind_lowerer(block: Dict[str, Any], document: Dict[str, Any], provider) -> Dict[str, Any]:
+    """The `lowerer` record a provider's printed hybrid block carries, checked for shape and for what the document
+    selects, and returned as printed (the panel's `evidence.lowerer`). A policy's block has none: its theorems are read
+    at `ofPolicy P`, which is what a band policy is."""
+    record = block.get(LOWERER_KEY)
+    need(isinstance(record, dict) and set(record) == set(LOWERER_FIELDS), "R:hybrid-lowerer",
+         f"the hybrid block's {LOWERER_KEY} record must have exactly the fields {list(LOWERER_FIELDS)}")
+    need(record["kind"] == provider.route, "R:hybrid-lowerer",
+         f"the record is for a {record['kind']!r} lowerer, the submission is a {provider.route!r}")
+    for name in ("reading", "instance", "facts", "obligations", "angle_free", "premises"):
+        need(isinstance(record[name], str) and record[name], "R:hybrid-lowerer", f"the record's {name} is not a name or text")
+    theorems = record["theorems"]
+    need(isinstance(theorems, dict) and set(theorems) <= set(LOWERER_THEOREMS) and {"census", "core_error"} <= set(theorems),
+         "R:hybrid-lowerer", f"the record's theorems must name census and core_error and may name {LOWERER_THEOREMS}")
+    for group, names in theorems.items():
+        # the flag-carry Step 3 has the core-level theorems only: its `circuit` list is empty
+        need(isinstance(names, list) and (names or group == "circuit") and all(isinstance(n, str) and n for n in names)
+             and len(set(names)) == len(names), "R:hybrid-lowerer", f"the record's {group} is not a list of distinct theorem names")
+    need(("driver" in theorems) == (AQFT_DRIVER_KEY in document), "R:hybrid-lowerer",
+         "the record names the approximate-QFT driver's theorems exactly when the document declares a driver")
+    return json.loads(json.dumps(record))
+
+
+def bind_compiled_hybrid(policy, document, *, verifier_pin, lean_source, selection=None, provider=None) -> Bound:
     """Bind one compiled hybrid export (see the module docstring for the order of the checks). Returns the `Bound` census.
 
     `selection` is the intake's binding (`intake_v2.compiled_comparator`): when given it must equal the selection
-    re-derived here from the same document (`R:hybrid-selection`); the bound census then carries its design and route."""
+    re-derived here from the same document (`R:hybrid-selection`); the bound census then carries its design and route.
+
+    `provider` (a `pp_provider` PhaseProduct) is a submission whose document is not a policy export (a tree's,
+    `tree_route.publish`): the block is checked exactly as a policy's, against the provider's reserves and peaks, and
+    the checks that read a policy export's own fields (its retained reference templates, its bands as the priced policy)
+    are the provider's to make, not this function's; a measured hybrid's readout evidence is the provider's
+    (`PhaseProduct.readout_evidence`), bound on the document given here, as a policy's is."""
     from intake_v2 import policy_from_document
     from .canon import policy_digest
     from . import readout_overlay
@@ -826,16 +866,22 @@ def bind_compiled_hybrid(policy, document, *, verifier_pin, lean_source, selecti
         need(block.get("provider") in PROVIDERS, "R:hybrid-provider",
              f"provider {block.get('provider')!r} is not one of {PROVIDERS} (the board prices the balanced route)")
         evidence = {}
-        if readout == "measured":
+        if provider is not None:
+            if readout == "measured":
+                evidence["readout"] = provider.readout_evidence(document, verifier_pin, lean_source)
+        elif readout == "measured":
             evidence["readout"] = readout_overlay.bind_compiled_readout(policy, document, verifier_pin=verifier_pin,
                                                                          lean_source=lean_source)
         else:
             need(document["schema"] == COHERENT_SCHEMA, "R:hybrid-readout", "a coherent hybrid needs a coherent export")
             _check_retained(fa, document)
+        if provider is not None:
+            evidence["lowerer"] = bind_lowerer(block, document, provider)
         digest = policy_digest(policy.to_json())
-        need(policy_digest(policy_from_document(eng, document).to_json()) == digest, "R:hybrid-policy",
-             "the export's policy is not the priced policy")
-        lp = board_lp(policy)
+        if provider is None:
+            need(policy_digest(policy_from_document(eng, document).to_json()) == digest, "R:hybrid-policy",
+                 "the export's policy is not the priced policy")
+        lp = board_lp(policy) if provider is None else provider
         cutoffs = _cutoffs_of(block, document)
         route, design = route_of(document), design_of(document)
         step3 = step3_of(document)
@@ -924,7 +970,7 @@ def bind_compiled_hybrid(policy, document, *, verifier_pin, lean_source, selecti
     except fa.pr.ir_v1.IRv1Error as error:
         raise HybridRefused(f"R:hybrid-ir: {error}") from error
     b = Bound(readout, block["provider"], d, w, xW, xW, (X, Z), cutoffs, sites, rows, ops, terms, static,
-              int(fa.ppk.qft_peak(lp, xW, _impl())) if readout == "coherent" else None, split,
+              int(pp_provider.of(lp).qft_peak(xW, _impl())) if readout == "coherent" else None, split,
               design=design, scaled_route=route, selected=True, step3=step3)
     b.evidence = {**evidence, "selection": {k: v for k, v in derived.items() if k != "hybrid"}, "irSha256": sha256_hex(block["ir"]), "censusSha256": census_sha256(rows),
                   "documentSha256": sha256_hex(document), "policyDigest": digest,
@@ -951,3 +997,11 @@ def selective_kick_inventory(lp, rows) -> Dict[str, Any]:
         else:
             refused.append({"slot": r["slot"], "tag": tag, "reason": SELECTIVE_KICK_REFUSED_TAGS.get(tag, tag)})
     return {"kick": kick, "refused": refused}
+
+
+def bind_tree_hybrid(pp, document, *, lean_source: bytes = b"") -> Bound:
+    """`bind_compiled_hybrid` for a tree submission's printed document: its `hybrid` block (ForShor
+    `HRSHybrid.lowererExtension` at `PhaseProductLowerer.ofTree`) checked against the tree's own provider, and its
+    `lowerer` record (the hybrid's theorems, read at that lowerer) bound as printed (`bind_lowerer`)."""
+    from .comparator_overlay import VERIFIER_PIN
+    return bind_compiled_hybrid(pp.policy, document, verifier_pin=VERIFIER_PIN, lean_source=lean_source, provider=pp)

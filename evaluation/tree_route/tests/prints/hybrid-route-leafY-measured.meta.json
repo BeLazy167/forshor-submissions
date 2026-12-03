@@ -1,0 +1,11 @@
+{
+ "case": "hybrid-route-leafY-measured",
+ "forshor": "903a603af903e70423f0e5099954caadb94f5912",
+ "dirty": false,
+ "sourceSha256": "4eb9dbcca5e929deb8eb5e3e452d72a67364e25f37e96587ce11d115f63aee1c",
+ "seconds": {
+  "build": 167.4,
+  "exe": 25.9
+ },
+ "stderrTail": "ntegration/ProviderStep3Flag.lean:948:0: 'Hybrid.policyCT_flagForShor' depends on axioms: [propext, Classical.choice, Quot.sound]\ninfo: hybrid/integration/ProviderStep3Flag.lean:949:0: 'Hybrid.policyRowsFlag_2347' depends on axioms: [propext]\ninfo: hybrid/integration/ProviderStep3Flag.lean:950:0: 'Hybrid.balancedRowsFlag_2347' depends on axioms: [propext]\ninfo: hybrid/integration/ProviderStep3Flag.lean:951:0: 'Hybrid.balancedRowsFlag_2153' depends on axioms: [propext]\ninfo: hybrid/integration/ProviderStep3Flag.lean:952:0: 'Hybrid.hybridRowsFlag_length' depends on axioms: [propext, Quot.sound]\n"
+}

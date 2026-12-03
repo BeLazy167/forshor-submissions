@@ -1,0 +1,11 @@
+{
+ "case": "hybrid-route-extendedHalf-measured",
+ "forshor": "903a603af903e70423f0e5099954caadb94f5912",
+ "dirty": false,
+ "sourceSha256": "d3c1f25bddc07ca584913c6ac4ad66977e30452aa8fa70a38700be4fb7b40cb3",
+ "seconds": {
+  "build": 383.4,
+  "exe": 15.1
+ },
+ "stderrTail": "ntegration/ProviderStep3Flag.lean:948:0: 'Hybrid.policyCT_flagForShor' depends on axioms: [propext, Classical.choice, Quot.sound]\ninfo: hybrid/integration/ProviderStep3Flag.lean:949:0: 'Hybrid.policyRowsFlag_2347' depends on axioms: [propext]\ninfo: hybrid/integration/ProviderStep3Flag.lean:950:0: 'Hybrid.balancedRowsFlag_2347' depends on axioms: [propext]\ninfo: hybrid/integration/ProviderStep3Flag.lean:951:0: 'Hybrid.balancedRowsFlag_2153' depends on axioms: [propext]\ninfo: hybrid/integration/ProviderStep3Flag.lean:952:0: 'Hybrid.hybridRowsFlag_length' depends on axioms: [propext, Quot.sound]\n"
+}

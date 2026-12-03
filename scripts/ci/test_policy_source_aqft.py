@@ -85,6 +85,23 @@ class AqftBesideTheOtherOptIns(unittest.TestCase):
         # without the driver, the same methods are admitted
         ps.validate(src(HEAD + FULL, MEASURED + DESIGN.format('synthesis := some .fallback')))
 
+    def test_methods_beside_a_driver_on_the_hybrid(self):
+        """On the hybrid the driver is its cuts, carved from the pool once: a synthesis method is admitted beside it
+        (Steps 1, 2 and 5, the comparator, data and work families, the global method), a catalytic step is not, and a
+        Step 4 method keeps the hybrid's own refusal."""
+        hybrid = 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n'
+        head = HEAD + AQFT + CMP + FULL
+        for value in ('synthesis := some .fallback', 'comparatorRotations := some .mixedFallback',
+                      'dataRotations := some .direct', 'step1 := some .fallback, step5 := some .direct',
+                      'synthesis := some .direct, step2 := some .mixedFallback'):
+            with self.subTest(value=value):
+                ps.validate(src(head, MEASURED + hybrid + DRIVER + DESIGN.format(value)))
+        with self.assertRaisesRegex(ValueError, 'catalytic phase-product step'):
+            ps.validate(src(head, MEASURED + hybrid + DRIVER + DESIGN.format(
+                'step2 := some (.catalytic ⟨1, 3, by decide, by decide, by decide⟩)')))
+        with self.assertRaisesRegex(ValueError, 'synthesis method on Step 4'):
+            ps.validate(src(head, MEASURED + hybrid + DRIVER + DESIGN.format('step4 := some .fallback')))
+
     def test_a_step4_method_beside_the_hybrid_is_refused_by_name(self):
         hybrid = 'def submittedComparator : Shor.ComparatorChoice := .hrsPPHybrid\n'
         for m in ('fallback', 'mixedFallback', 'direct'):

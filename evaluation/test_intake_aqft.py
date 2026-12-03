@@ -95,14 +95,23 @@ def _design(**body):
 ])
 def test_a_driver_beside_a_catalytic_step_or_a_synthesis_method_is_refused_by_name(ref_doc, hyb_doc, body, cls):
     """ForShor's `aqftCatalyticStep` / `aqftSynthesis`: each divides the run's pool by its own rule, so neither is priced
-    beside a driver, on either multiplication; the explicit Ross-Selinger backend (the default) is admitted."""
+    beside the reference multiplication's driver; the explicit Ross-Selinger backend (the default) is admitted. On the
+    hybrid the driver is its cuts, so a catalytic step is still refused there and a synthesis method is not (below)."""
     for document in (ref_doc, hyb_doc):
-        if document is hyb_doc and "qft" in body:
-            continue                                    # the hybrid has no scratch family (its own refusal)
+        if document is hyb_doc and ("qft" in body or cls == "R:aqft-synthesis"):
+            continue                                    # the hybrid has no scratch family; its methods are admitted
         with pytest.raises(intake_v2.Refused, match=cls):
             intake_v2.compiled_aqft({**document, "submitted_full_run": _design(**body)})
     ok = {**ref_doc, "submitted_full_run": _design(qft={"scratch": {"rotation_backend": "ross_selinger"}})}
     intake_v2.check_aqft_beside(ok)
+
+
+@pytest.mark.parametrize("body", [{"synthesis": {"global": "fallback"}},
+                                  {"qft": {"comparator": {"rotation_backend": "mixed_fallback"}}},
+                                  {"phase_product": {"step5": {"backend": "mixed_fallback"}}}])
+def test_a_driver_on_the_hybrid_is_admitted_beside_a_synthesis_method(hyb_doc, body):
+    selected = {**hyb_doc, "submitted_full_run": _design(**body)}
+    assert intake_v2.compiled_aqft(selected) == hyb_doc["submitted_aqft_driver"]
 
 
 def test_hybrid_cells_refused_by_name(hyb_doc):

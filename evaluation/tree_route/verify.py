@@ -1,0 +1,505 @@
+"""Verify one tree submission and write its verification record. Trusted code: it compiles the submitted file with Lean
+and never runs anything the submitter wrote.
+
+    python -m tree_route.verify --lean-policy TableGeneration/Submission/Policy.lean --forshor-tree DIR --workdir DIR \\
+        --board pp --verification-out verification.json --out result.json          (from evaluation/)
+
+Stages, in order; the first failure ends the run:
+
+  source    `scripts/ci/policy_source.py` (the tree shape rules), before anything is compiled
+  kernel    in a disposable copy of the ForShor checkout, the file becomes `Submission/TreePolicyTemplate.lean` and
+            `lake build TreePolicySubmission forshor_tree_policy_submission` builds it with the repo-owned
+            `TreePolicyCheck.lean` on top: C1-C4 per band, sorted thresholds, `wellFormed`, `#assert_axioms`, and the
+            correctness and order-finding certificates at the submission
+  document  `lake exe forshor_tree_policy_submission <n>` prints the submission as data, with its Lean-model price at n
+  audit     a generated `TreePolicyAudit.lean`: the kernel proves the printed data is the submitted object
+  mirror    `mirror.check_raw` re-derives C1-C4, sortedness and well-formedness from the print in Python; it must agree
+  board     `board.check`: exact widths, one-qubit negation, the band limit, and the boards' point gate per band
+  widths    a generated `TreePolicyWidths.lean`: the kernel proves the width of every call of the tree (`Tree.widthCode`)
+  mirror    with `--sto-tree`, the board's evidence for the palette (`bands_evidence`): ForShor's kernel
+            (`board_tables`, the widths) for every palette, dyadic or not
+  price     `export_v2.tree_overlay`: the board's price on the frozen engine's primitives (evaluated, not proved)
+  qubits    on the PhaseProduct board, a generated `TreePolicyQubits.lean`: the kernel proves the ranked Q = 2n + e
+  full-qubits a generated `TreePolicyFullQubits.lean`: the kernel proves the full board's Q, the live peak of the
+            balanced 2048-bit order-finding circuit through the tree (`TreeReferenceBalancedPeakIs`), the circuit
+            `TreePolicySubmission.orderFinding_correct_balanced` certifies
+  axioms    every audited declaration of the generated modules uses only the allowed axioms
+
+Statuses: `success`; `refused` (not admissible, or not admissible on this board, as written); `unverified` (a limit was
+reached or two checkers disagree: no verdict on the submission); `tool-failure`.
+
+A PhaseProduct-board success whose bands the policy check accepted (`--sto-tree`, stage mirror) is publishable:
+`intake_v2 --publish-from` publishes it on both boards through `tree_route.publish`, where every claim is re-checked.
+Its ranked Q is the kernel-checked live peak on the PhaseProduct board (`TreePolicyQubits.qubits`), and on the full board when the
+panel prices the plain balanced reference circuit (`TreePolicyFullQubits.fullQubits`); a tree that prices a design is ranked on its
+own evaluated Q (`tree_route.publish`).
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from . import ALLOWED_AXIOMS, DOCUMENT_SCHEMA, NAMESPACE, VERIFICATION_SCHEMA
+from . import board as boards
+from . import lean_modules, mirror, shape
+
+REPO = Path(__file__).resolve().parents[2]
+SUBMISSION_DIR = Path("ForShor/ShorVerification/Submission")
+TEMPLATE = SUBMISSION_DIR / "TreePolicyTemplate.lean"
+AUDIT = SUBMISSION_DIR / "TreePolicyAudit.lean"
+QUBITS = SUBMISSION_DIR / "TreePolicyQubits.lean"
+WIDTHS = SUBMISSION_DIR / "TreePolicyWidths.lean"
+FULL_QUBITS = SUBMISSION_DIR / "TreePolicyFullQubits.lean"
+TARGETS = ("TreePolicySubmission", "forshor_tree_policy_submission")
+EXE = "forshor_tree_policy_submission"
+MEMORY_MB = 16384
+MEMORY_MESSAGE = "excessive memory consumption detected"
+#: What `TreePolicyCheck.lean` asserts with `#assert_axioms` (its build fails otherwise).
+CHECK_OBLIGATIONS = lean_modules.CHECK_OBLIGATIONS
+EXIT = {"success": 0, "refused": 1, "tool-failure": 2, "unverified": 3}
+DELTAS = (0.01, 3e-4, 1e-4, 1e-6)
+
+
+class Stop(Exception):
+    def __init__(self, status: str, stage: str, detail: str):
+        super().__init__(f"{status} at {stage}: {detail}")
+        self.status, self.stage, self.detail = status, stage, detail
+
+
+def canonical(value) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def digest_of(raw: dict) -> str:
+    """The tree submission's identity: the printed bands, options and tree, canonically."""
+    return sha256_bytes(canonical({"route": "tree", "raw": raw}))
+
+
+class Lake:
+    """`lake` in a prepared ForShor checkout. A test replaces it with a fake that answers the same three calls."""
+
+    def __init__(self, tree: Path, timeout: float):
+        self.tree, self.deadline = Path(tree), time.monotonic() + timeout
+
+    def remaining(self) -> float:
+        return max(5.0, self.deadline - time.monotonic())
+
+    def _run(self, args: List[str], log: Path) -> Dict[str, Any]:
+        started = time.monotonic()
+        try:
+            proc = subprocess.run(args, cwd=self.tree, capture_output=True, text=True, timeout=self.remaining())
+            code, out, err = proc.returncode, proc.stdout, proc.stderr
+        except subprocess.TimeoutExpired as expired:
+            code = None
+            out = expired.stdout.decode("utf-8", "replace") if isinstance(expired.stdout, bytes) else (expired.stdout or "")
+            err = expired.stderr.decode("utf-8", "replace") if isinstance(expired.stderr, bytes) else (expired.stderr or "")
+        record = {"args": args, "returncode": code, "seconds": round(time.monotonic() - started, 1), "stdout": out,
+                  "stderr": err}
+        log.write_text(json.dumps(record, indent=1), encoding="utf-8")
+        return record
+
+    def build(self, log: Path) -> Dict[str, Any]:
+        return self._run(["lake", "build", *TARGETS], log)
+
+    def exe(self, args: List[str], log: Path) -> Dict[str, Any]:
+        return self._run(["lake", "exe", EXE, *args], log)
+
+    def lean(self, module: Path, log: Path) -> Dict[str, Any]:
+        return self._run(["lake", "env", "lean", "-M", str(MEMORY_MB), "--json", str(module)], log)
+
+
+def _messages(stdout: str) -> List[dict]:
+    out = []
+    for line in stdout.splitlines():
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                pass
+    return out
+
+
+def _limit(record: Dict[str, Any]) -> Optional[str]:
+    if record["returncode"] is None:
+        return "time limit"
+    if MEMORY_MESSAGE in record["stdout"] or MEMORY_MESSAGE in record["stderr"]:
+        return f"memory limit ({MEMORY_MB} MB)"
+    return None
+
+
+def _first_error(record: Dict[str, Any]) -> str:
+    errors = [m for m in _messages(record["stdout"]) if m.get("severity") == "error"]
+    if errors:
+        where = f"line {errors[0]['pos']['line']}: " if isinstance(errors[0].get("pos"), dict) else ""
+        return (where + str(errors[0].get("data", "")))[:1500]
+    lines = [line for line in (record["stdout"] + "\n" + record["stderr"]).splitlines() if "error" in line.lower()]
+    return ("\n".join(lines[:6]) or (record["stderr"] or record["stdout"])[-1500:])[:1500]
+
+
+_AXIOMS = re.compile(r"'([^']+)' depends on axioms: \[([^\]]*)\]")
+_NO_AXIOMS = re.compile(r"'([^']+)' does not depend on any axioms")
+
+
+def axiom_report(record: Dict[str, Any]) -> Dict[str, List[str]]:
+    """`#print axioms` output of a compiled module: declaration -> axioms."""
+    report: Dict[str, List[str]] = {}
+    texts = [str(m.get("data", "")) for m in _messages(record["stdout"])] + [record["stdout"]]
+    for text in texts:
+        for name, axioms in _AXIOMS.findall(text):
+            report[name] = sorted(a.strip() for a in axioms.split(",") if a.strip())
+        for name in _NO_AXIOMS.findall(text):
+            report[name] = []
+    return report
+
+
+def check_axioms(report: Dict[str, List[str]], required) -> List[str]:
+    problems = [f"{name}: no axiom report" for name in required if name not in report]
+    problems += [f"{name} depends on {sorted(set(axioms) - set(ALLOWED_AXIOMS))}" for name, axioms in report.items()
+                 if set(axioms) - set(ALLOWED_AXIOMS)]
+    return problems
+
+
+def _source_gate(source: str) -> None:
+    sys.path.insert(0, str(REPO))
+    from scripts.ci import policy_source
+    if not policy_source.is_tree_source(source):
+        raise Stop("refused", "source", f"not a tree submission: it does not open `namespace {NAMESPACE}`")
+    try:
+        policy_source.validate(source)
+    except ValueError as error:
+        raise Stop("refused", "source", str(error)) from None
+
+
+def checkout_commit(forshor_tree: Optional[Path]) -> Optional[str]:
+    """The commit of a clean ForShor checkout, or None (no checkout, not a git checkout, or local edits)."""
+    if not forshor_tree:
+        return None
+    try:
+        head = subprocess.run(["git", "-C", str(forshor_tree), "rev-parse", "HEAD"], capture_output=True, text=True,
+                              check=True).stdout.strip()
+        dirty = subprocess.run(["git", "-C", str(forshor_tree), "status", "--porcelain", "--untracked-files=no"],
+                               capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return None if dirty else head
+
+
+def _prepare(forshor_tree: Path, workdir: Path, source: bytes) -> Path:
+    sys.path.insert(0, str(REPO / "scripts"))
+    from tree_copy import copy_lean_tree
+    tree = workdir / "forshor-tree"
+    if tree.exists():
+        shutil.rmtree(tree)
+    copy_lean_tree(forshor_tree, tree)
+    target = tree / TEMPLATE
+    if not (target.parent / "TreePolicyCheck.lean").is_file():
+        raise Stop("tool-failure", "setup", "the ForShor checkout has no tree submission files (it needs ForShor's "
+                                            "TreePolicyCheck.lean, TreePolicyMain.lean and lean_lib TreePolicySubmission)")
+    target.unlink(missing_ok=True)
+    target.write_bytes(source)
+    for generated in (AUDIT, QUBITS, WIDTHS):
+        (tree / generated).unlink(missing_ok=True)
+    return tree
+
+
+def _document(record: Dict[str, Any]) -> dict:
+    lines = [line for line in record["stdout"].splitlines() if line.startswith('{"schema"')]
+    if record["returncode"] != 0 or len(lines) != 1:
+        raise Stop("unverified", "document", "nothing was printed: " + (record["stderr"] or record["stdout"])[-1200:])
+    try:
+        return lean_modules.validate_document(json.loads(lines[0]))
+    except (ValueError, mirror.BadDocument) as error:
+        raise Stop("unverified", "document", f"printed document rejected: {error}") from None
+
+
+def bands_evidence(policy_json: Dict[str, Any], *, sto_tree: Optional[Path], workdir: Path, mirror_fn=None,
+                   document: Optional[Dict[str, Any]] = None, widths_sha256: Optional[str] = None,
+                   forshor_commit: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """The board's evidence for the tree's palette: the envelope every submission row's `verification.stoMirror` is read
+    from. This is the one place the tree route asks for it.
+
+    Every palette, dyadic or not, is ForShor's kernel's: `board_tables` in the submission's build and the tree's widths
+    module (`point_rule.tree_kernel_block`, `evidence.tree_general_envelope`), with the Python cross-check beside it. A
+    tree is never held to STO's band-ladder threshold rule, which has no role for a tree. None when no STO checkout was
+    given (a local check; such a record is not publishable). `mirror_fn` replaces it (a test seam)."""
+    from export_v2 import point_rule
+    if mirror_fn is None and sto_tree is None:
+        return None
+    out = Path(workdir) / "evidence"
+    if mirror_fn is not None:
+        return mirror_fn(policy_json, "pp", Path(sto_tree) if sto_tree else None, out, fast=True)
+    from export_v2.evidence import tree_general_envelope
+    from export_v2.readout_overlay import VERIFIER_PIN
+    if forshor_commit != VERIFIER_PIN:
+        raise Stop("refused", "points", f"a tree's palette is admitted by ForShor's kernel at the pinned verifier "
+                                        f"{VERIFIER_PIN[:9]}, and this check ran at {str(forshor_commit)[:9]}")
+    try:
+        kernel = point_rule.tree_kernel_block((document or {}).get("board_tables"), forshor_commit, widths_sha256,
+                                              point_rule.policy_rule(policy_json))
+    except point_rule.PointRuleError as error:
+        raise Stop("refused", "points", str(error)) from None
+    return tree_general_envelope(policy_json, Path(sto_tree), out, kernel)
+
+
+def selection_record(raw: dict, document: dict, source: str) -> Dict[str, Any]:
+    """The readout route's verification of the printed document's selections (the readout, the full-run design, the
+    synthesis methods, the driver, the HRS-PP-hybrid, the full-board primitive), through the functions a band policy's
+    verification runs (`intake_v2.gate_readout_selections`, `bind_readout_route`, `qualification_record`) with the tree's
+    PhaseProduct provider in the policy's place. Returns the receipt's `local*Qualification` keys (none for a plain coherent tree, which
+    names no selection)."""
+    import intake_v2
+    from export_v2 import engine, epoch, pp_provider
+    selectors = [k for k in lean_modules.SELECTION_KEYS if k not in ("submitted_readout", "board_tables")]
+    if document.get("submitted_readout") != "semiclassical" and not any(k in document for k in selectors):
+        return {}                                   # the plain coherent tree: no selection to qualify
+    pp = pp_provider.TreeProvider(raw)
+    view = pp.export_view(document)
+    try:
+        intake_v2.refuse_awaiting_proofs(pp, document)
+        intake_v2.gate_readout_selections(source, view)
+        P = engine.load().tables.Policy.from_json(policy_json_of_raw(raw))
+        selected, readout, full_primitive, comparator = intake_v2.bind_readout_route(P, document, source, epoch.model_of(),
+                                                                                    provider=pp)
+        return intake_v2.qualification_record(pp, view, selected, readout, full_primitive, comparator)
+    except intake_v2.Refused as refusal:
+        raise Stop("refused", refusal.stage, refusal.reason) from None
+    except intake_v2.Incomplete as stop:
+        raise Stop("unverified", stop.stage, str(stop)) from None
+
+
+def policy_json_of_raw(raw: dict) -> Dict[str, Any]:
+    from .publish import policy_json_of
+    return policy_json_of(raw)
+
+
+def verify(source_bytes: bytes, *, forshor_tree: Optional[Path], workdir: Path, board: str = "pp",
+           timeout: float = 7200.0, lake: Optional[Lake] = None, pricer=None, sto_tree: Optional[Path] = None,
+           mirror_fn=None, full_extras=None) -> Dict[str, Any]:
+    """Run every stage on the submitted bytes. Never raises for a bad submission. `lake`, `pricer`, `mirror_fn` and
+    `full_extras` are test seams (`pricer(raw, board_rules, deltas)` defaults to the overlay, `mirror_fn` to the policy
+    check's harness on `sto_tree`, `full_extras(raw)` to `tree_overlay.full_peak_extras`)."""
+    workdir = Path(workdir).resolve()
+    workdir.mkdir(parents=True, exist_ok=True)
+    started = time.monotonic()
+    record: Dict[str, Any] = {
+        "schema": VERIFICATION_SCHEMA, "route": "tree", "board": board, "leanSha256": sha256_bytes(source_bytes),
+        "createdAt": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        "publishable": False}
+    stages: Dict[str, float] = {}
+
+    def finish(status: str, stage: str, detail: str, **extra) -> Dict[str, Any]:
+        out = {**record, "status": status, "phase": stage, "detail": detail, **extra,
+               "stages": stages, "seconds": round(time.monotonic() - started, 1)}
+        return out
+
+    try:
+        try:
+            source = source_bytes.decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise Stop("refused", "source", f"Policy.lean is not UTF-8: {error}") from None
+        _source_gate(source)
+        record["leanSource"] = source
+        if board not in boards.BOARDS:
+            raise Stop("refused", "board", f"unknown board {board!r}; the tree route ranks on {sorted(boards.BOARDS)}")
+        rules = boards.BOARDS[board]
+        if lake is None:
+            if not forshor_tree or not Path(forshor_tree).is_dir():
+                raise Stop("tool-failure", "setup", "--forshor-tree must name a built ForShor checkout with the tree route")
+            lake = Lake(_prepare(Path(forshor_tree), workdir, source_bytes), timeout)
+        logs = workdir / "logs"
+        logs.mkdir(exist_ok=True)
+
+        built = lake.build(logs / "kernel.json")
+        stages["kernel"] = built["seconds"]
+        if (limit := _limit(built)):
+            raise Stop("unverified", "kernel", f"{limit} reached while checking the submission")
+        if built["returncode"] != 0:
+            detail = _first_error(built)
+            raise Stop("refused", "axioms" if "axiom" in detail else "kernel", detail)
+
+        printed = lake.exe([str(rules["n"])], logs / "document.json")
+        stages["document"] = printed["seconds"]
+        if (limit := _limit(printed)):
+            raise Stop("unverified", "document", f"{limit} reached while printing the submission")
+        document = _document(printed)
+        raw = document["raw"]
+        record.update(printed=document, digest=digest_of(raw))
+
+        (lake.tree / AUDIT).write_text(lean_modules.audit_source(raw), encoding="utf-8", newline="\n")
+        audited = lake.lean(AUDIT, logs / "audit.json")
+        stages["audit"] = audited["seconds"]
+        if (limit := _limit(audited)):
+            raise Stop("unverified", "audit", f"{limit} reached in the audit module")
+        if audited["returncode"] != 0 or any(m.get("severity") == "error" for m in _messages(audited["stdout"])):
+            raise Stop("unverified", "audit", "the kernel did not bind the printed document to the submission: "
+                                              + _first_error(audited))
+
+        checked = mirror.check_raw(raw)
+        stats = {k: document[k] for k in ("well_formed", "nodes", "depth")}
+        record["mirror"] = checked
+        if not checked["admissible"] or {k: checked[k] for k in stats} != stats:
+            raise Stop("unverified", "mirror", "the Python mirror disagrees with the kernel-checked submission")
+        record["shape"] = shape.summary_raw(raw)
+
+        try:
+            point_rules = boards.check(raw, board)
+        except boards.BoardRefused as refusal:
+            raise Stop("refused", "board", str(refusal)) from None
+        record["pointRules"] = point_rules
+        from export_v2 import point_rule
+        from .publish import policy_json_of
+        policy_json = policy_json_of(raw)
+        record.update(policy=policy_json, mode=policy_json["mode"])
+        record.update(selection_record(raw, document, source))
+
+        if pricer is None:
+            from export_v2 import tree_overlay
+
+            def pricer(raw_, rules_, deltas_):
+                return (tree_overlay.price_pp(raw_, rules_["n"], deltas_) if rules_["kind"] == "pp"
+                        else tree_overlay.price_full(raw_, deltas_))
+        priced = pricer(raw, rules, list(DELTAS))
+        record["price"] = json.loads(json.dumps(priced))
+        lean_price = next((p for p in document["prices"] if p["n"] == rules["n"]), None)
+        if lean_price is None:
+            raise Stop("unverified", "price", f"ForShor printed no Lean-model price at the board width {rules['n']}")
+
+        qubit_proof = None
+        axioms = axiom_report(audited)
+        required = list(lean_modules.OBLIGATIONS)
+        if rules["kind"] == "pp":
+            extra = priced["qubits"] - 2 * rules["n"]
+            if extra < 0:
+                raise Stop("unverified", "qubits", "the price claims fewer qubits than the two operands")
+            (lake.tree / QUBITS).write_text(lean_modules.qubits_source(rules["n"], extra), encoding="utf-8", newline="\n")
+            proved = lake.lean(QUBITS, logs / "qubits.json")
+            stages["qubits"] = proved["seconds"]
+            if (limit := _limit(proved)):
+                raise Stop("unverified", "qubits", f"{limit} reached while proving the qubit count")
+            if proved["returncode"] != 0 or any(m.get("severity") == "error" for m in _messages(proved["stdout"])):
+                raise Stop("unverified", "qubits", "the kernel did not confirm the claimed qubit count: " + _first_error(proved))
+            axioms.update(axiom_report(proved))
+            required += list(lean_modules.QUBIT_OBLIGATIONS)
+            qubit_proof = {"module": "ForShor.ShorVerification.Submission.TreePolicyQubits",
+                           "theorem": f"{lean_modules.QUBITS_NAMESPACE}.qubits", "n": rules["n"], "extra": extra,
+                           "qubits": priced["qubits"], "source": lean_modules.qubits_source(rules["n"], extra)}
+        from export_v2 import tree_overlay
+        code = tree_overlay.width_code(raw, rules["n"])
+        widths_source = lean_modules.widths_source(rules["n"], code)
+        (lake.tree / WIDTHS).write_text(widths_source, encoding="utf-8", newline="\n")
+        widths = lake.lean(WIDTHS, logs / "widths.json")
+        stages["widths"] = widths["seconds"]
+        if (limit := _limit(widths)):
+            raise Stop("unverified", "widths", f"{limit} reached while checking the tree's widths")
+        if widths["returncode"] != 0 or any(m.get("severity") == "error" for m in _messages(widths["stdout"])):
+            raise Stop("unverified", "widths", "the kernel did not confirm the widths the price uses: " + _first_error(widths))
+        axioms.update(axiom_report(widths))
+        required += list(lean_modules.WIDTH_OBLIGATIONS)
+        widths_proof = {"module": "ForShor.ShorVerification.Submission.TreePolicyWidths",
+                        "theorem": f"{lean_modules.WIDTHS_NAMESPACE}.widths", "n": rules["n"], "code": code,
+                        "source": widths_source, "sha256": sha256_bytes(widths_source.encode("utf-8"))}
+        record["widthsProof"] = widths_proof
+
+        # The full board's qubit count, for the circuit it prices and TreePolicyCheck certifies (the balanced reference
+        # circuit through the tree, `orderFinding_correct_balanced`): one peak extra at both exponent widths.
+        extras = (full_extras or tree_overlay.full_peak_extras)(raw)
+        if len(set(extras.values())) != 1:
+            raise Stop("unverified", "full-qubits", f"the full board's peak extra differs between the exponent widths "
+                                                     f"({extras}); ForShor's claim states one number for both")
+        full_extra = next(iter(extras.values()))
+        full_source = lean_modules.full_qubits_source(full_extra)
+        (lake.tree / FULL_QUBITS).write_text(full_source, encoding="utf-8", newline="\n")
+        full = lake.lean(FULL_QUBITS, logs / "full_qubits.json")
+        stages["full-qubits"] = full["seconds"]
+        if (limit := _limit(full)):
+            raise Stop("unverified", "full-qubits", f"{limit} reached while proving the full board's qubit count")
+        if full["returncode"] != 0 or any(m.get("severity") == "error" for m in _messages(full["stdout"])):
+            raise Stop("unverified", "full-qubits",
+                       "the kernel did not confirm the full board's qubit count: " + _first_error(full))
+        axioms.update(axiom_report(full))
+        required += list(lean_modules.FULL_QUBIT_OBLIGATIONS)
+        record["fullQubitsProof"] = {"module": "ForShor.ShorVerification.Submission.TreePolicyFullQubits",
+                                     "theorem": f"{lean_modules.FULL_QUBITS_NAMESPACE}.fullQubits", "extra": full_extra,
+                                     "source": full_source, "sha256": sha256_bytes(full_source.encode("utf-8"))}
+
+        envelope = bands_evidence(policy_json, sto_tree=sto_tree, workdir=workdir, mirror_fn=mirror_fn,
+                                  document=document, widths_sha256=widths_proof["sha256"],
+                                  forshor_commit=checkout_commit(forshor_tree))
+        if envelope is not None:
+            from export_v2 import epoch
+            from export_v2.evidence import stomirror_from_envelope
+            accepted, why = stomirror_from_envelope(envelope, policy_json, epoch.model_of(), "pp")
+            if accepted is None:
+                raise Stop("refused", "mirror", f"the policy check does not accept the bands: {why}")
+            record["envelope"] = envelope
+
+        problems = check_axioms(axioms, required)
+        if problems:
+            raise Stop("refused" if any("depends on" in p for p in problems) else "unverified", "axioms", "; ".join(problems))
+
+        claim = {"kind": "tree", "board": board, "n": rules["n"], "model": priced["model"], "rule": priced["rule"],
+                 "qubits": priced["qubits"], "qubitsProved": qubit_proof is not None,
+                 "leaves": priced["leaf_calls"], "tWithoutRotations": priced["t_without_rotations"],
+                 "rotations": priced["rotations"], "tree": stats, "shape": record["shape"],
+                 "bands": [[b["threshold"], b["k"]] for b in raw["bands"]],
+                 "pointRule": (point_rule.GENERAL if any(r["pointRule"] == point_rule.GENERAL for r in point_rules)
+                               else point_rule.DYADIC),
+                 "leanModel": {"resources": lean_price["resources"], "qubits": lean_price["qubits"],
+                               "leaves": lean_price["leaves"]},
+                 "assurance": "kernel-checked: C1-C4 per band, the thresholds, a well-formed tree, the correctness and "
+                              "order-finding certificates at this submission"
+                              + ("; and the live-peak qubit count at the board width (TreePolicyQubits.qubits)"
+                                 if qubit_proof else "")
+                              + "; the full board's balanced circuit, its certificate and its qubit count "
+                                "(TreePolicyFullQubits.fullQubits)"
+                              + "; evaluated, not proved: the T count"
+                              + ("" if qubit_proof else " and the qubit count")}
+        record["publishable"] = bool(record.get("envelope")) and board == "pp"
+        return finish("success", "full", "kernel-checked tree submission", axioms=axioms, obligations=required,
+                      claim=claim, **({"qubitsProof": qubit_proof} if qubit_proof else {}))
+    except Stop as stop:
+        return finish(stop.status, stop.stage, stop.detail)
+    except Exception as error:  # noqa: BLE001  (a tool failure, never a verdict)
+        return finish("tool-failure", "toolchain", f"{type(error).__name__}: {error}")
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--lean-policy", type=Path, required=True)
+    parser.add_argument("--forshor-tree", type=Path, required=True)
+    parser.add_argument("--workdir", type=Path, required=True)
+    parser.add_argument("--board", choices=sorted(boards.BOARDS), default="pp")
+    parser.add_argument("--timeout", type=float, default=7200.0)
+    parser.add_argument("--sto-tree", type=Path, help="a built STO tree at the epoch's pins: the policy check of the bands")
+    parser.add_argument("--verification-out", type=Path)
+    parser.add_argument("--out", type=Path)
+    args = parser.parse_args(argv)
+    result = verify(args.lean_policy.read_bytes(), forshor_tree=args.forshor_tree, workdir=args.workdir,
+                    board=args.board, timeout=args.timeout, sto_tree=args.sto_tree)
+    summary = {"status": result["status"], "stage": result["phase"], "detail": result["detail"]}
+    if args.verification_out and result["status"] == "success":
+        args.verification_out.write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
+    if args.out:
+        args.out.write_text(json.dumps({**summary, "verified": result["status"] == "success",
+                                        "refused": result["status"] == "refused",
+                                        "claim": result.get("claim")}, indent=1) + "\n", encoding="utf-8")
+    print(json.dumps(summary))
+    return EXIT[result["status"]]
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

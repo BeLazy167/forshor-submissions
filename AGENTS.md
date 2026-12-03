@@ -35,12 +35,12 @@ These are properties of how results are identified. Break one and the next submi
 4. **What the evidence reads.** `PROVENANCE.md` must keep the line ``upstream `main` at `<commit>` ``: the evidence for every submission records that base commit and refuses a tree whose
    base is not the model's (`evaluation/export_v2/evidence.py`, guarded by `evaluation/export_v2/pytests/test_evidence.py`).
 5. **The verification identity** (`scripts/ci/verification_identity.py`) fingerprints the verifier, the policy checkers, `scripts/leaderboard.py`, `leaderboard/config.json`,
-   `evaluation/policy-trees.json`, `evaluation/intake_v2.py`, `evaluation/export_v2/` and `evaluation/engine/`. Changing them is allowed but means an already verified head is re-verified
+   `evaluation/policy-trees.json`, `evaluation/intake_v2.py`, `evaluation/export_v2/`, `evaluation/tree_route/` and `evaluation/engine/`. Changing them is allowed but means an already verified head is re-verified
    instead of reusing its receipt. Say so in the PR.
 
 ## Checks
 
-Use Python 3.12 with `evaluation/engine/requirements.txt` plus pytest. Run what your change touches; CI runs the first five.
+Use Python 3.12 with `evaluation/engine/requirements.txt` plus pytest. Run what your change touches; CI runs the first six.
 
 ```sh
 python3 -m unittest scripts.test_contributor_cli                # the CLI
@@ -48,6 +48,7 @@ python3 -m unittest discover -s scripts/ci -p 'test_*.py'       # the trusted CI
 python3 scripts/test_policy_verifier.py
 node scripts/test_report_trust.js
 node --test scripts/test_publication.js scripts/test_pr_publication.js scripts/test_policy_publication.js scripts/test_notify_submitters.js scripts/test_submission_citation.js
+python3 -m pytest evaluation/tree_route/tests -q                # tree submissions: the source gate, mirror, board rules and stages (no Lean, no engine)
 cd evaluation && python -m pytest export_v2/pytests -q --runslow    # intake, export and evidence (about 4 minutes)
 ```
 

@@ -47,7 +47,9 @@ def cases(policy) -> Dict[str, Dict[str, Any]]:
     from . import primitive_overlay
     eng = engine.load()
     import tcost.bloqs  # noqa: F401  (the standalone schedule reads eng.tcost.bloqs)
-    sched = primitive_overlay._schedule(eng, policy.with_widths("exact"), eng.fullalg.HERO_N)
+    from . import pp_provider
+    sched = primitive_overlay._schedule(eng, policy if isinstance(policy, pp_provider.PhaseProduct)
+                                        else policy.with_widths("exact"), eng.fullalg.HERO_N)
     out = {}
     for key, value in mapping.DELTA_VALUES.items():
         b, budget = primitive_overlay.uniform_b(sched["sites"], Fraction(str(value)))

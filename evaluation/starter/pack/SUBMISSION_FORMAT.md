@@ -328,10 +328,35 @@ def submittedFullRunDesign : Shor.FullRunDesign :=
 * refused: `exponentRotations` (the semiclassical run has no exponent QFT), a method on a catalytic family, a selective
   kick or a catalytic step beside a method, and any multiplier topology but the reference one.
 
+**Synthesis methods beside the HRS streamed comparator: two more combinations.** Beside `.hrsPPHybrid`, methods are also
+accepted in these two forms. Both are priced, published and ranked on the full board at `1e-2` only, on an expected T
+(the labels above apply), and the hybrid's allowances (cutoffs, the comparator term, the driver's cuts) must fit that
+row's pool.
+
+* *On the coherent readout.* The file leaves `submittedDesign` out, or writes `{ readout := .coherent }`, declares
+  `submittedComparator := .hrsPPHybrid` and a `submittedFullRunDesign` that carries synthesis methods only:
+  `synthesis`, `dataRotations`, `workRotations`, `comparatorRotations`, `step1`, `step2`, `step5`, each `.fallback`,
+  `.mixedFallback`, `.direct` or `.rossSelinger`. A global `synthesis` also sets the comparator's Step 3 and Step 4
+  products, its phase-gradient rotations and the exponent register's inverse QFT, which the coherent run keeps. A QFT
+  family design, a catalytic step or kick, a method on `step4` and `exponentRotations` are refused by name. The measured
+  ancilla of fallback and mixed fallback is counted in the ranked Q, not in a proved count. The rotation count R of the
+  pool division is the coherent run's (it includes the exponent QFT's rotations), where on the semiclassical readout it is the
+  run's feed-forward phases.
+* *Beside the approximate-QFT driver.* `def submittedAqftDriver : Shor.AqftDriver := { work := .directCT 85, dataCarry := .classic 60 }`
+  (with `import ForShor.ShorVerification.Framework.AqftDriver`; one public `def` at column 0 directly in
+  `namespace PolicySubmission`, one literal on its own line setting only `work`, `dataCarry`, `scratch`, each `.exact`,
+  `.classic m`, `.directCT t` or `.arithmeticCT t`). Beside the hybrid the driver is the hybrid's own cuts: `work` is
+  `t1` and `t5`, `dataCarry` is `t2`, `.directCT t` the leading-bit cut, `.arithmeticCT t` the truncated cut and
+  `.classic m` the classic cut. A `scratch` role (`R:aqft-hybrid-scratch`) and a role on a transform the file already
+  cuts (`R:aqft-stacked`) are refused. The pool division is one: the cuts' allowance is carved first, then the families,
+  the comparator term and the catalyst preparation, and the rest is divided over the run's rotations; each site's
+  method is priced at that ε. A catalytic step beside the driver is refused (`R:aqft-catalytic-step`). A method beside
+  the driver **without** the hybrid (on the reference multiplier) is refused (`R:aqft-synthesis`).
+
 **What hosted intake refuses.** Each of these is refused by name, with the line and the cause, before anything is priced. A
 refused submission is not published and nothing is written to the archive.
 
-* a design in a file that does not declare the semiclassical readout;
+* a QFT design in a file that does not declare the semiclassical readout (the methods-only design of the first combination above is the one design the coherent readout takes);
 * a design on the PhaseTripleProduct board;
 * the `exponent` family;
 * any field other than `data`, `work`, `scratch`, the catalytic steps of the next section and the synthesis methods below;
@@ -401,6 +426,12 @@ and a step may be set with or without any QFT family.
 * **The pricer chooses the precision.** For each step it takes the cheapest register width `W` (32 to 64 qubits) and guard
   `G` whose error bound, over every leaf, fits the allowance. A step whose allowance admits no width, or whose cheapest width
   lies on the edge of that range, is refused by name: loosen or tighten the allowance.
+* **Per-shape guards (optional).** `step2 := some (.catalytic ⟨…⟩ (some 24))` declares a leaf-width cutoff
+  `max_leaf_bits`. The step is then priced by the per-shape rule: its leaves are grouped by shape (`lx` × `lz` bits), every
+  shape of at most `max_leaf_bits` bits is catalytic with its own guard `G_s` (searched in `[max(0, n_s − 2 − W), n_s]`),
+  one `W` is shared, and the wider shapes keep their rotations at the step's own site. This suits a tree whose leaves have
+  very different widths, where one guard for every leaf would be priced at the widest. Without a cutoff the single-shape
+  rule above applies unchanged. A cutoff below every leaf shape, or a `W` or a `G_s` on its range's edge, is refused by name.
 * **One register.** Every catalytic QFT family and every catalytic step adds into the same catalyst register, so it is as
   wide as the widest of them (a step of width `W` uses the register's top `W` qubits). A step alone creates the register.
 * **Qubits.** While a leaf adds, it holds its product, and on Steps 1 and 5 the controlled copy, beside one addition's
@@ -581,3 +612,63 @@ GitHub (`gh auth login`) first:
 (`MANIFEST.json`). The boards' numbers are the ones that count.
 
 A policy that is accepted appears on the boards under your GitHub handle as `<handle>_sub<N>`, N counting your own submissions from 1; the handle `forshor` is reserved. The boards start with the starting policies, built from the tables in the “Parallel sequences” appendix of Kahanamoku-Meyer and Yao (2024) (named `forshor_sub<N>`), ranked with yours by Q × T, and mark each row "policy check" if the policy has been checked in Lean.
+
+## 7. Tree submissions
+
+A **tree** submission keeps a policy's bands, each with its own table and proofs, and adds a tree that chooses a band
+**per call** of the recursion rather than per width. It is one `Policy.lean` that declares
+`namespace TreePolicySubmission` and `def policy : ShorTreeSubmission` (ForShor `Framework/Policy.lean`); the template is
+`templates/tree.Policy.lean`, and `python harness/tree_to_template.py raw.json` writes one from plain data.
+
+```lean
+def tree : ShorLoweringTree :=
+  .node 0 5 ![.bands, .node 1 3 ![.bands, .leaf, .bands], .bands, .leaf,
+              .node 0 5 ![.bands, .bands, .bands, .bands, .bands]]
+```
+
+- `.node b m ![c₀, …]` uses band `b`'s table at this call, whatever the width; `m` is that table's number of checkpoints,
+  `2k − 1`, and `cₗ` is the tree for the call at checkpoint `l`. `.bands` hands the call to the thresholds, as a policy
+  would; `.leaf` stops with the schoolbook grid. A policy is the tree `.bands`.
+- **Siblings are independent.** Each child is a tree of its own: two children of one node may name bands of different
+  arity, stop, or defer to the thresholds. In the template above the Toom-3 root (band 0, `k = 3`) has a Karatsuba child
+  (band 1, `k = 2`, three children) and a Toom-3 child (five children). Each node is checked only against its own band's
+  `2k − 1` (`wellFormed`, closed by `decide +kernel`).
+- An explicit node calls each child on the bits its checkpoint actually holds, so siblings are priced at different widths.
+- The source rules are those of section 2 plus a stricter shape: the imports are at most `Framework.ToomCookTable`,
+  `Framework.Policy` (required) and `Submission.Decide`; one `namespace TreePolicySubmission`, opened right after the
+  imports and closed at the end of the file; one `def policy : ShorTreeSubmission`; no `_root_`, `private`, `local`,
+  `scoped`, `mutual` or attributes.
+- A tree takes every design selector a policy takes (`submittedDesign`, `submittedFullRunDesign`, `submittedPrimitive`,
+  `submittedComparator`, `submittedHybridApproxCT`, `submittedScaledCatalyticRoute`, `submittedHybridStep3`,
+  `submittedAqftDriver`, with synthesis methods through `submittedFullRunDesign` and a catalytic step's optional
+  `max_leaf_bits`), declared inside `namespace TreePolicySubmission` in the same forms as section 2 and held to the same
+  rules, including the two combinations of the HRS streamed comparator with synthesis methods.
+- The boards' rules apply as to a policy: `widthRule := .exact`, the one-qubit negation, at most 256 bands, and every
+  table through the boards' point gate. Every table of a tree, on dyadic points or on others such as 3 or 1/3, is
+  admitted by ForShor's kernel check of the per-table contract; a tree's palette is never held to the band ladder's
+  threshold rule, which has no role for a tree.
+
+What is proved for every tree (ForShor): the lowered circuit is the signed phase product for every width
+(`Shor.Tree.lowerSignedPhaseProduct_correct`), the reference order-finding program lowered through the tree meets the
+same success bound as a policy's (`Shor.tree_submission_correct`), the lowered products name only their operands' qubits
+and their controlled forms peak as the uncontrolled ones (`Shor.PhaseProductLowerer.treeObligations`), and, at the board
+width, the live-peak qubit count of the phase product (`TreePolicyQubits.qubits`, generated per submission from
+`Shor.Tree.signedPhaseProductQubitsF`). Per submission the check also generates `TreePolicyWidths.lean`, whose
+`TreePolicyWidths.widths` proves by `decide +kernel` the widths every call of the tree is handed (the published panel
+carries its sha256 as `tree.widthsProof`), `TreePolicyFullQubits.lean`, whose `TreePolicyFullQubits.fullQubits` proves the
+full board's Q (the live peak of the balanced order-finding circuit through the tree, the circuit
+`TreePolicySubmission.orderFinding_correct_balanced` certifies; `tree.fullQubitsProof`; the panel names that proof, and
+labels the full board's Q kernel-checked, only when it prices that plain circuit; with a design option the Q is evaluated
+and no proof is named), and
+`TreePolicySubmission.board_tables` proves the board's per-table contract on every band (`Shor.Board.tableObligation`),
+dyadic or not. The T count is
+priced, not proved, on the same engine primitives as a policy's; the full-board panel carries the run's gate counts and
+cross-checks as a policy's does. The HRS streamed comparator's and the approximate-QFT driver's theorems (census, error
+and peak) are stated over any phase-product lowerer, a tree's as a policy's; for a tree the panel cites them from the
+printed document's `lowerer` record. A driver on a tree without the comparator carries no theorem record, as on a policy.
+
+`./forshor check` runs the tree route's checks on such a file (source, kernel, the printed document and its kernel
+binding, an independent Python check, the board rules, the policy check of the bands, the price and the qubit proof).
+An accepted tree is published and ranked like a policy, on both boards, by Q × T. On the PhaseProduct board its Q is the
+kernel-checked live peak (unless the tree declares `.catalyticB2`, whose row ranks the primitive's own Q); on the full
+board its Q is kernel-checked only when the tree declares no circuit-design option, and is evaluated otherwise.

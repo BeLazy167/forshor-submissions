@@ -61,26 +61,29 @@ COMPARATOR_SELECTORS = ('submittedComparator', 'submittedHybridApproxCT', 'submi
 # default value and nothing else on the statement. Recognition is lexical only (nothing is run) and Lean still
 # decides validity; anything else that mentions a selector name is refused exactly as before.
 _SHOR = r'(?:_root_\.)?Shor\.'
-_BOARDS = ('PolicySubmission', 'PTPPolicySubmission')
+#: The namespaces Lean reads a selector in: a policy's and a tree's are the PhaseProduct board's (a tree takes every
+#: selector a policy does; ForShor `TreePolicyCheck.lean` resolves and decides them by the same rules).
+_PP_BOARDS = ('PolicySubmission', 'TreePolicySubmission')
+_BOARDS = ('PolicySubmission', 'PTPPolicySubmission', 'TreePolicySubmission')
 _DEFAULT_FORMS = {   # name: (declaration after the name, boards where Lean reads it)
     'submittedPrimitive': (rf':[ \t]*{_SHOR}PrimitiveSynthesis[ \t]*:=[ \t]*(?:\.|{_SHOR}PrimitiveSynthesis\.)rossSelinger',
                            _BOARDS),
     # PTPPolicyCheck refuses any submittedFullRunDesign, `.reference` included, so only the PhaseProduct board has the default.
     'submittedFullRunDesign': (rf':[ \t]*{_SHOR}FullRunDesign[ \t]*:=[ \t]*(?:\.|{_SHOR}FullRunDesign\.)reference',
-                               ('PolicySubmission',)),
+                               _PP_BOARDS),
     'submittedDesign': (rf':[ \t]*{_SHOR}SubmissionDesign[ \t]*(?::=[ \t]*\{{[ \t]*readout[ \t]*:=[ \t]*\.coherent[ \t]*\}}'
                         rf'|where[ \t]*\n[ \t]+readout[ \t]*:=[ \t]*\.coherent)', _BOARDS),
     # PTPPolicyCheck refuses any submittedComparator, `.scratch` included, so only the PhaseProduct board has the default.
     'submittedComparator': (rf':[ \t]*{_SHOR}ComparatorChoice[ \t]*:=[ \t]*(?:\.|{_SHOR}ComparatorChoice\.)scratch',
-                            ('PolicySubmission',)),
+                            _PP_BOARDS),
     # The comparator framework's other two defaults: an approximate CT that cuts nothing (Lean's
     # `HybridApproxCT.canon` reads it as exact CT) and route A of the a = -M transform. PhaseProduct board only, as above.
-    'submittedHybridApproxCT': (rf':[ \t]*{_SHOR}HybridApproxCT[ \t]*:=[ \t]*\{{[ \t]*\}}', ('PolicySubmission',)),
+    'submittedHybridApproxCT': (rf':[ \t]*{_SHOR}HybridApproxCT[ \t]*:=[ \t]*\{{[ \t]*\}}', _PP_BOARDS),
     'submittedScaledCatalyticRoute': (rf':[ \t]*{_SHOR}ScaledCatalyticRoute[ \t]*:=[ \t]*'
-                                      rf'(?:\.|{_SHOR}ScaledCatalyticRoute\.)inPlaceMultiply', ('PolicySubmission',)),
+                                      rf'(?:\.|{_SHOR}ScaledCatalyticRoute\.)inPlaceMultiply', _PP_BOARDS),
     # The hybrid's Step 3 as built, `.borrowedHelper`, identical to omission.
     'submittedHybridStep3': (rf':[ \t]*{_SHOR}HybridStep3[ \t]*:=[ \t]*(?:\.|{_SHOR}HybridStep3\.)borrowedHelper',
-                             ('PolicySubmission',)),
+                             _PP_BOARDS),
 }
 _DEFAULT_DECL = {name: re.compile(rf'def[ \t]+{name}[ \t]*{form}[ \t]*(?:\n|\Z)') for name, (form, _) in _DEFAULT_FORMS.items()}
 # The MEASURED readout declaration, in the very same shipped form as the explicit default above and recognised by the
@@ -103,27 +106,27 @@ _CUT = rf'some[ \t]*\([ \t]*(?:\.|{_SHOR}HybridCut\.)(?:truncated|leadingBit)[ \
 _CT_SLOT = rf'(?:(?:t1|t2|t5)[ \t]*:=[ \t]*(?:none|{_CUT})|(?:wide|carry|accum|low)[ \t]*:=[ \t]*(?:none|some[ \t]+\d+))'
 _HYBRID_FORMS = {
     'submittedComparator': (rf':[ \t]*{_SHOR}ComparatorChoice[ \t]*:=[ \t]*(?:\.|{_SHOR}ComparatorChoice\.)hrsPPHybrid',
-                            ('PolicySubmission',)),
+                            _PP_BOARDS),
     'submittedHybridApproxCT': (rf':[ \t]*{_SHOR}HybridApproxCT[ \t]*:=[ \t]*\{{[ \t]*{_CT_SLOT}(?:[ \t]*,[ \t]*{_CT_SLOT})*[ \t]*\}}',
-                                ('PolicySubmission',)),
+                                _PP_BOARDS),
     'submittedScaledCatalyticRoute': (rf':[ \t]*{_SHOR}ScaledCatalyticRoute[ \t]*:=[ \t]*'
                                       rf'(?:\.|{_SHOR}ScaledCatalyticRoute\.)(?:leafY|extendedHalf|partialProductKicks)',
-                                      ('PolicySubmission',)),
+                                      _PP_BOARDS),
     # The flag-carry Step 3, opt-in, only beside the hybrid.
     'submittedHybridStep3': (rf':[ \t]*{_SHOR}HybridStep3[ \t]*:=[ \t]*(?:\.|{_SHOR}HybridStep3\.)flagCarry',
-                             ('PolicySubmission',)),
+                             _PP_BOARDS),
 }
 _HYBRID_DECL = {name: re.compile(rf'def[ \t]+{name}[ \t]*{form}[ \t]*(?:\n|\Z)') for name, (form, _) in _HYBRID_FORMS.items()}
 # The approximate-QFT driver's declaration, under the same discipline: one public `def` at column 0 directly inside
-# `namespace PolicySubmission`, the repo's type, one structure literal on the declaration's own line that sets only roles
-# (`work`, `dataCarry`, `scratch`), each to `.exact` or a constructor with a numeral (`.classic m`, `.directCT t`,
-# `.arithmeticCT t`). `{ }` is the all-exact driver, identical to omission. Lean decides validity (`R:aqft-*`).
+# `namespace PolicySubmission` (or a tree's `namespace TreePolicySubmission`), the repo's type, one structure literal on
+# the declaration's own line that sets only roles (`work`, `dataCarry`, `scratch`), each to `.exact` or a constructor
+# with a numeral (`.classic m`, `.directCT t`, `.arithmeticCT t`). `{ }` is the all-exact driver, identical to omission. Lean decides validity (`R:aqft-*`).
 AQFT_SELECTOR = re.compile(r"(?<![\w'])submittedAqftDriver(?![\w'])")
 _AQFT_CHOICE = rf'(?:\.|{_SHOR}AqftChoice\.)(?:exact|(?:classic|directCT|arithmeticCT)[ \t]+\d+)'
 _AQFT_ROLE = rf'(?:work|dataCarry|scratch)[ \t]*:=[ \t]*{_AQFT_CHOICE}'
 _AQFT_FORMS = {
     'submittedAqftDriver': (rf':[ \t]*{_SHOR}AqftDriver[ \t]*:=[ \t]*\{{[ \t]*(?:{_AQFT_ROLE}(?:[ \t]*,[ \t]*{_AQFT_ROLE})*)?[ \t]*\}}',
-                            ('PolicySubmission',)),
+                            _PP_BOARDS),
 }
 _AQFT_DECL = {name: re.compile(rf'def[ \t]+{name}[ \t]*{form}[ \t]*(?:\n|\Z)') for name, (form, _) in _AQFT_FORMS.items()}
 _AQFT_EXACT = re.compile(rf'def[ \t]+submittedAqftDriver[ \t]*:[ \t]*{_SHOR}AqftDriver[ \t]*:=[ \t]*\{{[ \t]*'
@@ -278,7 +281,8 @@ _SELECTOR_DECLARATION = {name: re.compile(
 
 def _shipped_form_rule(selector):
     """The clause that says what the shipped form is, naming the board namespace(s) Lean reads the selector in."""
-    boards = _DEFAULT_FORMS[selector][1]
+    # A tree file has its own namespace rule (`validate_tree`), so the clause names the policy boards only.
+    boards = tuple(b for b in _DEFAULT_FORMS[selector][1] if b != 'TreePolicySubmission')
     where = (f'`namespace {boards[0]}`' if len(boards) == 1
              else ' or '.join(f'`namespace {board}`' for board in boards))
     return (f'one public `def` at column 0 directly inside {where}, with the repo type, the value on the same line, '
@@ -465,6 +469,11 @@ _HYBRID_DESIGN_FIELDS = _DESIGN_FIELDS + ('comparator',)
 #: `exponent` QFT family alone -- the coherent run keeps its exponent IQFT -- for the reference multiplier and the hybrid
 #: alike (Lean's `Shor.OptIn.attestableOn`; `FullRunDesign.coherentBody?`).
 _COHERENT_DESIGN_FIELDS = ('exponent',)
+#: Beside the coherent readout AND the HRS-PP-hybrid a design may instead hold synthesis methods alone (Lean's
+#: `FullRunDesign.methodsOnly`): the global method, the data, work and comparator families' rotations, and the hybrid's
+#: Step 1, 2 and 5 products. No QFT choice, catalytic step, Step 4 method or exponent family; the coherent run's exponent
+#: IQFT is reached by the global method.
+_COHERENT_METHOD_FIELDS = ('synthesis', 'step1', 'step2', 'step5', 'dataRotations', 'workRotations', 'comparatorRotations')
 #: The `exponent` axis of `_REFUSED_AXES`, which the coherent readout lifts.
 _EXPONENT_AXIS = _REFUSED_AXES[-1]
 #: A phase-product step set to the catalytic route. It is priced on the reference multiplier's Step 1/2/4/5 products, so
@@ -600,15 +609,22 @@ def check_full_run_selector(text):
                              f'(`{step[0]}`) beside an approximate-QFT driver (`submittedAqftDriver`); each divides the '
                              "run's synthesis pool by its own rule, and the two are not priced together "
                              '(R:aqft-catalytic-step, `Shor.OptIn.aqftCatalyticStep`)')
-        if (method := _synthesis_method(rotation_families, value)):
+        if not hybrid and (method := _synthesis_method(rotation_families, value)):
             raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, this declaration sets a synthesis method '
                              f'(`{method[0]}`) beside an approximate-QFT driver (`submittedAqftDriver`); the driver\'s '
                              'transforms have their own rotation inventory and division of the pool, and the two are '
                              'not priced together (R:aqft-synthesis, `Shor.OptIn.aqftSynthesis`)')
-    if not _measured_readout_declared(text) and not coherent:
-        raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, {cause}')
     first, end = _declaration_span(lines, index)
     where = re.search(r":=|(?<![\w'])where(?![\w'])", '\n'.join(lines[first:end]))[0] == 'where'
+    coherent_methods = False
+    if hybrid and not coherent and _coherent_readout_declared(text) and _synthesis_method(rotation_families, value):
+        if (problem := _design_literal_problem(value, where, _COHERENT_METHOD_FIELDS)) is not None:
+            raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, beside the coherent readout and `{SHIPPED_HYBRID_FORM}` a '
+                             f'full-run design holds synthesis methods alone (`synthesis`, `dataRotations`, `workRotations`, '
+                             f'`comparatorRotations`, and `step1`, `step2`, `step5`), and this declaration does not: {problem}')
+        coherent_methods = True
+    if not _measured_readout_declared(text) and not coherent and not coherent_methods:
+        raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, {cause}')
     fields = (_HYBRID_DESIGN_FIELDS if hybrid else _DESIGN_FIELDS) + tuple(f'{f}Rotations' for f in rotation_families)
     if coherent:
         # Beside the coherent readout the literal sets the exponent family and nothing else.
@@ -617,7 +633,7 @@ def check_full_run_selector(text):
                              f'only the `exponent` QFT family, and this declaration cannot be read as one: {problem}; '
                              'write `{ exponent := some ⟨..⟩ }`, or declare the semiclassical readout for a design on '
                              'the data, work and scratch families')
-    elif (problem := _design_literal_problem(value, where, fields)) is not None:
+    elif not coherent_methods and (problem := _design_literal_problem(value, where, fields)) is not None:
         raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, this declaration cannot be read as a design: {problem}; a full-run '
                          'design is written as one structure literal that sets only the QFT families, '
                          '`{ data := some ⟨..⟩, work := some ⟨..⟩, scratch := some ⟨..⟩ }` (or the same fields after `where`)')
@@ -633,7 +649,7 @@ def check_full_run_selector(text):
     previous = next((l.strip() for l in reversed(lines[:index]) if l.strip()), '')
     first, end = _declaration_span(lines, index)
     rest = residual[:sum(len(l) + 1 for l in lines[:first])] + '\n'.join(lines[end:])
-    if (not _DESIGN_DECL.match(lines[index]) or '.'.join(p for p in namespace if p) != 'PolicySubmission'
+    if (not _DESIGN_DECL.match(lines[index]) or '.'.join(p for p in namespace if p) not in _PP_BOARDS
             or _MODIFIER_LINE.match(previous) or FULL_RUN_SELECTOR.search(rest)):
         raise ValueError(f'{FULL_RUN_REFUSAL}: line {number}, a full-run design is accepted only as one public '
                          '`def submittedFullRunDesign : Shor.FullRunDesign := ...` at column 0 directly inside '
@@ -647,8 +663,9 @@ def check_full_run_selector(text):
 
 
 def declared_coherent_design(source):
-    """Whether `source` declares a full-run design beside the coherent readout (True: the exponent family alone, the
-    one design offered there), or not (False). `ValueError` when the full-run declaration is refused."""
+    """Whether `source` declares a full-run design beside the coherent readout (True: the exponent family alone, or
+    synthesis methods alone beside the HRS-PP-hybrid), or not (False). `ValueError` when the full-run declaration is
+    refused."""
     text = strip_lean_comments(source)
     return check_full_run_selector(text) and _coherent_readout_declared(text)
 
@@ -756,6 +773,89 @@ def declared_comparator(source):
     return check_comparator_selector(strip_lean_comments(source))
 
 
+#: A tree submission (`TreePolicySubmission.policy : ShorTreeSubmission`, ForShor `Framework/Policy.lean`): a policy's
+#: bands plus a tree that chooses a band per call. Its file is held to the rules above and to a stricter shape, so that
+#: the repo-owned check and the modules a check generates (`evaluation/tree_route/lean_modules.py`) can rely on every
+#: name the submission declares being `TreePolicySubmission.<name>`: exactly one namespace, opened right after the
+#: imports and closed at the end of the file, one `def policy : ShorTreeSubmission`, no declaration that could stand in
+#: for a field of `policy` under dot notation, and none of the tokens that reach outside the namespace or the section.
+#: A tree declares its design selectors as a policy does, in `namespace TreePolicySubmission`, held to the same rules.
+TREE_NAMESPACE = 'TreePolicySubmission'
+TREE_IMPORTS = ('ForShor.ShorVerification.Framework.ToomCookTable',
+                'ForShor.ShorVerification.Framework.Policy',
+                'ForShor.ShorVerification.Submission.Decide')
+#: The primitive framework a tree imports beside its full-board `submittedPrimitive` (a policy's header always may).
+PRIMITIVE_IMPORT = 'ForShor.ShorVerification.Framework.PrimitiveSynthesis'
+TREE_REQUIRED_IMPORT = 'ForShor.ShorVerification.Framework.Policy'
+TREE_REFUSAL = 'Policy.lean is not a tree submission in the shipped form'
+_TREE_BANNED = re.compile(r"(?<![A-Za-z0-9_'])(_root_|private|mutual|include|local|scoped)(?![A-Za-z0-9_'])")
+_TREE_NAMESPACE_LINE = re.compile(rf'^[ \t]*namespace[ \t]+{TREE_NAMESPACE}[ \t]*$', re.M)
+_ANY_NAMESPACE = re.compile(r'^[ \t]*namespace[ \t]+(\S+)[ \t]*$', re.M)
+_TREE_END = re.compile(rf'^[ \t]*end[ \t]+{TREE_NAMESPACE}[ \t]*$', re.M)
+_TREE_POLICY = re.compile(r'^def[ \t]+policy[ \t]*:[ \t]*(?:Shor\.)?ShorTreeSubmission(?![\w\'])', re.M)
+_TREE_SHADOW = re.compile(r"(?<![A-Za-z0-9_'.])(?:def|theorem|lemma|abbrev|structure|inductive|example)\s+policy\.", re.M)
+
+
+def is_tree_source(source):
+    """Whether `source` claims the tree route: it opens `namespace TreePolicySubmission` (comments ignored). Dispatch is on
+    the namespace, as for the two policy boards."""
+    return _TREE_NAMESPACE_LINE.search(strip_lean_comments(source)) is not None
+
+
+def _tree_line(text, offset):
+    return text.count('\n', 0, offset) + 1
+
+
+def validate_tree(text):
+    """The tree route's shape rules, for comment-stripped source that has passed the token rules `validate` applies to
+    every file. Raises ValueError with `TREE_REFUSAL` and the rule that failed."""
+    if (found := _TREE_BANNED.search(text)):
+        raise ValueError(f'{TREE_REFUSAL}: line {_tree_line(text, found.start())}: {found[0]} is outside the tree source '
+                         'rules (a tree submission declares names only inside `namespace TreePolicySubmission`)')
+    if (found := re.search(r'@\[', text)):
+        raise ValueError(f'{TREE_REFUSAL}: line {_tree_line(text, found.start())}: attributes are outside the tree source rules')
+    lines = text.split('\n')
+    index, imports = 0, []
+    while index < len(lines) and (not lines[index].strip() or re.match(r'import\b', lines[index].strip())):
+        if lines[index].strip():
+            modules = lines[index].split()[1:]
+            if not modules:
+                raise ValueError(f'{IMPORT_REFUSAL}: line {index + 1} is an `import` with no module name')
+            imports.extend(modules)
+        index += 1
+    if (late := next((n for n, line in enumerate(lines[index:], index + 1) if re.match(r'\s*import\b', line)), None)):
+        raise ValueError(f'{IMPORT_REFUSAL}: line {late} is an `import` after the header; every import belongs in the '
+                         "file's header, before the first command")
+    design = check_full_run_selector(text) or 'submittedFullRunDesign' in default_selectors(text)[1]
+    comparator = check_comparator_selector(text) or any(n in default_selectors(text)[1] for n in COMPARATOR_SELECTORS)
+    check_aqft_selector(text)
+    aqft = aqft_mentioned(text)
+    primitive = full_board_b2_declared(text) or 'submittedPrimitive' in default_selectors(text)[1]
+    allowed = (set(TREE_IMPORTS) | ({FULL_RUN_IMPORT} if design else set()) | ({COMPARATOR_IMPORT} if comparator else set())
+               | ({AQFT_IMPORT} if aqft else set()) | ({PRIMITIVE_IMPORT} if primitive else set()))
+    if (unapproved := [m for m in imports if m not in allowed]):
+        raise ValueError(f'{IMPORT_REFUSAL}: a tree submission imports only {", ".join(TREE_IMPORTS)} (and the full-run, '
+                         f'comparator, primitive or approximate-QFT driver framework beside the selector that needs it); this file '
+                         f'imports {", ".join(unapproved)}')
+    if len(set(imports)) != len(imports) or TREE_REQUIRED_IMPORT not in imports:
+        raise ValueError(f'{IMPORT_REFUSAL}: a tree submission imports {TREE_REQUIRED_IMPORT}, and each module once')
+    rest = '\n'.join(lines[index:])
+    namespaces = _ANY_NAMESPACE.findall(rest)
+    if namespaces != [TREE_NAMESPACE]:
+        raise ValueError(f'{TREE_REFUSAL}: exactly one `namespace {TREE_NAMESPACE}` and no other namespace is allowed; '
+                         f'this file opens {namespaces}')
+    if not rest.lstrip().startswith(f'namespace {TREE_NAMESPACE}'):
+        raise ValueError(f'{TREE_REFUSAL}: `namespace {TREE_NAMESPACE}` must open directly after the imports')
+    ends = list(_TREE_END.finditer(rest))
+    if len(ends) != 1 or rest[ends[0].end():].strip():
+        raise ValueError(f'{TREE_REFUSAL}: the file must finish with one `end {TREE_NAMESPACE}` and nothing after it')
+    if len(_TREE_POLICY.findall(rest)) != 1:
+        raise ValueError(f'{TREE_REFUSAL}: exactly one `def policy : ShorTreeSubmission` at column 0 is required')
+    if (shadow := _TREE_SHADOW.search(rest)):
+        raise ValueError(f'{TREE_REFUSAL}: line {index + _tree_line(rest, shadow.start())}: a declaration named '
+                         '`policy.…` would stand in for a field of `policy`')
+
+
 def validate(source, *, qualify_full_run=False):
     if len(source.encode('utf-8')) > MAX_BYTES:
         raise ValueError(f'Policy.lean exceeds {MAX_BYTES} bytes')
@@ -778,6 +878,14 @@ def validate(source, *, qualify_full_run=False):
     if found:
         line = text.count('\n', 0, found.start()) + 1
         raise ValueError(f'Policy.lean line {line}: {found[0]} is outside the policy source rules')
+    if _TREE_NAMESPACE_LINE.search(text):
+        if qualify_full_run:
+            raise ValueError(f'{TREE_REFUSAL}: a tree submission has no full-run qualification')
+        validate_tree(text)
+        if ('submittedDesign' in default_selectors(text)[1]
+                and 'submittedDesign' in default_selectors(text, forms=_MEASURED_FORMS, declarations=_MEASURED_DECL)[1]):
+            raise ValueError(f'{READOUT_REFUSAL}: {_twice(text, "submittedDesign")}')
+        return
     design_full_run = False if qualify_full_run else check_full_run_selector(text)
     default_full_run = design_full_run or 'submittedFullRunDesign' in default_selectors(text)[1]
     hybrid = check_comparator_selector(text)
