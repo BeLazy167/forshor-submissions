@@ -445,8 +445,8 @@ def plan_readout_variant(index: Dict[str, Any], *, digest: str, login: str, head
             raise ArchiveRefused("unrecognized circuit or boards in published archive entry")
         if chosen == asked:
             raise DuplicatePolicy(previous, "the readout variant planner")
-        # The publisher keeps ONE design per readout per participant per policy on the full board (forshor-site
-        # `publishV2`: "This participant already has the <readout> design for this policy"), whatever else differs --
+        # The publisher keeps ONE design per readout per participant per policy on the full board (its
+        # `publishV2` refuses with "This participant already has the <readout> design for this policy"), whatever else differs --
         # a QFT design, a synthesis resolution, a comparator, a full-board primitive or an AQFT driver. A variant that
         # claims the full board next to an earlier same-readout entry that holds it would be archived here and then
         # refused there as an opaque HTTP 400 (PRs 195 and 213), so it is a repeat. A variant that claims only the
