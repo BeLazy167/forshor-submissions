@@ -820,8 +820,9 @@ def bind_lowerer(block: Dict[str, Any], document: Dict[str, Any], provider) -> D
     need(isinstance(theorems, dict) and set(theorems) <= set(LOWERER_THEOREMS) and {"census", "core_error"} <= set(theorems),
          "R:hybrid-lowerer", f"the record's theorems must name census and core_error and may name {LOWERER_THEOREMS}")
     for group, names in theorems.items():
-        need(isinstance(names, list) and names and all(isinstance(n, str) and n for n in names) and len(set(names)) == len(names),
-             "R:hybrid-lowerer", f"the record's {group} is not a list of distinct theorem names")
+        # the flag-carry Step 3 has the core-level theorems only: its `circuit` list is empty
+        need(isinstance(names, list) and (names or group == "circuit") and all(isinstance(n, str) and n for n in names)
+             and len(set(names)) == len(names), "R:hybrid-lowerer", f"the record's {group} is not a list of distinct theorem names")
     need(("driver" in theorems) == (AQFT_DRIVER_KEY in document), "R:hybrid-lowerer",
          "the record names the approximate-QFT driver's theorems exactly when the document declares a driver")
     return json.loads(json.dumps(record))
