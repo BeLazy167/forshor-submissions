@@ -354,3 +354,13 @@ def test_a_hybrid_block_without_its_lowerer_record_is_refused_at_verification_by
         v, _ = record_for(tmp_path / str(i), raw, bad, source=tree_source(raw, (COMPARATOR_IMPORT,), (SEMICLASSICAL, COMPARATOR)))
         assert v["status"] == "refused" and v["phase"] == "forshor", v
         assert "R:hybrid-lowerer" in v["detail"], v["detail"]
+
+
+@pytest.mark.parametrize("case", list(SELECTORS))
+def test_the_refusal_by_name_still_works_when_a_selector_is_listed(case, tmp_path, monkeypatch):
+    """The mechanism outlives the list being empty: naming a selector in `awaiting_proofs` refuses a tree that selects it,
+    at verification, before any pricing."""
+    monkeypatch.setattr(pp_provider.TreeProvider, "awaiting_proofs", (SELECTORS[case],))
+    v, _, _ = run(case, tmp_path, monkeypatch)
+    assert v["status"] == "refused" and v["phase"] == "forshor", v
+    assert v["detail"].startswith(f"R:tree-lowerer-proofs: a tree's {SELECTORS[case]} is not accepted yet"), v["detail"]
