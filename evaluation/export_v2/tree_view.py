@@ -151,6 +151,7 @@ def pp_view(raw: dict, n: int, delta: float, title: str) -> Dict[str, Any]:
         "window": [n, n], "ladder_str": ladder_str, "depth": depth, "leaf_width": levels[-1]["width"],
         "leaf_calls": len(leaves), "gate_counts": total, "t_breakdown": t, "widths": "exact",
         "width_rule": base["width_rule"], "qubits": pp["qubits"], "qubits_label": PP_QUBITS_LABEL,
+        "qubits_label_band": base["qubits_label"], "qubits_rule_band": base["qubits_rule"],
         "qubits_static": None, "qubits_qualtran_peak": None, "qubits_rule": PP_QUBITS_RULE, "qubits_lean_static": None,
         "scan_cross_check": None, "leaf_share": (t_of({k: int(v) for k, v in leaf_counts.items()}) / t["t_count"]
                                                  if t["t_count"] else 0.0),
@@ -266,7 +267,8 @@ def full_view(pp, n: int, delta: float, delta_key: str, title: str, **hooks) -> 
 
 
 def tree_panel(view: Dict[str, Any], raw: dict, *, board: str, full_qubits_proof=None, **panel_args) -> Dict[str, Any]:
-    """`mapping.panel_of` on a tree view, with the panel's `tree`. On the full board the Q is labelled as kernel-checked, and the
+    """`mapping.panel_of` on a tree view, with the panel's `tree`. The PhaseProduct board's Q is labelled kernel-checked
+    (`TreePolicyQubits`) unless the panel prices the standalone primitive, whose Q is the ranked one. On the full board the Q is labelled as kernel-checked, and the
     panel carries `full_qubits_proof` (the proof module's theorem, sha256 and extra), only when the price is the plain balanced
     reference circuit the module covers (`mapping.reference_circuit_priced`) and the module's extra is the priced peak. Every
     other design keeps the band policy's own label for its Q (evaluated, not Lean-evaluated on this policy): a hybrid, a driver,
@@ -275,6 +277,10 @@ def tree_panel(view: Dict[str, Any], raw: dict, *, board: str, full_qubits_proof
     from . import mapping
     panel = mapping.panel_of(view, board=board, **panel_args)
     panel["tree"] = tree_overlay.panel_tree(raw, view["n"])
+    if board == "pp" and "primitive" in panel:
+        # The standalone primitive prices another circuit than the phase product `TreePolicyQubits` proves, and its own Q is
+        # the ranked one: the panel's own `qubits` keeps the engine's number, labelled as a band policy's is, not proved.
+        panel["qubitsLabel"], panel["qubitsRule"] = view["qubits_label_band"], view["qubits_rule_band"]
     if board == "full" and full_qubits_proof is not None:
         f = panel["fullRun"]
         if mapping.reference_circuit_priced(f):

@@ -102,6 +102,17 @@ def test_a_lean_evaluated_label_is_for_the_plain_reference_circuit_only(block):
         mapping.panel_of(view, lean_peak=True, **kw)
 
 
+def test_a_lean_evaluated_single_product_label_is_for_the_panel_without_a_primitive_only():
+    """A standalone primitive's own Q is the ranked one on a single-product board, so the kernel-checked number the label states
+    is not the ranked Q: the label is refused beside the primitive."""
+    case = GOLDEN["cases"]["ptp_planner"]
+    kw = dict(epoch=GOLDEN["epoch"], row_id=case["rowId"], board=case["board"], delta=case["delta"], verification=case["panel"]["verification"])
+    assert mapping.panel_of(case["view"], lean_peak=True, **kw)["qubitsLabel"] == mapping.PTP_LEAN_LABEL
+    view = {**copy.deepcopy(case["view"]), "primitive": {}}
+    with pytest.raises(ValueError, match="standalone primitive"):
+        mapping.panel_of(view, lean_peak=True, **kw)
+
+
 def test_the_epoch_model_keeps_negation_incrementer_and_names_the_engine_conventions():
     from export_v2 import epoch
     assert epoch.negation_label("gidney_circuit") == "incrementer"     # ForShor oneQubit; the engine's default

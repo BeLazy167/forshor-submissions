@@ -32,7 +32,7 @@ for p in (EVALUATION, REPO, EVALUATION / "export_v2" / "pytests"):
         sys.path.insert(0, str(p))
 
 import intake_v2  # noqa: E402
-from export_v2 import mapping, pp_provider  # noqa: E402
+from export_v2 import engine, mapping, pp_provider  # noqa: E402
 from export_v2.canon import sha256_hex  # noqa: E402
 from tree_route import starter  # noqa: E402
 from tree_route.tests.test_tree_publish import published, record_for, tree_source  # noqa: E402
@@ -261,6 +261,23 @@ def assert_full_board_q_is_proved_only_for_the_circuit_the_proof_covers(request)
             assert f["peakExtra"] == proof["extra"]
 
 
+def assert_pp_board_q_is_proved_only_when_it_is_the_ranked_q(request):
+    """The PhaseProduct board's kernel-checked Q (`TreePolicyQubits`) is the row's Q, except beside the standalone primitive
+    (catalyticB2), whose own Q is the ranked one: the panel then carries a band policy's label for its Q, and the kernel-checked
+    number is not presented as the ranked Q."""
+    pp = [p for p in request["priced"] if p["board"] == "pp"]
+    assert pp
+    for p in pp:
+        panel = p["panel"]
+        if "primitive" in panel:
+            assert p["row"]["qubits"] == panel["primitive"]["qubits"] != panel["qubits"]
+            assert "kernel-checked" not in panel["qubitsLabel"] and "TreePolicyQubits" not in panel["qubitsRule"]
+            assert panel["qubitsLabel"] == engine.load().frontier.QUBITS_LABEL_PEAK
+        else:
+            assert p["row"]["qubits"] == panel["qubits"]
+            assert "TreePolicyQubits.qubits" in panel["qubitsLabel"] and "kernel-checked" in panel["qubitsLabel"]
+
+
 def assert_published_as_a_band_policy_is(v, model, axes, monkeypatch):
     assert v["status"] == "success", v.get("detail")
     request, archive = published(v, model, monkeypatch)
@@ -274,6 +291,7 @@ def assert_published_as_a_band_policy_is(v, model, axes, monkeypatch):
     full = {p["delta"]: p for p in request["priced"] if p["board"] == "full"}
     assert all(p["panel"]["tree"] for p in request["priced"])
     assert_full_board_q_is_proved_only_for_the_circuit_the_proof_covers(request)
+    assert_pp_board_q_is_proved_only_when_it_is_the_ranked_q(request)
 
     # the archive's axes, the ones a band policy's publication records, and the route
     assert archive["route"] == "tree"

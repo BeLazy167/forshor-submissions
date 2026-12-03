@@ -98,7 +98,8 @@ binds it as printed and the panel cites it (`fullRun.hybrid.evidence.lowerer`). 
 - **Panels** carry the tree (`panel.tree`), which the site draws instead of the band ladder. Their `levels` are the tree
   by depth; on the full board the band run's Qualtran gate census and cross-check tiers are absent (a tree's run has none).
 - **Qubits.** PhaseProduct board: Q = 2n + e, kernel-checked for the submission (`TreePolicyQubits`), labelled
-  kernel-checked; a record that claims it without its proof module is refused. Full board: the kernel proves the live peak
+  kernel-checked; a record that claims it without its proof module is refused. With catalyticB2 the row's Q is the
+  primitive's own, not that number, so the panel carries a band policy's label for its Q instead. Full board: the kernel proves the live peak
   of the plain balanced order-finding circuit through the tree, `xW + 8795 + e` (`TreePolicyFullQubits.fullQubits`,
   `QubitCount.TreeReferenceBalancedPeakIs`, both 2048-bit exponent widths), and the check always generates that module. The
   ranked Q is labelled kernel-checked, and the panel carries the module's sha256 as `tree.fullQubitsProof`, only when the

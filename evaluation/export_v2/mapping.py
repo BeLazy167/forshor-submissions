@@ -230,6 +230,9 @@ def panel_of(view: Raw, *, epoch: str, row_id: str, board: str, delta: str, veri
     `lean_peak`: Lean's kernel has evaluated this policy's qubit peak (per row; False until a manifest says so); only the qubit label and
     rule depend on it: the full run's (PhaseProduct) and, on the PhaseTripleProduct board, the panel's own."""
     qubits_label, qubits_rule = view["qubits_label"], view["qubits_rule"]
+    if lean_peak and "primitive" in view:
+        raise ValueError("a panel's Q is labelled as Lean-evaluated only for the plain circuit its proof states, and this panel "
+                         "prices a standalone primitive: the primitive's own Q is the ranked one")
     if lean_peak and board == "ptp":
         qubits_label, qubits_rule = PTP_LEAN_LABEL, ptp_lean_rule(qubits_rule, row_id)
     sc, gl = view.get("scan_cross_check"), view.get("grid_leaf_cross_check")
